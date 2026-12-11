@@ -202,13 +202,13 @@ func TestListObjects(t *testing.T) {
 	var seen []url.Values
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.Header.Get("Authorization"), "AWS4-HMAC-SHA256 Credential=AKID/") || r.URL.Path != "/bucket/" {
-			http.Error(w, "<Error><Code>AccessDenied</Code></Error>", 403)
+			http.Error(w, "<Error><Code>AccessDenied</Code></Error>", http.StatusForbidden)
 			return
 		}
 		q := r.URL.Query()
 		seen = append(seen, q)
 		if q.Get("list-type") != "2" || q.Get("prefix") != "results-shadow/groups/us-east-1/run 1/" {
-			http.Error(w, "<Error><Code>InvalidArgument</Code></Error>", 400)
+			http.Error(w, "<Error><Code>InvalidArgument</Code></Error>", http.StatusBadRequest)
 			return
 		}
 		switch q.Get("continuation-token") {
@@ -217,7 +217,7 @@ func TestListObjects(t *testing.T) {
 		case token:
 			w.Write([]byte(`<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>c</Key></Contents></ListBucketResult>`))
 		default:
-			http.Error(w, "<Error><Code>InvalidArgument</Code></Error>", 400)
+			http.Error(w, "<Error><Code>InvalidArgument</Code></Error>", http.StatusBadRequest)
 		}
 	}))
 	defer srv.Close()
