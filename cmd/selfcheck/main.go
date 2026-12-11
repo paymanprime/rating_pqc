@@ -7,6 +7,7 @@
 // P-256 key, or the leaf expires within -min-days.
 //
 //	selfcheck -host p01.use1.scan.pqr.example [-addr 203.0.113.10:443] [-min-days 14]
+//	selfcheck -host pqr.example -headers       Stage 1's T-16: also the site's required headers
 package main
 
 import (
@@ -15,7 +16,9 @@ import (
 	"flag"
 	"fmt"
 	"net"
+	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/paymanprime/rating_pqc/pki/keyclass"
@@ -26,6 +29,7 @@ func main() {
 	host := flag.String("host", "", "server name")
 	addr := flag.String("addr", "", "address:port to connect to (default host:443)")
 	minDays := flag.Int("min-days", 14, "fail if the leaf expires sooner")
+	headers := flag.Bool("headers", false, "also require the free check's security headers on GET / (T-16)")
 	flag.Parse()
 	if *host == "" {
 		fmt.Fprintln(os.Stderr, "usage: selfcheck -host NAME [-addr IP:443] [-min-days N]")
@@ -37,6 +41,12 @@ func main() {
 	if err := run(*host, *addr, *minDays); err != nil {
 		fmt.Println("FAIL", err)
 		os.Exit(1)
+	}
+	if *headers {
+		if err := checkHeaders(*host, *addr); err != nil {
+			fmt.Println("FAIL", err)
+			os.Exit(1)
+		}
 	}
 	fmt.Println("PASS")
 }
@@ -98,5 +108,40 @@ func run(host, addr string, minDays int) error {
 	if failed {
 		return fmt.Errorf("%s does not pass our own check", host)
 	}
+	return nil
+}
+
+// requiredHeaders are the free check's headers (Stage 1 plan, "Headers").
+var requiredHeaders = map[string]string{
+	"Strict-Transport-Security": "max-age=63072000",
+	"X-Content-Type-Options":    "nosniff",
+	"Referrer-Policy":           "no-referrer",
+	"Content-Security-Policy":   "default-src 'none'",
+}
+
+func checkHeaders(host, addr string) error {
+	tr := &http.Transport{
+		TLSClientConfig: tlsconfig.P1a.ClientConfig(host),
+		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, network, addr)
+		},
+	}
+	tr.TLSClientConfig.InsecureSkipVerify = false // the site's chain must verify like a browser's
+	c := &http.Client{Transport: tr, Timeout: 15 * time.Second}
+	resp, err := c.Get("https://" + host + "/")
+	if err != nil {
+		return err
+	}
+	resp.Body.Close()
+	var missing []string
+	for h, want := range requiredHeaders {
+		if !strings.Contains(resp.Header.Get(h), want) {
+			missing = append(missing, h)
+		}
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("headers missing or wrong: %s", strings.Join(missing, ", "))
+	}
+	fmt.Println("headers  HSTS, nosniff, no-referrer and the content security policy are present")
 	return nil
 }
