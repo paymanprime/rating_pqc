@@ -190,6 +190,9 @@ func (p *Prober) Run(ctx context.Context, probe tlsconfig.Probe, t Target) Resul
 	return r
 }
 
+// DialOutcome names the outcome of a failed connect, as Run records it.
+func DialOutcome(err error) string { return dialOutcome(err) }
+
 func dialOutcome(err error) string {
 	switch {
 	case errors.Is(err, denylist.ErrOptedOut):
