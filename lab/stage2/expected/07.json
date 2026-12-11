@@ -1,0 +1,28 @@
+{
+  "id": 7,
+  "about": "nginx 1.31.11 with OpenSSL 3.5.10, ssl_ecdh_curve X25519/X25519MLKEM768 (X25519 tuple before the hybrid)",
+  "kind": "S",
+  "gates": "stage2",
+  "status": "frozen",
+  "basis": "The first tuple holds only X25519, so a browser-like client gets X25519; a client offering only the hybrid gets a retry for it.",
+  "probes": [
+    "P1",
+    "P4",
+    "P6-drop",
+    "P6-draft",
+    "P2"
+  ],
+  "targets": [
+    {
+      "name": "",
+      "host": "lab07",
+      "port": 443,
+      "sni": "lab07.lab.test",
+      "expect": {
+        "p1a.group": "X25519",
+        "p4": "classical-first",
+        "findings.has": "CLS,POL"
+      }
+    }
+  ]
+}

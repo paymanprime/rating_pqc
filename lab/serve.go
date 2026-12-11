@@ -10,10 +10,11 @@ import (
 
 // ServeTLS accepts connections on ln and completes each handshake with the
 // case its SNI names, then closes it: the lab sends no application data.
+// Cases with a drop policy (L16, L17) first pass the hello through it.
 func (p *PKI) ServeTLS(ln net.Listener) error {
-	tl := tls.NewListener(ln, p.TLSConfig())
+	cfg := p.TLSConfig()
 	for {
-		c, err := tl.Accept()
+		raw, err := ln.Accept()
 		if err != nil {
 			if errors.Is(err, net.ErrClosed) {
 				return nil
@@ -21,9 +22,13 @@ func (p *PKI) ServeTLS(ln net.Listener) error {
 			return err
 		}
 		go func() {
-			_ = c.SetDeadline(time.Now().Add(15 * time.Second))
-			_ = c.(*tls.Conn).Handshake()
-			_ = c.Close()
+			defer raw.Close()
+			_ = raw.SetDeadline(time.Now().Add(15 * time.Second))
+			c := p.screen(raw)
+			if c == nil {
+				return // dropped: closed without an answer
+			}
+			_ = tls.Server(c, cfg).Handshake()
 		}()
 	}
 }

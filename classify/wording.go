@@ -65,19 +65,23 @@ type FindingInfo struct {
 
 // Findings describes every finding code, in report order.
 var Findings = map[string]FindingInfo{
-	FindHYB:  {FindHYB, "Hybrid key exchange", "The browser-like probe negotiated X25519MLKEM768 or SecP256r1MLKEM768", false},
-	FindCNSA: {FindCNSA, "CNSA-level hybrid supported", "The CNSA-level probe completed with SecP384r1MLKEM1024", false},
-	FindCLS:  {FindCLS, "Classical only", "The browser-like probe negotiated a classical group and the CNSA-level probe failed", false},
-	FindPQF:  {FindPQF, "Post-quantum hello failed", "The browser-like probe failed while the classical control succeeded", false},
-	FindHRR:  {FindHRR, "Second key share requested", "The server answered the browser-like probe with a HelloRetryRequest", true},
-	FindT12:  {FindT12, "TLS 1.2 only", "No probe negotiated TLS 1.3", false},
-	FindLEAF: {FindLEAF, "P-256 server key", "The server's own key is ECDSA P-256; Google recommends moving server keys off P-256, but this is not part of the 15 March rule", false},
-	FindINC:  {FindINC, "Incomplete chain", "A valid path needed a certificate fetched from an issuer URL; other clients may not fetch it", false},
-	FindXTRA: {FindXTRA, "Unused certificate served", "The server sent a certificate that lies on no valid path", false},
-	FindADDR: {FindADDR, "Chains differ by address", "Two addresses for the name served different chains; the endpoint takes the higher-priority class", false},
-	FindDROP: {FindDROP, "Clean path ends before 15 March", "A path without a P-256 CA key is valid now, but none survives to 15 March 2027", false},
-	FindCTD:  {FindCTD, "Served certificate not the newest logged", "The issuing CA observed differs from the newest certificate in the certificate logs", true},
-	FindEDGE: {FindEDGE, "Probably managed by a CDN", "The address is in a CDN's published range, or a CDN name is in the CNAME chain", false},
+	FindHYB:    {FindHYB, "Hybrid key exchange", "The browser-like probe negotiated X25519MLKEM768 or SecP256r1MLKEM768", false},
+	FindCNSA:   {FindCNSA, "CNSA-level hybrid supported", "The CNSA-level probe completed with SecP384r1MLKEM1024", false},
+	FindCLS:    {FindCLS, "Classical only", "The browser-like probe negotiated a classical group and the CNSA-level probe failed", false},
+	FindPQF:    {FindPQF, "Post-quantum hello failed", "The browser-like probe failed while the classical control succeeded; from R0.1 the drop test names the cause where it can", false},
+	FindPOL:    {FindPOL, "Key-exchange policy", "Four hellos that differ only in group order and key shares, with the classical control, give one of six policies", true},
+	FindSPLIT:  {FindSPLIT, "Large hello lost", "From both regions, 2,048-byte hellos got no answer, classical or hybrid, while a small classical hello was answered", false},
+	FindPQLOST: {FindPQLOST, "Post-quantum hello lost", "From both regions, a 2,048-byte hybrid hello got no answer while a 2,048-byte classical hello was answered", false},
+	FindDRAFT:  {FindDRAFT, "Obsolete draft hybrid accepted", "A hello offering only X25519Kyber768Draft00 got a ServerHello selecting it", true},
+	FindHRR:    {FindHRR, "Second key share requested", "The server answered the browser-like probe with a HelloRetryRequest", true},
+	FindT12:    {FindT12, "TLS 1.2 only", "No probe negotiated TLS 1.3", false},
+	FindLEAF:   {FindLEAF, "P-256 server key", "The server's own key is ECDSA P-256; Google recommends moving server keys off P-256, but this is not part of the 15 March rule", false},
+	FindINC:    {FindINC, "Incomplete chain", "A valid path needed a certificate fetched from an issuer URL; other clients may not fetch it", false},
+	FindXTRA:   {FindXTRA, "Unused certificate served", "The server sent a certificate that lies on no valid path", false},
+	FindADDR:   {FindADDR, "Chains differ by address", "Two addresses for the name served different chains; the endpoint takes the higher-priority class", false},
+	FindDROP:   {FindDROP, "Clean path ends before 15 March", "A path without a P-256 CA key is valid now, but none survives to 15 March 2027", false},
+	FindCTD:    {FindCTD, "Served certificate not the newest logged", "The issuing CA observed differs from the newest certificate in the certificate logs", true},
+	FindEDGE:   {FindEDGE, "Probably managed by a CDN", "The address is in a CDN's published range, or a CDN name is in the CNAME chain", false},
 }
 
 // NotMeasuredText explains a not-measured outcome in the report.

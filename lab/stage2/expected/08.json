@@ -1,0 +1,30 @@
+{
+  "id": 8,
+  "about": "HAProxy 3.4.0 with OpenSSL 3.5.10, ssl-default-bind-curves X25519MLKEM768:X25519",
+  "kind": "C",
+  "gates": "stage2",
+  "status": "awaiting",
+  "basis": "P1a's hybrid result follows from the configuration; the P4 class awaits the first CI run.",
+  "probes": [
+    "P1",
+    "P4",
+    "P6-drop",
+    "P6-draft",
+    "P2"
+  ],
+  "characterise": [
+    "p4",
+    "p2.supported"
+  ],
+  "targets": [
+    {
+      "name": "",
+      "host": "lab08",
+      "port": 443,
+      "sni": "lab08.lab.test",
+      "expect": {
+        "p1a.group": "X25519MLKEM768"
+      }
+    }
+  ]
+}

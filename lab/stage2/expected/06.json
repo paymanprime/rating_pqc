@@ -1,0 +1,30 @@
+{
+  "id": 6,
+  "about": "nginx 1.31.11 with OpenSSL 3.5.10, ssl_ecdh_curve X25519MLKEM768:X25519 (hybrid first)",
+  "kind": "C",
+  "gates": "stage2",
+  "status": "awaiting",
+  "basis": "P1a's hybrid result follows from the configuration; the P4 class awaits the first CI run and the s_client check.",
+  "probes": [
+    "P1",
+    "P4",
+    "P6-drop",
+    "P6-draft",
+    "P2"
+  ],
+  "characterise": [
+    "p4",
+    "p2.supported"
+  ],
+  "targets": [
+    {
+      "name": "",
+      "host": "lab06",
+      "port": 443,
+      "sni": "lab06.lab.test",
+      "expect": {
+        "p1a.group": "X25519MLKEM768"
+      }
+    }
+  ]
+}

@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/paymanprime/rating_pqc/pki/keyclass"
+	"github.com/paymanprime/rating_pqc/probe/codecprobe"
+	"github.com/paymanprime/rating_pqc/probe/policy"
 	"github.com/paymanprime/rating_pqc/probe/tlsconfig"
 )
 
@@ -46,6 +48,8 @@ type EndpointInput struct {
 	// certificate logged for the host, from certificate search, or nil.
 	CTIssuerSPKI  []byte
 	CTIssuerClass string
+	// Codec holds the R0.1 hellos (P4, P6), when the check's probe set ran them.
+	Codec []CodecObs
 }
 
 // Status of an endpoint.
@@ -74,6 +78,8 @@ type EndpointResult struct {
 	// FetchURLs lists issuer URLs worth fetching: set when no chain has a
 	// valid path and nothing has been fetched yet.
 	FetchURLs []string
+	// Stage2 is what the R0.1 probes showed.
+	Stage2 Stage2Result
 }
 
 // Finding is one row of the report's findings column.
@@ -115,6 +121,7 @@ func ClassifyEndpoint(in EndpointInput, r Rule) EndpointResult {
 	if len(out.Chains) == 0 {
 		out.Status = StatusNotMeasured
 		out.NotMeasuredReason = notMeasuredReason(in.Obs)
+		out.Stage2 = Stage2(in) // kept with the observations; a not-measured endpoint has no findings
 		return out
 	}
 	scts := map[string][]time.Time{}
@@ -158,6 +165,7 @@ func ClassifyEndpoint(in EndpointInput, r Rule) EndpointResult {
 			}
 		}
 	}
+	out.Stage2 = Stage2(in)
 	out.Findings = findings(in, &out)
 	return out
 }
@@ -229,7 +237,7 @@ const (
 )
 
 // FindingOrder is the report's order.
-var FindingOrder = []string{FindHYB, FindCNSA, FindCLS, FindPQF, FindHRR, FindT12, FindLEAF, FindINC, FindXTRA, FindADDR, FindDROP, FindCTD, FindEDGE}
+var FindingOrder = []string{FindHYB, FindCNSA, FindCLS, FindPOL, FindPQF, FindSPLIT, FindPQLOST, FindHRR, FindDRAFT, FindT12, FindLEAF, FindINC, FindXTRA, FindADDR, FindDROP, FindCTD, FindEDGE}
 
 func isHybrid(id uint16) bool {
 	return id == uint16(tlsconfig.X25519MLKEM768) || id == uint16(tlsconfig.SecP256r1MLKEM768)
@@ -283,8 +291,19 @@ func findings(in EndpointInput, out *EndpointResult) []Finding {
 	if cnsa {
 		add(FindCNSA, map[string]any{"group": tlsconfig.GroupName(uint16(tlsconfig.SecP384r1MLKEM1024))})
 	}
+	s2 := out.Stage2
 	if p1aOK && p1aHybrid == 0 && !p1bOK {
-		add(FindCLS, map[string]any{"group": tlsconfig.GroupName(p1aClassical)})
+		d := map[string]any{"group": tlsconfig.GroupName(p1aClassical)}
+		switch s2.Policy { // whether the fix is a group order or an upgrade
+		case policy.ClassicalFirst:
+			d["hybrid_supported"] = true
+		case policy.NoHybrid:
+			d["hybrid_supported"] = false
+		}
+		add(FindCLS, d)
+	}
+	if s2.Ran && s2.Policy != policy.Inconclusive {
+		add(FindPOL, map[string]any{"class": string(s2.Policy)})
 	}
 	if !p1aOK && p1cOK && (len(p1aFailRegions) >= 2 || p1aAlert != "") {
 		regions := make([]string, 0, len(p1aFailRegions))
@@ -296,10 +315,33 @@ func findings(in EndpointInput, out *EndpointResult) []Finding {
 		if p1aAlert != "" {
 			d["alert"] = p1aAlert
 		}
+		if s2.Ran { // R0.1 names the cause
+			switch s2.Drop {
+			case codecprobe.DropSplit:
+				d["cause"] = FindSPLIT
+			case codecprobe.DropPQLost:
+				d["cause"] = FindPQLOST
+			default:
+				d["cause"] = "undetermined"
+			}
+		}
 		add(FindPQF, d)
 	}
+	switch s2.Drop {
+	case codecprobe.DropSplit:
+		add(FindSPLIT, nil)
+	case codecprobe.DropPQLost:
+		add(FindPQLOST, nil)
+	}
 	if hrr {
-		add(FindHRR, nil)
+		var d map[string]any
+		if s2.Policy == policy.RetriesForPQ {
+			d = map[string]any{"policy": string(s2.Policy)}
+		}
+		add(FindHRR, d)
+	}
+	if s2.Draft {
+		add(FindDRAFT, nil)
 	}
 	if anyOK && !tls13 {
 		add(FindT12, nil)

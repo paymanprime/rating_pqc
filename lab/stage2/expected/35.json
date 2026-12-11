@@ -1,0 +1,22 @@
+{
+  "id": 35,
+  "about": "OpenSSH 10.6p1 with a post-quantum host key",
+  "kind": "S",
+  "gates": "r1",
+  "status": "frozen",
+  "basis": "Built in Stage 2; its probe arrives in R1 (Stage 3), when this configuration joins the gate.",
+  "probes": [
+    "ssh"
+  ],
+  "targets": [
+    {
+      "name": "",
+      "host": "lab35",
+      "port": 22,
+      "sni": "lab35.lab.test",
+      "expect": {
+        "ssh.hostkey.pq": "true"
+      }
+    }
+  ]
+}

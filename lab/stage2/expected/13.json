@@ -1,0 +1,29 @@
+{
+  "id": 13,
+  "about": "Caddy 2.11.9, curves secp384r1 only",
+  "kind": "S",
+  "gates": "stage2",
+  "status": "frozen",
+  "basis": "P-384 is the only group: P1a offers it without a share and gets it after a retry; the P4 hellos offer no common group.",
+  "probes": [
+    "P1",
+    "P4",
+    "P6-drop",
+    "P6-draft",
+    "P2"
+  ],
+  "targets": [
+    {
+      "name": "",
+      "host": "lab13",
+      "port": 443,
+      "sni": "lab13.lab.test",
+      "expect": {
+        "p1a.group": "P-384",
+        "p1a.hrr": "true",
+        "p4": "inconclusive",
+        "p2.supported": "P-384"
+      }
+    }
+  ]
+}

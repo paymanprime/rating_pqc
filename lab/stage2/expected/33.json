@@ -1,0 +1,22 @@
+{
+  "id": 33,
+  "about": "OpenSSH, curve25519-sha256 only",
+  "kind": "S",
+  "gates": "r1",
+  "status": "frozen",
+  "basis": "Built in Stage 2; its probe arrives in R1 (Stage 3), when this configuration joins the gate.",
+  "probes": [
+    "ssh"
+  ],
+  "targets": [
+    {
+      "name": "",
+      "host": "lab33",
+      "port": 22,
+      "sni": "lab33.lab.test",
+      "expect": {
+        "ssh.kex": "curve25519-sha256"
+      }
+    }
+  ]
+}

@@ -40,6 +40,7 @@ type Case struct {
 	Key          crypto.Signer
 	Curves       []tls.CurveID // nil: our server default, hybrid groups first
 	MaxVersion   uint16        // 0: TLS 1.3
+	Drop         *DropPolicy   // a filter in front of the server, or nil
 }
 
 // Expect is what the classifier must say about one lab case.
@@ -70,6 +71,12 @@ var Matrix = []Expect{
 	// "Lab configurations": 24, 31 and 27).
 	{"L13", "l13", "P-256 upper intermediate, no alternative path", classify.ClassB, []string{"HYB"}, nil},
 	{"L14", "l14", "P-256 leaf under a P-384 chain", classify.ClassA, []string{"LEAF"}, nil},
+	// Lab configuration 19: a hybrid server behind a filter that drops hellos
+	// larger than one segment (L16) or offering a post-quantum group (L17).
+	// P1c is answered, so the chain is classified; the drop test's findings
+	// are checked by the Stage 2 lab runner and the weekly drop test.
+	{"L16", "l16", "Hybrid server behind a filter dropping hellos larger than one segment", classify.ClassA, nil, []string{"HYB"}},
+	{"L17", "l17", "Hybrid server behind a filter dropping hellos offering a post-quantum group", classify.ClassA, nil, []string{"HYB"}},
 }
 
 func init() {
@@ -236,6 +243,8 @@ func New(domain, aiaBase string, now time.Time) (*PKI, error) {
 		{"L12", "l12", "TLS 1.2 only", i384, "p384", leafAfter, now, nil, false, classify.ClassA, []string{"T12"}, []string{"HYB"}, nil, tls.VersionTLS12},
 		{"L13", "l13", "", i384d, "p384", leafAfter, now, []*x509.Certificate{u256.cert}, false, 0, nil, nil, nil, 0},
 		{"L14", "l14", "", i384, "p256", leafAfter, now, nil, false, 0, nil, nil, nil, 0},
+		{"L16", "l16", "", i384, "p384", leafAfter, now, nil, false, 0, nil, nil, []tls.CurveID{tlsconfig.X25519MLKEM768, tlsconfig.X25519}, 0},
+		{"L17", "l17", "", i384, "p384", leafAfter, now, nil, false, 0, nil, nil, []tls.CurveID{tlsconfig.X25519MLKEM768, tlsconfig.X25519}, 0},
 	}
 	if mldsaAvailable {
 		specs = append(specs, spec{"L15", "l15", "", imldsa, "mldsa65", leafAfter, now, []*x509.Certificate{rmldsa.cert}, false, 0, nil, nil, nil, 0})
@@ -273,7 +282,7 @@ func New(domain, aiaBase string, now time.Time) (*PKI, error) {
 		}
 		chain = append(chain, s.extra...)
 		p.Cases = append(p.Cases, Case{ID: s.id, Host: host, About: s.about, Want: s.want, WantFindings: s.findings, NotFindings: s.not,
-			Chain: chain, Key: k, Curves: s.curves, MaxVersion: s.maxVersion})
+			Chain: chain, Key: k, Curves: s.curves, MaxVersion: s.maxVersion, Drop: dropFor(s.id)})
 	}
 	return p, nil
 }

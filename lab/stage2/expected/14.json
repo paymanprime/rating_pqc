@@ -1,0 +1,36 @@
+{
+  "id": 14,
+  "about": "Go 1.27 servers on two ports: hybrid groups only (443); only the client's first-listed group (8443)",
+  "kind": "S",
+  "gates": "stage2",
+  "status": "frozen",
+  "basis": "Hybrid-only refuses a classical-only client; client-first follows the client's order by construction. Both observed in process (codecprobe TestP4AgainstGoServers).",
+  "probes": [
+    "P1",
+    "P4",
+    "P6-drop",
+    "P6-draft",
+    "P2"
+  ],
+  "targets": [
+    {
+      "name": "port1",
+      "host": "lab14",
+      "port": 443,
+      "sni": "lab14.lab.test",
+      "expect": {
+        "p1c.outcome": "tls_alert:40",
+        "p4": "pq-required"
+      }
+    },
+    {
+      "name": "port2",
+      "host": "lab14",
+      "port": 8443,
+      "sni": "lab14.lab.test",
+      "expect": {
+        "p4": "client-led"
+      }
+    }
+  ]
+}

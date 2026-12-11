@@ -1,0 +1,22 @@
+{
+  "id": 28,
+  "about": "Private root outside the store",
+  "kind": "S",
+  "gates": "stage2",
+  "status": "frozen",
+  "basis": "Stage 1's lab PKI case L7, classified by Stage 1's classifier, unchanged.",
+  "probes": [
+    "chain"
+  ],
+  "targets": [
+    {
+      "name": "",
+      "host": "pki",
+      "port": 443,
+      "sni": "l7.lab.test",
+      "expect": {
+        "chain.class": "E"
+      }
+    }
+  ]
+}

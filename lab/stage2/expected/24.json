@@ -1,0 +1,22 @@
+{
+  "id": 24,
+  "about": "P-256 upper intermediate, no alternative path",
+  "kind": "S",
+  "gates": "stage2",
+  "status": "frozen",
+  "basis": "Stage 1's lab PKI case L13, classified by Stage 1's classifier, unchanged.",
+  "probes": [
+    "chain"
+  ],
+  "targets": [
+    {
+      "name": "",
+      "host": "pki",
+      "port": 443,
+      "sni": "l13.lab.test",
+      "expect": {
+        "chain.class": "B"
+      }
+    }
+  ]
+}

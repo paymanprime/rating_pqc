@@ -1,0 +1,22 @@
+{
+  "id": 30,
+  "about": "Expired leaf",
+  "kind": "S",
+  "gates": "stage2",
+  "status": "frozen",
+  "basis": "Lab PKI case L8. Stage 1's classifier finds no valid path for an expired leaf, which the report states with the reason; class E.",
+  "probes": [
+    "chain"
+  ],
+  "targets": [
+    {
+      "name": "",
+      "host": "pki",
+      "port": 443,
+      "sni": "l8.lab.test",
+      "expect": {
+        "chain.class": "E"
+      }
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "id": 3,
+  "about": "OpenSSL 3.6, hybrid in its own first tuple",
+  "kind": "S",
+  "gates": "stage2",
+  "status": "frozen",
+  "basis": "A hybrid in its own first tuple makes OpenSSL ask for it by retry when it is offered without a share (IBM Research, OpenSSL quantum-safe preference). Also observed locally on 3.6.5.",
+  "probes": [
+    "P1",
+    "P4",
+    "P6-drop",
+    "P6-draft",
+    "P2"
+  ],
+  "targets": [
+    {
+      "name": "",
+      "host": "lab03",
+      "port": 443,
+      "sni": "lab03.lab.test",
+      "expect": {
+        "p1a.group": "X25519MLKEM768",
+        "p1a.hrr": "false",
+        "p4": "retries-for-hybrid",
+        "p2.supported": "X25519MLKEM768,X25519,P-256,P-384"
+      }
+    }
+  ]
+}

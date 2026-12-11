@@ -1,0 +1,22 @@
+{
+  "id": 27,
+  "about": "ML-DSA-65 leaf and intermediate under a private root",
+  "kind": "S",
+  "gates": "stage2",
+  "status": "frozen",
+  "basis": "Lab PKI case L15, built on Go 1.27 only (crypto/x509 and crypto/tls support ML-DSA from 1.27). A private root gives class E; the report lists the key types.",
+  "probes": [
+    "chain"
+  ],
+  "targets": [
+    {
+      "name": "",
+      "host": "pki",
+      "port": 443,
+      "sni": "l15.lab.test",
+      "expect": {
+        "chain.class": "E"
+      }
+    }
+  ]
+}

@@ -32,20 +32,12 @@ func start(t *testing.T) (*PKI, string, *aia.Fetcher) {
 	srv := &http.Server{Handler: p.AIAHandler(), ReadHeaderTimeout: time.Second}
 	go func() { _ = srv.Serve(aiaLn) }()
 	t.Cleanup(func() { srv.Close() })
-	ln, err := tls.Listen("tcp", "127.0.0.1:0", p.TLSConfig())
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { ln.Close() })
-	go func() {
-		for {
-			c, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			go func() { _ = c.(*tls.Conn).Handshake(); c.Close() }()
-		}
-	}()
+	go func() { _ = p.ServeTLS(ln) }() // as the lab host serves, drop filters included
 	f := &aia.Fetcher{
 		Resolve: func(context.Context, string) ([]netip.Addr, error) {
 			return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
