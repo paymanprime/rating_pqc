@@ -152,13 +152,30 @@ var ErrExists = errors.New("awsapi: object already exists")
 // conditional write, If-None-Match: *). It is how two publishers that race for
 // the same serial number find out: the second gets ErrExists.
 func (c *Client) PutObjectIfAbsent(ctx context.Context, bucket, key, contentType string, body []byte) error {
+	return c.PutObjectWith(ctx, bucket, key, contentType, body, PutOptions{IfAbsent: true})
+}
+
+// PutOptions are the optional headers of PutObjectWith.
+type PutOptions struct {
+	IfAbsent bool   // If-None-Match: *; ErrExists if the key exists
+	KMSKeyID string // encrypt with SSE-KMS under this key, not the bucket default
+}
+
+// PutObjectWith writes an object with options.
+func (c *Client) PutObjectWith(ctx context.Context, bucket, key, contentType string, body []byte, o PutOptions) error {
 	h := http.Header{}
-	h.Set("If-None-Match", "*")
+	if o.IfAbsent {
+		h.Set("If-None-Match", "*")
+	}
+	if o.KMSKeyID != "" {
+		h.Set("X-Amz-Server-Side-Encryption", "aws:kms")
+		h.Set("X-Amz-Server-Side-Encryption-Aws-Kms-Key-Id", o.KMSKeyID)
+	}
 	if contentType != "" {
 		h.Set("Content-Type", contentType)
 	}
 	_, _, err := c.do(ctx, "s3", c.Region, http.MethodPut, c.s3URL(bucket, key), h, body)
-	if isStatus(err, http.StatusPreconditionFailed) || IsCode(err, "PreconditionFailed") {
+	if o.IfAbsent && (isStatus(err, http.StatusPreconditionFailed) || IsCode(err, "PreconditionFailed")) {
 		return fmt.Errorf("%w: s3://%s/%s", ErrExists, bucket, key)
 	}
 	return err

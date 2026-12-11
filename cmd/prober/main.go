@@ -7,6 +7,7 @@
 //	PQR_APP_REGION             the application account's region, where the buckets and keys are
 //	PQR_PROBE_QUEUE_URL        this region's probe-jobs queue (application account)
 //	PQR_RESULTS_BUCKET         results bucket (application account; write-only)
+//	PQR_RECORDS_KMS_KEY_ID     the application key that encrypts handshake records (Stage 2)
 //	PQR_DENYLIST_BUCKET        bucket holding denylist/signed.json
 //	PQR_DENYLIST_KEY_ID        KMS key (ARN or alias ARN) whose public half verifies the list
 //	PQR_DENYLIST_PUBKEY        or: a PEM file with that public key
@@ -64,12 +65,24 @@ func (q sqsQueue) Extend(ctx context.Context, r string, d time.Duration) error {
 }
 
 type s3Store struct {
-	c      *awsapi.Client
-	bucket string
+	c         *awsapi.Client
+	bucket    string
+	recordKey string
 }
 
 func (s s3Store) Put(ctx context.Context, k, ct string, b []byte) error {
 	return s.c.PutObject(ctx, s.bucket, k, ct, b)
+}
+
+// PutRecord writes a handshake record once, under the application key. The
+// bucket refuses records/ objects without that key, and the prober's role may
+// write records but not read them.
+func (s s3Store) PutRecord(ctx context.Context, k string, b []byte) error {
+	err := s.c.PutObjectWith(ctx, s.bucket, k, "application/json", b, awsapi.PutOptions{IfAbsent: true, KMSKeyID: s.recordKey})
+	if errors.Is(err, awsapi.ErrExists) {
+		return nil // the key is the digest of the content: the same record
+	}
+	return err
 }
 
 // vpcGuard adds our own VPC ranges to the deny-list guard's refusals.
@@ -125,7 +138,7 @@ func publicKey(ctx context.Context, c *awsapi.Client) (*ecdsa.PublicKey, error) 
 func run(log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	for _, k := range []string{"AWS_REGION", "PQR_PROBE_QUEUE_URL", "PQR_RESULTS_BUCKET", "PQR_DENYLIST_BUCKET"} {
+	for _, k := range []string{"AWS_REGION", "PQR_PROBE_QUEUE_URL", "PQR_RESULTS_BUCKET", "PQR_DENYLIST_BUCKET", "PQR_RECORDS_KMS_KEY_ID"} {
 		if env(k) == "" {
 			return fmt.Errorf("%s is not set", k)
 		}
@@ -182,7 +195,7 @@ func run(log *slog.Logger) error {
 	lim := ratelimit.New(ratelimit.Default)
 	p := &prober.Prober{
 		Region: env("AWS_REGION"), ProbeHost: host, SourceAddr: source,
-		Queue: sqsQueue{queue, env("PQR_PROBE_QUEUE_URL")}, Store: s3Store{c, env("PQR_RESULTS_BUCKET")},
+		Queue: sqsQueue{queue, env("PQR_PROBE_QUEUE_URL")}, Store: s3Store{c, env("PQR_RESULTS_BUCKET"), env("PQR_RECORDS_KMS_KEY_ID")},
 		Guard: g, Limiter: lim, Log: log,
 		Fetcher: &aia.Fetcher{
 			Resolve: func(ctx context.Context, h string) ([]netip.Addr, error) {

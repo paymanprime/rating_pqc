@@ -24,9 +24,11 @@ import (
 	"time"
 
 	"github.com/paymanprime/rating_pqc/probe/aia"
+	"github.com/paymanprime/rating_pqc/probe/codecprobe"
 	"github.com/paymanprime/rating_pqc/probe/denylist"
 	"github.com/paymanprime/rating_pqc/probe/probemsg"
 	"github.com/paymanprime/rating_pqc/probe/ratelimit"
+	"github.com/paymanprime/rating_pqc/probe/record"
 	"github.com/paymanprime/rating_pqc/probe/tlsconfig"
 	"github.com/paymanprime/rating_pqc/probe/tlsprobe"
 )
@@ -76,7 +78,29 @@ func (s *memStore) Put(_ context.Context, k, _ string, b []byte) error {
 	return nil
 }
 
+func (s *memStore) PutRecord(ctx context.Context, k string, b []byte) error {
+	s.mu.Lock()
+	_, exists := s.objs[k]
+	s.mu.Unlock()
+	if exists {
+		return nil // write once: the same digest is the same record
+	}
+	return s.Put(ctx, k, "application/json", b)
+}
+
 func (s *memStore) get(k string) []byte { s.mu.Lock(); defer s.mu.Unlock(); return s.objs[k] }
+
+func (s *memStore) keys(prefix string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []string
+	for k := range s.objs {
+		if strings.HasPrefix(k, prefix) {
+			out = append(out, k)
+		}
+	}
+	return out
+}
 
 func selfSigned(t *testing.T, names ...string) tls.Certificate {
 	k, _ := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
@@ -110,11 +134,13 @@ func newProber(t *testing.T) (*Prober, *memStore, *fakeGuard) {
 	g := &fakeGuard{names: map[string]bool{}}
 	st := &memStore{}
 	d := &net.Dialer{}
+	dial := func(ctx context.Context, n, _ string) (net.Conn, error) {
+		return d.DialContext(ctx, n, ln.Addr().String())
+	}
 	p := &Prober{Region: "eu-west-2", ProbeHost: "i-test", SourceAddr: "203.0.113.9", Store: st, Guard: g,
 		Limiter: ratelimit.New(ratelimit.Limits{PerVHost: 20 * time.Millisecond, PerAddr: 2 * time.Millisecond, PerCDNAddr: time.Millisecond, InFlight: 16}),
-		TLS: &tlsprobe.Prober{Dial: func(ctx context.Context, n, _ string) (net.Conn, error) {
-			return d.DialContext(ctx, n, ln.Addr().String())
-		}}}
+		TLS:     &tlsprobe.Prober{Dial: dial},
+		Codec:   &codecprobe.Runner{Dial: dial, AnswerTimeout: 2 * time.Second}}
 	return p, st, g
 }
 
@@ -333,5 +359,123 @@ func TestRunLoop(t *testing.T) {
 	}
 	if results != 3 {
 		t.Fatalf("%d result objects", results)
+	}
+}
+
+// v2 is a version 2 group: R0.1's free-check probes, with P1a recorded.
+func v2(targets ...string) probemsg.Group {
+	g := group(targets...)
+	g.V, g.ProbeSet, g.Record = probemsg.Version, probemsg.ProbeSetR01, true
+	g.AfterP1 = []string{codecprobe.JobP4, codecprobe.JobDrop, codecprobe.JobDraft}
+	for i := range g.Targets {
+		g.Targets[i].Probes = []string{"P1a", "P1b", "P1c", codecprobe.JobP4, codecprobe.JobDrop, codecprobe.JobDraft}
+	}
+	return g
+}
+
+func TestVersion2Group(t *testing.T) {
+	p, st, _ := newProber(t)
+	g := v2("a.probe.test", "b.probe.test")
+	body, _ := json.Marshal(g)
+	if err := p.Handle(context.Background(), body); err != nil {
+		t.Fatal(err)
+	}
+	r := result(t, st, g)
+	if r.V != probemsg.Version || len(r.Observations) != 6 {
+		t.Fatalf("v %d, %d observations", r.V, len(r.Observations))
+	}
+	per := map[int64]int{}
+	for _, c := range r.Codec {
+		per[c.EndpointID]++
+		if c.Outcome != codecprobe.Answer {
+			t.Errorf("%s: %s %s", c.Probe, c.Outcome, c.Error)
+		}
+	}
+	// H1 to H4, L-C and the draft: six hellos, nine connections with P1.
+	if per[1] != 6 || per[2] != 6 {
+		t.Errorf("hellos per endpoint: %v", per)
+	}
+	// Every connection went through the limiter.
+	if r.Peaks.Grants != 18 {
+		t.Errorf("%d grants, want 18", r.Peaks.Grants)
+	}
+	recorded := 0
+	for _, o := range r.Observations {
+		if o.Probe != "P1a" {
+			if o.RecordDigest != "" {
+				t.Errorf("%s recorded", o.Probe)
+			}
+			continue
+		}
+		b := st.get(record.Key(record.KindFree, o.RecordDigest))
+		rec, err := record.Decode(b, o.RecordDigest)
+		if err != nil {
+			t.Fatalf("record for endpoint %d: %v", o.EndpointID, err)
+		}
+		if _, err := record.Check(rec); err != nil {
+			t.Fatalf("record does not verify: %v", err)
+		}
+		if rec.Target.Host != o.SNI || rec.Target.ProberVersion != Version || rec.Claim.Group != o.CurveID {
+			t.Errorf("record target or claim: %+v %+v", rec.Target, rec.Claim)
+		}
+		recorded++
+	}
+	if recorded != 2 {
+		t.Errorf("%d records", recorded)
+	}
+}
+
+// TestAfterP1: an endpoint none of whose P1 handshakes completed gets no
+// codec hellos.
+func TestAfterP1(t *testing.T) {
+	p, st, _ := newProber(t)
+	g := v2("a.probe.test")
+	g.Targets[0].Probes = []string{"P1b", codecprobe.JobP4} // P1b fails on toolchains without SecP384r1MLKEM1024
+	if tlsconfig.Supported(tlsconfig.SecP384r1MLKEM1024) {
+		t.Skip("P1b completes on this toolchain")
+	}
+	body, _ := json.Marshal(g)
+	if err := p.Handle(context.Background(), body); err != nil {
+		t.Fatal(err)
+	}
+	if r := result(t, st, g); len(r.Codec) != 0 {
+		t.Errorf("%d hellos sent after P1 failed", len(r.Codec))
+	}
+}
+
+func TestShadowAndVersions(t *testing.T) {
+	p, st, _ := newProber(t)
+	g := v2("a.probe.test")
+	g.Shadow, g.Record = true, false
+	body, _ := json.Marshal(g)
+	if err := p.Handle(context.Background(), body); err != nil {
+		t.Fatal(err)
+	}
+	if st.get(probemsg.ResultKey("eu-west-2", g.CheckID, g.GroupID, g.Attempt)) != nil {
+		t.Error("a shadow result went to results/")
+	}
+	if len(st.keys("results-shadow/groups/")) != 1 || len(st.keys("results-shadow/transcripts/")) == 0 || len(st.keys("results/")) != 0 {
+		t.Errorf("shadow keys: %v", st.keys(""))
+	}
+	// A version 1 group still runs, and gets a version 1 result.
+	g1 := group("a.probe.test")
+	g1.GroupID = 8
+	body, _ = json.Marshal(g1)
+	if err := p.Handle(context.Background(), body); err != nil {
+		t.Fatal(err)
+	}
+	if r := result(t, st, g1); r.V != 1 || len(r.Codec) != 0 {
+		t.Errorf("v1 result: v %d, %d hellos", r.V, len(r.Codec))
+	}
+	// Version 1 may not name codec probes; no version may name unknown ones.
+	bad := group("a.probe.test")
+	bad.Targets[0].Probes = []string{"P1a", codecprobe.JobP4}
+	if bad.Validate() == nil {
+		t.Error("a version 1 group named P4")
+	}
+	bad = v2("a.probe.test")
+	bad.Targets[0].Probes = []string{"P1a", "P9"}
+	if bad.Validate() == nil {
+		t.Error("an unknown probe was accepted")
 	}
 }
