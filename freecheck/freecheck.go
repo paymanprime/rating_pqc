@@ -182,6 +182,10 @@ const (
 	FlagAllowlist = "preview_allowlist"
 	FlagHold      = "hold_reports"
 	FlagLab       = "lab_rootstore"
+	// FlagProbeSetR01 adds P4 and the drop and draft tests to new checks
+	// (Stage 2 plan, "Release"). Off returns to Stage 1's probe set within a
+	// minute; a check keeps the probe set it started with.
+	FlagProbeSetR01 = "probe_set_r01"
 )
 
 // Flag reads a flag's value into v.

@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -31,6 +32,7 @@ import (
 	"github.com/paymanprime/rating_pqc/pki/keyclass"
 	"github.com/paymanprime/rating_pqc/pki/rootstore"
 	"github.com/paymanprime/rating_pqc/probe/aia"
+	"github.com/paymanprime/rating_pqc/probe/codecprobe"
 	"github.com/paymanprime/rating_pqc/probe/denylist"
 	"github.com/paymanprime/rating_pqc/probe/guard"
 	"github.com/paymanprime/rating_pqc/probe/probemsg"
@@ -66,6 +68,12 @@ func (m *memObjects) Put(_ context.Context, k, _ string, b []byte) error {
 	}
 	m.objs[k] = append([]byte(nil), b...)
 	return nil
+}
+func (m *memObjects) PutRecord(ctx context.Context, k string, b []byte) error {
+	if _, err := m.Get(ctx, k); err == nil {
+		return nil // written once
+	}
+	return m.Put(ctx, k, "application/json", b)
 }
 func (m *memObjects) Delete(_ context.Context, k string) error {
 	m.mu.Lock()
@@ -276,6 +284,7 @@ func newHarness(t *testing.T) *harness {
 		h.probers[region] = &prober.Prober{Region: region, ProbeHost: "i-" + region, SourceAddr: fmt.Sprintf("203.0.113.%d", 10+i), Store: h.results, Guard: probeGuard{},
 			Limiter: ratelimit.New(ratelimit.Limits{PerVHost: 5 * time.Millisecond, PerAddr: time.Millisecond, PerCDNAddr: time.Millisecond, InFlight: 32}),
 			TLS:     &tlsprobe.Prober{Dial: redirect, ConnectTimeout: time.Second, HandshakeTimeout: 2 * time.Second},
+			Codec:   &codecprobe.Runner{Dial: redirect, ConnectTimeout: time.Second, AnswerTimeout: 2 * time.Second},
 			Fetcher: &aia.Fetcher{Resolve: func(context.Context, string) ([]netip.Addr, error) {
 				return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
 			},
@@ -581,4 +590,124 @@ func TestCanary(t *testing.T) {
 	if runs != 2 {
 		t.Fatalf("%d canary runs", runs)
 	}
+}
+
+// TestEndToEndR01 runs a lab check with the probe_set_r01 flag on (U-07 and
+// U-10 in process): version 2 groups, P4 and the drop and draft tests after
+// P1, the drop test confirmed from the second region, records written and
+// checked, at most 9 connections per endpoint and 18 with retries, and the
+// probe set fixed for the check when the flag is turned off midway.
+func TestEndToEndR01(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	if err := SetFlag(ctx, h.d.DB, FlagProbeSetR01, true, "test", "R0.1 in the end-to-end test"); err != nil {
+		t.Fatal(err)
+	}
+	c := h.create("buyer@bank.example", true, "l10.lab.test", "l11.lab.test", "l16.lab.test", "l17.lab.test")
+	if _, err := h.d.Verify(ctx, c.VerifyToken); err != nil {
+		t.Fatal(err)
+	}
+	// Plan the probes, then turn the flag off: the check keeps R0.1.
+	for i := 0; i < 20; i++ {
+		if ran, err := h.q.RunOne(ctx); err != nil || !ran {
+			break
+		}
+	}
+	if err := SetFlag(ctx, h.d.DB, FlagProbeSetR01, false, "test", "roll-back midway"); err != nil {
+		t.Fatal(err)
+	}
+	h.drain(true)
+	if s := h.state(c.ID); s != StateDelivered {
+		t.Fatalf("state %s", s)
+	}
+	var ps string
+	h.d.DB.QueryRow(`SELECT probe_set FROM free_check WHERE id = $1`, c.ID).Scan(&ps)
+	if ps != probemsg.ProbeSetR01 {
+		t.Fatalf("probe set %q", ps)
+	}
+	for _, k := range []struct {
+		host, p4, drop string
+		has, not       []string
+	}{
+		{"l10.lab.test", "retries-for-hybrid", "none", []string{"HYB", "POL"}, []string{"SPLIT", "PQLOST", "DRAFT"}},
+		{"l11.lab.test", "no-hybrid", "none", []string{"CLS", "POL"}, []string{"SPLIT", "PQLOST"}},
+		{"l16.lab.test", "inconclusive", "split", []string{"PQF", "SPLIT"}, []string{"PQLOST", "POL"}},
+		{"l17.lab.test", "inconclusive", "pq_lost", []string{"PQF", "PQLOST"}, []string{"SPLIT", "POL"}},
+	} {
+		var p4, drop sql.NullString
+		var id int64
+		if err := h.d.DB.QueryRow(`SELECT id, p4_class, drop_finding FROM endpoint WHERE check_id = $1 AND host = $2`, c.ID, k.host).Scan(&id, &p4, &drop); err != nil {
+			t.Fatal(err)
+		}
+		codes := map[string]map[string]any{}
+		rows, _ := h.d.DB.Query(`SELECT code, detail FROM finding WHERE endpoint_id = $1`, id)
+		for rows.Next() {
+			var code string
+			var detail []byte
+			rows.Scan(&code, &detail)
+			var d map[string]any
+			json.Unmarshal(detail, &d)
+			codes[code] = d
+		}
+		rows.Close()
+		if p4.String != k.p4 || drop.String != k.drop {
+			t.Errorf("%s: P4 %q drop %q, want %q %q", k.host, p4.String, drop.String, k.p4, k.drop)
+		}
+		for _, w := range k.has {
+			if _, ok := codes[w]; !ok {
+				t.Errorf("%s: %s missing from %v", k.host, w, codes)
+			}
+		}
+		for _, n := range k.not {
+			if _, ok := codes[n]; ok {
+				t.Errorf("%s: %s present", k.host, n)
+			}
+		}
+		if k.drop == "split" && codes["PQF"]["cause"] != "SPLIT" {
+			t.Errorf("%s: PQF cause %v", k.host, codes["PQF"])
+		}
+		// Connections per endpoint: P1 and codec hellos, all attempts.
+		var p1n, codecn, first int
+		h.d.DB.QueryRow(`SELECT (SELECT count(*) FROM observation WHERE endpoint_id = $1), (SELECT count(*) FROM codec_observation WHERE endpoint_id = $1),
+			(SELECT count(*) FROM observation WHERE endpoint_id = $1 AND attempt = 1) + (SELECT count(*) FROM codec_observation WHERE endpoint_id = $1 AND attempt = 1)`, id).Scan(&p1n, &codecn, &first)
+		if first > 9 || p1n+codecn > 18 {
+			t.Errorf("%s: %d connections first, %d in all", k.host, first, p1n+codecn)
+		}
+		t.Logf("%-13s P4 %-19s drop %-8s findings %v; %d connections (%d first)", k.host, p4.String, drop.String, findingCodes(codes), p1n+codecn, first)
+	}
+	// Every group was version 2 and every record verified.
+	var v1 int
+	h.d.DB.QueryRow(`SELECT count(*) FROM probe_group WHERE check_id = $1 AND kind = 'probe' AND NOT (message ? 'v')`, c.ID).Scan(&v1)
+	if v1 != 0 {
+		t.Errorf("%d version 1 probe groups in an R0.1 check", v1)
+	}
+	var records, verified int
+	h.d.DB.QueryRow(`SELECT count(*), count(*) FILTER (WHERE outcome = 'verified') FROM record_check WHERE check_id = $1`, c.ID).Scan(&records, &verified)
+	if records == 0 || verified != records {
+		t.Errorf("%d records, %d verified", records, verified)
+	}
+	if n := h.results.count("records/free/"); n != records {
+		t.Errorf("%d record objects for %d records", n, records)
+	}
+	// A new check after the roll-back runs Stage 1's probes, in version 1 groups.
+	c2 := h.create("ops@bank.example", true, "l10.lab.test")
+	if _, err := h.d.Verify(ctx, c2.VerifyToken); err != nil {
+		t.Fatal(err)
+	}
+	h.drain(true)
+	var codec2 int
+	h.d.DB.QueryRow(`SELECT count(*) FROM codec_observation o JOIN endpoint e ON e.id = o.endpoint_id WHERE e.check_id = $1`, c2.ID).Scan(&codec2)
+	h.d.DB.QueryRow(`SELECT probe_set FROM free_check WHERE id = $1`, c2.ID).Scan(&ps)
+	if codec2 != 0 || ps != probemsg.ProbeSetR0 {
+		t.Errorf("after roll-back: %d codec hellos, probe set %q", codec2, ps)
+	}
+}
+
+func findingCodes(m map[string]map[string]any) []string {
+	var out []string
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }
