@@ -48,13 +48,23 @@ jobs:
         run: |
           echo "id=$(jq -r '.accounts["${{ matrix.stack }}"]' infra/config.json)" >> "$GITHUB_OUTPUT"
           jq --argjson keep '${{ matrix.images }}' '{images: with_entries(select(.key as $k | $keep | index($k)))}' images.json > "infra/${{ matrix.stack }}/deploy.tfvars.json"
-          # Stage 2: the regression panel's release candidate, built by a
-          # dispatched build of the release branch and named by digest in
-          # infra/probe/candidate.json ({} when there is none).
+          # Stage 2 (regression panel): infra/probe/pins.json may hold the
+          # production prober at an earlier build ("prober": a digest) and run
+          # a release candidate beside it ("prober-candidate": a digest, or
+          # "build" for this build's prober). {} deploys this build's prober.
           if [ "${{ matrix.stack }}" = probe ]; then
-            jq -e 'type == "object" and (keys - ["prober-candidate"] | length == 0) and all(.[]; test("^[^@ ]+@sha256:[0-9a-f]{64}$"))' infra/probe/candidate.json > /dev/null \
-              || { echo "::error::infra/probe/candidate.json may hold only prober-candidate, by digest"; exit 1; }
-            jq -s '{images: (.[0].images + .[1])}' infra/probe/deploy.tfvars.json infra/probe/candidate.json > tfvars.tmp && mv tfvars.tmp infra/probe/deploy.tfvars.json
+            pins=infra/probe/pins.json
+            jq -e 'type == "object" and (keys - ["prober", "prober-candidate"] | length == 0)
+                   and ((.prober // "r@sha256:" + ("0" * 64)) | test("^[^@ ]+@sha256:[0-9a-f]{64}$"))
+                   and ((.["prober-candidate"] // "build") | test("^(build|[^@ ]+@sha256:[0-9a-f]{64})$"))' "$pins" > /dev/null \
+              || { echo "::error::$pins: prober by digest; prober-candidate by digest or \"build\""; exit 1; }
+            jq --slurpfile pins "$pins" --slurpfile built images.json '
+              .images as $own | $pins[0] as $p
+              | .images = ($own
+                  + (if $p.prober then {prober: $p.prober} else {} end)
+                  + (if $p["prober-candidate"] == "build" then {"prober-candidate": $built[0].prober}
+                     elif $p["prober-candidate"] then {"prober-candidate": $p["prober-candidate"]} else {} end))' \
+              infra/probe/deploy.tfvars.json > tfvars.tmp && mv tfvars.tmp infra/probe/deploy.tfvars.json
           fi
           cat "infra/${{ matrix.stack }}/deploy.tfvars.json"
 

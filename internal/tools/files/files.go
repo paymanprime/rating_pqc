@@ -1,13 +1,15 @@
 // Package files reads and writes the admin tools' files where a one-off ECS
 // task can reach them. A name is one of:
 //
-//   - standard input or output
-//     s3:KEY               the results bucket (PQR_RESULTS_BUCKET), under
-//     results-shadow/admin/ only: the panel's and V1(b)'s
-//     working files, which no report reads
-//     https://...          read only: downloaded, a .zip unpacked (one file),
-//     and its SHA-256 logged so the run can be repeated
-//     anything else        a local path (local runs and tests)
+//   - "-": standard input or output.
+//   - "s3:KEY": the results bucket (PQR_RESULTS_BUCKET), under
+//     results-shadow/admin/ only: the panel's and V1(b)'s working files,
+//     which no report reads.
+//   - "https://...": read only. Downloaded, a .zip unpacked (one file), and
+//     its SHA-256 logged so the run can be repeated.
+//   - "data:CONTENT": read only. The content itself, for a short JSON list
+//     (C's bins or explanations) passed in a task's command.
+//   - Anything else: a local path (local runs and tests).
 package files
 
 import (
@@ -101,6 +103,8 @@ func (f *FS) Read(ctx context.Context, name string) ([]byte, error) {
 			return nil, err
 		}
 		return st.GetObject(ctx, bucket, k)
+	case strings.HasPrefix(name, "data:"):
+		return []byte(strings.TrimPrefix(name, "data:")), nil
 	case strings.HasPrefix(name, "https://"):
 		return f.download(ctx, name)
 	case strings.HasPrefix(name, "http://"):
@@ -180,7 +184,7 @@ func (f *FS) Write(ctx context.Context, name, contentType string, b []byte) erro
 			return err
 		}
 		return st.PutObject(ctx, bucket, k, contentType, b)
-	case strings.Contains(name, "://"):
+	case strings.Contains(name, "://") || strings.HasPrefix(name, "data:"):
 		return fmt.Errorf("files: cannot write to %q", name)
 	}
 	return os.WriteFile(name, b, 0o644)

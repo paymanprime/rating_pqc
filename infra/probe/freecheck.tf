@@ -6,6 +6,10 @@ locals {
   lab_domain   = "lab.${local.cfg.scanner_zone}"
   app_data_key = "arn:aws:kms:${local.app_region}:${local.app}:key/*"
 
+  # V1(b) runs from the release candidate's image while there is one (its
+  # mode is new in Stage 2), otherwise from production's.
+  v1b_on_production = lookup(var.images, "prober-candidate", "") == ""
+
   prober_env = {
     PQR_APP_REGION      = local.app_region
     PQR_RESULTS_BUCKET  = "pqr-results-${local.app}"
@@ -54,7 +58,7 @@ module "prober_use1" {
   image         = lookup(var.images, "prober", "")
   task_role_arn = aws_iam_role.prober.arn
   env           = merge(local.prober_env, { PQR_PROBE_QUEUE_URL = "https://sqs.us-east-1.amazonaws.com/${local.app}/probe-jobs.fifo" })
-  v1b           = true
+  v1b           = local.v1b_on_production
 
   providers = {
     aws = aws.use1
@@ -68,7 +72,7 @@ module "prober_usw2" {
   image         = lookup(var.images, "prober", "")
   task_role_arn = aws_iam_role.prober.arn
   env           = merge(local.prober_env, { PQR_PROBE_QUEUE_URL = "https://sqs.us-west-2.amazonaws.com/${local.app}/probe-jobs.fifo" })
-  v1b           = true
+  v1b           = local.v1b_on_production
 
   providers = {
     aws = aws.usw2
@@ -78,8 +82,9 @@ module "prober_usw2" {
 # Stage 2: the release candidate for the regression panel (plan, "The
 # regression panel"), beside the production prober on every probe host so
 # both probe from the same address. It takes only the panel's shadow groups
-# from its own queue. It exists while images["prober-candidate"] is set:
-# from the candidate freeze until the A/B run is decided.
+# from its own queue. It exists while images["prober-candidate"] is set
+# (infra/probe/pins.json): from the candidate freeze until the production
+# deploy.
 module "prober_candidate_use1" {
   source        = "../modules/prober_service"
   short         = "use1"
@@ -92,6 +97,7 @@ module "prober_candidate_use1" {
     PQR_PROBE_QUEUE_URL = "https://sqs.us-east-1.amazonaws.com/${local.app}/probe-jobs-candidate.fifo"
     PQR_HEALTH_ADDR     = "127.0.0.1:9101"
   })
+  v1b = true
 
   providers = {
     aws = aws.use1
@@ -110,6 +116,7 @@ module "prober_candidate_usw2" {
     PQR_PROBE_QUEUE_URL = "https://sqs.us-west-2.amazonaws.com/${local.app}/probe-jobs-candidate.fifo"
     PQR_HEALTH_ADDR     = "127.0.0.1:9101"
   })
+  v1b = true
 
   providers = {
     aws = aws.usw2

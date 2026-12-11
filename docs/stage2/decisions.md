@@ -84,9 +84,19 @@ or settles something the plan left open, and why. Stage 1's decisions
   The panel compares production and candidate from the same address, so the
   candidate (`prober-candidate`, 512 MB) runs beside production (768 MB) on
   every probe host, takes groups from its own queue
-  (`probe-jobs-candidate.fifo`) and health-checks on 127.0.0.1:9101. It
-  exists while `images["prober-candidate"]` is set, from the candidate
-  freeze until the A/B decision.
+  (`probe-jobs-candidate.fifo`) and health-checks on 127.0.0.1:9101.
+- **The release is staged with `infra/probe/pins.json`.** The plan starts the
+  A/B run at the candidate freeze and deploys the new prober a day later, but
+  does not say how the candidate runs before it is deployed. The probe
+  stack's deploy reads the pins file: `"prober"` holds production at an
+  earlier build's digest, and `"prober-candidate"` runs a candidate beside
+  it (`"build"` is this build's prober). So Stage 2 merges at the freeze with
+  production held on Stage 1's prober and the candidate built from the merge;
+  the web, worker and admin services move to Stage 2 with `probe_set_r01`
+  off, which runs Stage 1's probes. The Thursday deploy is the pull request
+  that empties the pins file. V1(b)'s task uses the candidate's image while
+  there is one, since Stage 1's prober has no V1(b) mode. Pinned and
+  candidate images pass the same signature check as every other.
 - **Panel run IDs start with `00000000-`.** The first-use baseline runs on
   Stage 1's prober, which takes only version 1 groups. Those have no shadow
   flag, so their results land under `results/groups/<region>/<run>/` beside

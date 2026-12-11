@@ -61,6 +61,13 @@ func TestNames(t *testing.T) {
 	if err := f.Write(ctx, "https://example.com/x", "", nil); err == nil {
 		t.Error("write to a URL allowed")
 	}
+	var bins []map[string]string
+	if err := f.ReadJSON(ctx, `data:[{"host":"a.example","bin":"E1"}]`, &bins); err != nil || bins[0]["bin"] != "E1" {
+		t.Fatalf("data: %v %v", bins, err)
+	}
+	if err := f.Write(ctx, "data:x", "", nil); err == nil {
+		t.Error("write to data: allowed")
+	}
 	p := filepath.Join(t.TempDir(), "local.txt")
 	if err := f.Write(ctx, p, "", []byte("local")); err != nil {
 		t.Fatal(err)
