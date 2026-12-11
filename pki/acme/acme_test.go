@@ -8,6 +8,7 @@ import (
 	"crypto/sha512"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/asn1"
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
@@ -91,6 +92,26 @@ func (f *fakeACME) nonce(w http.ResponseWriter) {
 
 func dec(s string) []byte { b, _ := base64.RawURLEncoding.DecodeString(s); return b }
 
+// parseJWK builds a P-384 public key from JWK coordinates through a
+// SubjectPublicKeyInfo, which works on every supported Go release.
+func parseJWK(x, y []byte) *ecdsa.PublicKey {
+	point := append(append([]byte{4}, x...), y...)
+	spki, err := asn1.Marshal(struct {
+		Alg struct{ Algorithm, Curve asn1.ObjectIdentifier }
+		Key asn1.BitString
+	}{struct{ Algorithm, Curve asn1.ObjectIdentifier }{asn1.ObjectIdentifier{1, 2, 840, 10045, 2, 1}, asn1.ObjectIdentifier{1, 3, 132, 0, 34}},
+		asn1.BitString{Bytes: point, BitLength: 8 * len(point)}})
+	if err != nil {
+		return nil
+	}
+	k, err := x509.ParsePKIXPublicKey(spki)
+	if err != nil {
+		return nil
+	}
+	pk, _ := k.(*ecdsa.PublicKey)
+	return pk
+}
+
 // verify checks a flattened JWS and returns its payload and the account.
 func (f *fakeACME) verify(r *http.Request) ([]byte, string, string) {
 	var jws struct{ Protected, Payload, Signature string }
@@ -115,7 +136,7 @@ func (f *fakeACME) verify(r *http.Request) ([]byte, string, string) {
 	var pub *ecdsa.PublicKey
 	kid := hdr.Kid
 	if hdr.JWK != nil {
-		pub = &ecdsa.PublicKey{Curve: elliptic.P384(), X: new(big.Int).SetBytes(dec(hdr.JWK.X)), Y: new(big.Int).SetBytes(dec(hdr.JWK.Y))}
+		pub = parseJWK(dec(hdr.JWK.X), dec(hdr.JWK.Y))
 		kid = f.srv.URL + "/acct/1"
 		f.keys[kid] = pub
 	} else {
@@ -123,7 +144,8 @@ func (f *fakeACME) verify(r *http.Request) ([]byte, string, string) {
 	}
 	sig := dec(jws.Signature)
 	d := sha512.Sum384([]byte(jws.Protected + "." + jws.Payload))
-	if pub == nil || len(sig) != 96 || !ecdsa.Verify(pub, d[:], new(big.Int).SetBytes(sig[:48]), new(big.Int).SetBytes(sig[48:])) {
+	der, _ := asn1.Marshal(struct{ R, S *big.Int }{new(big.Int).SetBytes(sig[:min(48, len(sig))]), new(big.Int).SetBytes(sig[min(48, len(sig)):])})
+	if pub == nil || len(sig) != 96 || !ecdsa.VerifyASN1(pub, d[:], der) {
 		return nil, "", "unauthorized"
 	}
 	return dec(jws.Payload), kid, ""

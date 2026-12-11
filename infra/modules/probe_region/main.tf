@@ -3,6 +3,14 @@
 # (forward A record first, then reverse DNS), two hosts with no SSH key and
 # IMDSv2 only, and the ECS cluster the hosts join.
 
+terraform {
+  required_providers {
+    aws = {
+      source = "hashicorp/aws"
+    }
+  }
+}
+
 variable "short" {
   description = "Short region name used in host names, e.g. use1."
   type        = string

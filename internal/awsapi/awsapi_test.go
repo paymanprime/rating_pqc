@@ -55,7 +55,7 @@ func fakeAWS(t *testing.T, key *ecdsa.PrivateKey) (*Client, *[]string) {
 	queue := []Message{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.Header.Get("Authorization"), "AWS4-HMAC-SHA256 Credential=AKID/") || r.Header.Get("X-Amz-Security-Token") != "tok" {
-			http.Error(w, `{"__type":"UnrecognizedClientException","message":"unsigned"}`, 403)
+			http.Error(w, `{"__type":"UnrecognizedClientException","message":"unsigned"}`, http.StatusForbidden)
 			return
 		}
 		body, _ := io.ReadAll(r.Body)

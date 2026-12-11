@@ -1,6 +1,14 @@
 # The responder as an ECS daemon on every probe host, in host network mode so
 # it answers on the host's own addresses (ports 80 and 443).
 
+terraform {
+  required_providers {
+    aws = {
+      source = "hashicorp/aws"
+    }
+  }
+}
+
 variable "cluster_arn" {
   type = string
 }

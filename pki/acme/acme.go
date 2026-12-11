@@ -14,11 +14,13 @@ import (
 	"crypto/sha512"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/asn1"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math/big"
 	"net/http"
 	"strconv"
 	"strings"
@@ -77,11 +79,20 @@ func (c *Client) http() *http.Client {
 // jwk returns the account key as a JWK with members in lexicographic order,
 // which is also the RFC 7638 thumbprint input.
 func (c *Client) jwk() string {
-	size := (c.Key.Curve.Params().BitSize + 7) / 8
-	x, y := make([]byte, size), make([]byte, size)
-	c.Key.X.FillBytes(x)
-	c.Key.Y.FillBytes(y)
+	x, y := coordinates(&c.Key.PublicKey)
 	return fmt.Sprintf(`{"crv":"%s","kty":"EC","x":"%s","y":"%s"}`, c.Key.Curve.Params().Name, b64(x), b64(y))
+}
+
+// coordinates returns a public key's fixed-size X and Y from its uncompressed
+// encoding, without touching the deprecated big.Int fields.
+func coordinates(pub *ecdsa.PublicKey) (x, y []byte) {
+	k, err := pub.ECDH()
+	if err != nil {
+		return nil, nil
+	}
+	b := k.Bytes() // 0x04 || X || Y
+	size := (len(b) - 1) / 2
+	return b[1 : 1+size], b[1+size:]
 }
 
 // Thumbprint is the RFC 7638 thumbprint of the account key.
@@ -125,14 +136,19 @@ func (c *Client) sign(url string, payload []byte, useJWK bool) ([]byte, error) {
 		d := sha256.Sum256(input)
 		digest = d[:]
 	}
-	r, s, err := ecdsa.Sign(rand.Reader, c.Key, digest)
+	der, err := ecdsa.SignASN1(rand.Reader, c.Key, digest)
 	if err != nil {
 		return nil, err
 	}
+	var rs struct{ R, S *big.Int }
+	if _, err := asn1.Unmarshal(der, &rs); err != nil {
+		return nil, err
+	}
+	// JWS wants the fixed-size concatenation R || S (RFC 7518, section 3.4).
 	size := (c.Key.Curve.Params().BitSize + 7) / 8
 	sig := make([]byte, 2*size)
-	r.FillBytes(sig[:size])
-	s.FillBytes(sig[size:])
+	rs.R.FillBytes(sig[:size])
+	rs.S.FillBytes(sig[size:])
 	return json.Marshal(map[string]string{"protected": prot, "payload": pay, "signature": b64(sig)})
 }
 

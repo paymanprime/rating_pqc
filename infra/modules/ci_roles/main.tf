@@ -3,6 +3,14 @@
 # repository. ci-apply can change resources, and only a job running in the
 # production environment (which requires an approval) may assume it.
 
+terraform {
+  required_providers {
+    aws = {
+      source = "hashicorp/aws"
+    }
+  }
+}
+
 variable "github" {
   description = "owner, repo, owner_id, repo_id, subject_format (immutable or legacy), environment"
   type        = map(string)

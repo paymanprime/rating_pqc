@@ -2,6 +2,14 @@
 # bucket key, every public-access flag blocked, ACLs disabled, and TLS required.
 # Extra policy statements (cross-account grants) are merged in.
 
+terraform {
+  required_providers {
+    aws = {
+      source = "hashicorp/aws"
+    }
+  }
+}
+
 variable "name" {
   type = string
 }
@@ -17,8 +25,9 @@ variable "object_lock_days" {
 }
 
 variable "extra_policy_statements" {
-  type    = list(any)
-  default = []
+  description = "Policy statements of any shape, appended to the TLS-only statement."
+  type        = any
+  default     = []
 }
 
 resource "aws_s3_bucket" "this" {

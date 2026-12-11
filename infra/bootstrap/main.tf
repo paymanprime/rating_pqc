@@ -20,6 +20,7 @@ locals {
   cfg            = jsondecode(file("${path.module}/../config.json"))
   placeholder    = ["000000000000", "111111111111", "222222222222", "333333333333"]
   members        = { for k, v in local.cfg.accounts : k => v if k != "management" && !contains(local.placeholder, v) }
+  member_roles   = { for k, v in local.members : k => v if !contains(lookup(local.cfg, "retire_ci_roles", []), k) }
   member_ids     = [for k, v in local.cfg.accounts : v if k != "management"]
   ci_role_arns   = [for id in values(local.cfg.accounts) : "arn:aws:iam::${id}:role/ci-*"]
   management     = local.cfg.accounts.management
@@ -116,9 +117,11 @@ module "ci_management" {
   state_key_arn    = aws_kms_key.state.arn
 }
 
+# To retire an account's CI roles, list it in config.json "retire_ci_roles"
+# and apply (its provider stays until the roles are gone), then remove it.
 module "ci_member" {
   source           = "../modules/ci_roles"
-  for_each         = local.members
+  for_each         = local.member_roles
   github           = local.cfg.github
   state_bucket_arn = module.state_bucket.arn
   state_key_arn    = aws_kms_key.state.arn

@@ -3,6 +3,14 @@
 # tokens required by default. The baseline guardrail stops workload accounts
 # from switching any of them off.
 
+terraform {
+  required_providers {
+    aws = {
+      source = "hashicorp/aws"
+    }
+  }
+}
+
 variable "regions" {
   type = list(string)
 }
