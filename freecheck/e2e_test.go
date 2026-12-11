@@ -675,6 +675,11 @@ func TestEndToEndR01(t *testing.T) {
 		}
 		t.Logf("%-13s P4 %-19s drop %-8s findings %v; %d connections (%d first)", k.host, p4.String, drop.String, findingCodes(codes), p1n+codecn, first)
 	}
+	// The same budget, as the load test (U-10) counts it, over the whole check.
+	conns, err := CountConnections(context.Background(), h.d.DB, []string{c.ID})
+	if err != nil || !conns.Within() || conns.Endpoints != 4 || conns.MaxAttempt != MaxConnectionsPerAttempt {
+		t.Errorf("CountConnections = %+v, %v", conns, err)
+	}
 	// Every group was version 2 and every record verified.
 	var v1 int
 	h.d.DB.QueryRow(`SELECT count(*) FROM probe_group WHERE check_id = $1 AND kind = 'probe' AND NOT (message ? 'v')`, c.ID).Scan(&v1)

@@ -11,11 +11,18 @@
 //	    run, names rewritten to the synthetic domain) or synthetic ones. The
 //	    suffix must resolve, by wildcard, to the lab host.
 //
-//	loadtest run -checks 10 -domains 50 -within 10m -suffix load.lab.example -email ops@pqr.example
+//	loadtest run -checks 10 -domains 50 -within 10m -suffix load.lab.example -email ops@pqr.example [-slowest 60m] [-p95 45m]
 //	    Submits the checks evenly over the window as lab checks, waits for
-//	    them, and reports per-check times, the 95th percentile and the
-//	    limiter peaks. Exits 1 unless all are delivered within 60 minutes,
-//	    the 95th percentile is under 45, none failed and no limit was passed.
+//	    them, and reports per-check times, the 95th percentile, the limiter
+//	    peaks and the busiest endpoint's connections. Exits 1 unless all are
+//	    delivered within -slowest, the 95th percentile is under -p95, none
+//	    failed, no limit was passed, and no endpoint took more than 9
+//	    connections in one attempt or 18 in all (Stage 2, U-10; with
+//	    probe_set_r01 off, P1 alone keeps well under).
+//
+//	Stage 2's U-10 is one check of 20 domains of 25 names each behind one
+//	address, with probe_set_r01 on:
+//	    loadtest run -checks 1 -domains 20 -within 1m -slowest 15m -p95 15m ...
 package loadtest
 
 import (
@@ -55,6 +62,8 @@ func Main(args []string) int {
 	within := fs.Duration("within", 10*time.Minute, "window to submit them in")
 	email := fs.String("email", "", "where the reports go")
 	timeout := fs.Duration("timeout", 75*time.Minute, "how long to wait")
+	slowest := fs.Duration("slowest", 60*time.Minute, "every check delivered within this (T-12: 60m; U-10: 15m)")
+	p95 := fs.Duration("p95", 45*time.Minute, "95th percentile under this (T-12: 45m)")
 	_ = fs.Parse(args[1:])
 	var err error
 	code := 0
@@ -62,7 +71,7 @@ func Main(args []string) int {
 	case "replay":
 		err = replay(*listen, *suffix, *recorded)
 	case "run":
-		code, err = runLoad(*checks, *domains, *within, *suffix, *email, *timeout)
+		code, err = runLoad(*checks, *domains, *within, *suffix, *email, *timeout, *slowest, *p95)
 	default:
 		err = fmt.Errorf("unknown command %q", args[0])
 	}
@@ -151,7 +160,7 @@ func answer(name, suffix string, whole bool, recorded [][]ctsearch.Issuance) []c
 
 // ---------------------------------------------------------------- run
 
-func runLoad(checks, domains int, within time.Duration, suffix, email string, timeout time.Duration) (int, error) {
+func runLoad(checks, domains int, within time.Duration, suffix, email string, timeout, slowest, p95Limit time.Duration) (int, error) {
 	if suffix == "" || email == "" {
 		return 0, fmt.Errorf("-suffix and -email are required")
 	}
@@ -232,9 +241,15 @@ func runLoad(checks, domains int, within time.Duration, suffix, email string, ti
 	if len(mins) > 0 {
 		worst = mins[len(mins)-1]
 	}
+	conns, err := freecheck.CountConnections(ctx, db, ids)
+	if err != nil {
+		return 0, err
+	}
 	fmt.Printf("delivered %d of %d; slowest %.1f min; 95th percentile %.1f min; limiter peaks per second: virtual host %d (limit 1), address %d (10), CDN address %d (50)\n",
 		len(mins), checks, worst, p95, vhost, addr, cdn)
-	if failed > 0 || worst > 60 || p95 >= 45 || vhost > 1 || addr > 10 || cdn > 50 {
+	fmt.Printf("connections to the busiest of %d endpoints: %d in one attempt (limit %d), %d in all (%d)\n",
+		conns.Endpoints, conns.MaxAttempt, freecheck.MaxConnectionsPerAttempt, conns.MaxInAll, freecheck.MaxConnectionsInAll)
+	if failed > 0 || worst > slowest.Minutes() || p95 >= p95Limit.Minutes() || vhost > 1 || addr > 10 || cdn > 50 || !conns.Within() {
 		fmt.Println("FAIL")
 		return 1, nil
 	}
