@@ -19,7 +19,7 @@ func TestCheckOrder(t *testing.T) {
 
 // pinnedTests are the packages whose tests make real handshakes through these
 // configurations; they pin the same order as the binaries.
-var pinnedTests = []string{"probe/tlsprobe", "probe/prober", "lab", "freecheck", "web/site", "web/responder", "probe/tlsconfig", "probe/hello", "probe/policy", "probe/codecprobe", "probe/record"}
+var pinnedTests = []string{"probe/tlsprobe", "probe/prober", "lab", "freecheck", "web/site", "web/responder", "probe/tlsconfig", "probe/hello", "probe/policy", "probe/codecprobe", "probe/record", "internal/tools/panel", "internal/tools/v1b"}
 
 // TestEveryBinaryPins fails when a command under cmd/ or a handshake test
 // package lacks the //go:debug tlsdemote256ecc=0 line: built with Go 1.27, it
