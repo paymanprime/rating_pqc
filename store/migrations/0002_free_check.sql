@@ -49,6 +49,11 @@ CREATE TABLE check_line (
   name     text,
   kind     text NOT NULL CHECK (kind IN ('domain','host','rejected')),
   reason   text,
+  -- added
+  domain   text,                               -- registrable domain of an accepted line
+  mode     text,                               -- discovery mode: whole, fastpath, no_ct, host
+  discovered_at timestamptz,
+  discovery jsonb,                             -- counts and notes from discovery
   PRIMARY KEY (check_id, line_no)
 );
 
@@ -135,6 +140,7 @@ CREATE TABLE probe_group (
   sent_at     timestamptz,
   done_at     timestamptz,
   result_key  text,
+  result_meta jsonb,                           -- probe host, versions, deny-list serial, limiter peaks
   retry_of    bigint REFERENCES probe_group(id) ON DELETE CASCADE
 );
 

@@ -86,7 +86,7 @@ func TestFinalise(t *testing.T) {
 // TestInjection is T-14 for HTML, CSV and JSON; TestPDF covers the PDF.
 func TestInjection(t *testing.T) {
 	r := sample()
-	f, err := renderNoPDF(r)
+	f, err := RenderNoPDF(r)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,20 +128,6 @@ func TestInjection(t *testing.T) {
 	if !found {
 		t.Fatal("JSON round trip lost a value")
 	}
-}
-
-func renderNoPDF(r *Report) (Files, error) {
-	var f Files
-	var err error
-	if f.JSON, err = JSON(r); err != nil {
-		return f, err
-	}
-	if f.CSV, err = CSV(r); err != nil {
-		return f, err
-	}
-	r.Manifest = map[string]string{NameCSV: sum(f.CSV), NameJSON: sum(f.JSON)}
-	f.HTML, err = HTML(r)
-	return f, err
 }
 
 // TestPDF: the PDF renders with the pinned Typst, shows hostile strings as

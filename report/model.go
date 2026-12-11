@@ -134,6 +134,17 @@ var StandardNotMeasured = []string{
 // requests from their endpoints, and sorts everything into report order:
 // suppliers by their most urgent class, then by name; endpoints likewise.
 func (r *Report) Finalise() {
+	for _, p := range []*[]string{&r.Method.SourceAddrs, &r.Method.Regions, &r.Method.NotMeasured} {
+		if *p == nil {
+			*p = []string{}
+		}
+	}
+	if r.Suppliers == nil {
+		r.Suppliers = []Supplier{}
+	}
+	if r.Appendix == nil {
+		r.Appendix = []Appendix{}
+	}
 	s := Summary{ByClass: map[string]int{"A": 0, "B": 0, "C": 0, "D": 0, "E": 0}, Suppliers: len(r.Suppliers)}
 	for i := range r.Suppliers {
 		sp := &r.Suppliers[i]

@@ -284,3 +284,22 @@ func SortedManifest(m map[string]string) [][2]string {
 	sort.Slice(out, func(i, j int) bool { return out[i][0] < out[j][0] })
 	return out
 }
+
+// RenderNoPDF produces the HTML, CSV and JSON files without the PDF, the
+// first item in the plan's cut order.
+func RenderNoPDF(r *Report) (Files, error) {
+	var f Files
+	var err error
+	if f.JSON, err = JSON(r); err != nil {
+		return f, err
+	}
+	if f.CSV, err = CSV(r); err != nil {
+		return f, err
+	}
+	r.Manifest = map[string]string{NameCSV: sum(f.CSV), NameJSON: sum(f.JSON)}
+	if f.HTML, err = HTML(r); err != nil {
+		return f, err
+	}
+	f.Manifest = map[string]string{NameHTML: sum(f.HTML), NameCSV: r.Manifest[NameCSV], NameJSON: r.Manifest[NameJSON]}
+	return f, nil
+}

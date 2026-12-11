@@ -33,6 +33,9 @@
   box(fill: bg, inset: (x: 3pt, y: 1.5pt), radius: 2pt, text(fill: fg, weight: "bold", if cls == "" { "–" } else { cls }))
 }
 
+// Arrays may arrive as null from JSON; treat that as empty.
+#let arr(x) = if x == none { () } else { x }
+
 #let date(s) = if s == none or s == "" { "" } else { s.slice(0, calc.min(10, s.len())) }
 #let stamp(s) = if s == none or s == "" { "" } else { s.slice(0, 10) + " " + s.slice(11, calc.min(16, s.len())) }
 
@@ -58,7 +61,7 @@
   [], [#s.hybrid offer hybrid post-quantum key exchange], [], [],
 )
 
-#for sp in data.suppliers [
+#for sp in arr(data.suppliers) [
   == #sp.domain
   #text(fill: muted, sp.summary)
   #table(
@@ -68,23 +71,23 @@
     table.header(
       ..("Endpoint", "Class", "CA owner", "Expires", "Key exchange", "Edge", "Findings").map(h => text(size: 7pt, fill: muted, weight: "bold", h))
     ),
-    ..for e in sp.endpoints {
+    ..for e in arr(sp.endpoints) {
       (
-        [#text(weight: "bold", e.host)#if e.at("addresses", default: none) != none [ \ #text(size: 7pt, fill: muted, e.addresses.join(", "))]],
+        [#text(weight: "bold", e.host)#if e.at("addresses", default: none) != none [ \ #text(size: 7pt, fill: muted, arr(e.addresses).join(", "))]],
         badge(if e.status == "measured" { e.at("class", default: "") } else { "" }),
         e.at("ca_owner", default: ""),
         e.at("cert_expiry", default: ""),
         e.at("group", default: ""),
         e.at("edge", default: ""),
-        e.at("findings", default: ()).map(f => f.code).join(" "),
-        table.cell(colspan: 7, text(size: 8pt, fill: muted)[#if e.status == "measured" [#e.headline. ]#e.wording#for f in e.at("findings", default: ()) [ \ #text(weight: "bold", f.code) #f.title#if f.at("detail", default: "") != "" [: #f.detail]]]),
+        arr(e.at("findings", default: none)).map(f => f.code).join(" "),
+        table.cell(colspan: 7, text(size: 8pt, fill: muted)[#if e.status == "measured" [#e.headline. ]#e.wording#for f in arr(e.at("findings", default: none)) [ \ #text(weight: "bold", f.code) #f.title#if f.at("detail", default: "") != "" [: #f.detail]]]),
       )
     },
   )
   #if sp.at("what_to_ask", default: none) != none [
     #block(fill: panel, inset: 6pt, radius: 2pt, width: 100%)[
       #text(weight: "bold")[What to ask #sp.domain]
-      #for a in sp.what_to_ask [ \ #a]
+      #for a in arr(sp.what_to_ask) [ \ #a]
     ]
   ]
 ]
@@ -92,32 +95,32 @@
 #if data.at("not_checked", default: none) != none [
   == Lines not checked
   #table(columns: (auto, 1.5fr, 2fr), stroke: (x, y) => (bottom: 0.4pt + hair), inset: 3pt,
-    ..for l in data.not_checked { (str(l.line), l.input, l.reason) })
+    ..for l in arr(data.not_checked) { (str(l.line), l.input, l.reason) })
 ]
 
 == Method
 #data.method.rule
 #table(columns: (auto, 1fr), stroke: none, inset: (x: 3pt, y: 2pt),
   text(fill: muted)[Measured], [#stamp(data.method.measured_from) to #stamp(data.method.measured_to) UTC],
-  text(fill: muted)[From], [#data.method.source_addresses.join(", ") (#data.method.regions.join(", "))],
+  text(fill: muted)[From], [#arr(data.method.source_addresses).join(", ") (#arr(data.method.regions).join(", "))],
   text(fill: muted)[Probes], [#data.method.probe_version, #data.method.go_version: browser-like, CNSA-level and classical-control hellos],
   text(fill: muted)[Classifier], [#data.method.classifier_version, report #data.method.template_version],
   text(fill: muted)[Root store], [Chrome Root Store at Chromium commit #data.method.root_store],
 )
 === Not measured
-#for n in data.method.not_measured [- #n
+#for n in arr(data.method.not_measured) [- #n
 ]
 #if data.method.at("notes", default: none) != none [
   === Notes on this check
-  #for n in data.method.notes [- #n
+  #for n in arr(data.method.notes) [- #n
   ]
 ]
 
 == Appendix: certificate paths
-#for a in data.appendix [
+#for a in arr(data.appendix) [
   === #a.host
-  #for p in a.paths [
+  #for p in arr(a.paths) [
     #text(fill: muted, p.label)
-    #enum(..p.certificates.map(c => [#text(weight: "bold", c.key) #c.subject#if c.at("fetched", default: false) [ _(fetched)_] \ #text(size: 7pt, fill: muted)[expires #c.not_after · SHA-256 #c.sha256]]))
+    #enum(..arr(p.certificates).map(c => [#text(weight: "bold", c.key) #c.subject#if c.at("fetched", default: false) [ _(fetched)_] \ #text(size: 7pt, fill: muted)[expires #c.not_after · SHA-256 #c.sha256]]))
   ]
 ]
