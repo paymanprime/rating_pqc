@@ -64,8 +64,8 @@ func TestToASCII(t *testing.T) {
 		"ﬁle.com",       // ligature
 		"ⓐbc.com",       // enclosed alphanumeric
 		"𝐚bc.com",       // mathematical bold
-		"a‍b.com",       // zero-width joiner
-		"a­b.com",       // soft hyphen
+		"a\u200db.com",  // zero-width joiner
+		"a\u00adb.com",  // soft hyphen
 		"́abc.com",      // begins with a combining mark
 		"-bücher.com",   // leading hyphen
 		"bü--cher.com",  // hyphens in positions 3 and 4
