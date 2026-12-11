@@ -353,3 +353,25 @@ func TestCodecGolden(t *testing.T) {
 		}
 	}
 }
+
+// TestMethodHellos: the method page's sizes match what the codec sends.
+func TestMethodHellos(t *testing.T) {
+	ms := MethodHellos()
+	if len(ms) != 6 {
+		t.Fatalf("%d hellos", len(ms))
+	}
+	for _, m := range ms {
+		s, _ := Spec(m.Name, "www.example-supplier.com")
+		h, err := hello.Build(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := m.Fixed
+		if want == 0 {
+			want = m.Base + len("www.example-supplier.com")
+		}
+		if len(h.Record) != want || m.Purpose == "" {
+			t.Errorf("%s: page says %d, codec sends %d", m.Name, want, len(h.Record))
+		}
+	}
+}

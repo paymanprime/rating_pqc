@@ -80,7 +80,7 @@
         e.at("group", default: ""),
         e.at("edge", default: ""),
         arr(e.at("findings", default: none)).map(f => f.code).join(" "),
-        table.cell(colspan: 7, text(size: 8pt, fill: muted)[#if e.status == "measured" [#e.headline. ]#e.wording#for f in arr(e.at("findings", default: none)) [ \ #text(weight: "bold", f.code) #f.title#if f.at("detail", default: "") != "" [: #f.detail]]]),
+        table.cell(colspan: 7, text(size: 8pt, fill: muted)[#if e.status == "measured" [#e.headline. ]#e.wording#for f in arr(e.at("findings", default: none)) [ \ #text(weight: "bold", f.code) #f.title#if f.at("detail", default: "") != "" [: #f.detail]#if f.at("sentence", default: "") != "" [. #f.sentence]]]),
       )
     },
   )
@@ -103,7 +103,7 @@
 #table(columns: (auto, 1fr), stroke: none, inset: (x: 3pt, y: 2pt),
   text(fill: muted)[Measured], [#stamp(data.method.measured_from) to #stamp(data.method.measured_to) UTC],
   text(fill: muted)[From], [#arr(data.method.source_addresses).join(", ") (#arr(data.method.regions).join(", "))],
-  text(fill: muted)[Probes], [#data.method.probe_version, #data.method.go_version: browser-like, CNSA-level and classical-control hellos],
+  text(fill: muted)[Probes], [#data.method.probe_version, #data.method.go_version: browser-like, CNSA-level and classical-control hellos#if data.method.at("probe_set", default: "") == "r0.1" [; after a completed handshake, four policy hellos (P4), 2,048-byte classical and hybrid hellos (the drop test) and an obsolete draft-hybrid hello, each closed after the server's first reply]],
   text(fill: muted)[Classifier], [#data.method.classifier_version, report #data.method.template_version],
   text(fill: muted)[Root store], [Chrome Root Store at Chromium commit #data.method.root_store],
 )

@@ -403,3 +403,22 @@ func TestProxyProtocol(t *testing.T) {
 		t.Errorf("no header: %s", r)
 	}
 }
+
+// TestMethodPageFollowsTheFlag: the method page lists R0.1's hellos and
+// their sizes only while probe_set_r01 is on.
+func TestMethodPageFollowsTheFlag(t *testing.T) {
+	e := newEnv(t)
+	_, off := e.get(e.client(), "/method")
+	if strings.Contains(off, "P4-H1") || !strings.Contains(off, "only complete TLS handshakes") {
+		t.Error("R0.1's hellos described with the flag off")
+	}
+	if err := freecheck.SetFlag(context.Background(), e.d.DB, freecheck.FlagProbeSetR01, true, "test", "R0.1"); err != nil {
+		t.Fatal(err)
+	}
+	_, on := e.get(e.client(), "/method")
+	for _, want := range []string{"P4-H1", "P6-LC", "P6-draft", "2048", "+ length of the name", "closes the connection after the server's first reply", "At most nine connections"} {
+		if !strings.Contains(on, want) {
+			t.Errorf("method page with the flag on lacks %q", want)
+		}
+	}
+}

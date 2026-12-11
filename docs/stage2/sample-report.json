@@ -1,0 +1,368 @@
+{
+  "check_id": "6f1c2a90-1b2c-4d3e-8f00-123456789abc",
+  "generated_at": "2026-12-18T09:45:00Z",
+  "summary": {
+    "suppliers": 3,
+    "endpoints": 13,
+    "by_class": {
+      "A": 10,
+      "B": 1,
+      "C": 0,
+      "D": 0,
+      "E": 1
+    },
+    "under_review": 0,
+    "not_measured": 1,
+    "hybrid": 5
+  },
+  "suppliers": [
+    {
+      "domain": "acme.example",
+      "summary": "2 endpoints: 1 expected to warn from 15 March; 1 hybrid",
+      "endpoints": [
+        {
+          "host": "www.acme.example",
+          "status": "measured",
+          "class": "B",
+          "headline": "Expected to warn from 15 March",
+          "wording": "Chrome and Edge are expected to show a full-page warning on this endpoint from 15 March 2027 unless its certificate is replaced. Every certificate path we found includes a CA key on ECDSA P-256. Ask the supplier for a written reissue date.",
+          "ca_owner": "=HYPERLINK(\"http://evil.example/\",\"click\")",
+          "cert_expiry": "2027-08-01",
+          "group": "x25519",
+          "edge": "cloudfront",
+          "findings": [
+            {
+              "code": "CLS",
+              "title": "Classical only",
+              "detail": "x25519"
+            },
+            {
+              "code": "EDGE",
+              "title": "Probably managed by a CDN",
+              "detail": "cloudfront"
+            }
+          ]
+        },
+        {
+          "host": "api.acme.example",
+          "status": "measured",
+          "class": "A",
+          "headline": "Meets the 15 March rule",
+          "wording": "No certificate path we found includes a P-256 CA key. The chain meets the 15 March rule as served on the date measured.",
+          "ca_owner": "#panic(\"owned\") *bold* $x^2$ = Heading #import \"@preview/x:1.0.0\"",
+          "cert_expiry": "2027-06-01",
+          "group": "X25519MLKEM768",
+          "addresses": [
+            "45.33.10.10"
+          ],
+          "findings": [
+            {
+              "code": "HYB",
+              "title": "Hybrid key exchange",
+              "detail": "X25519MLKEM768"
+            }
+          ]
+        }
+      ],
+      "what_to_ask": [
+        "1 endpoint (B): Ask the supplier for a written reissue date."
+      ]
+    },
+    {
+      "domain": "bank-supplier.example",
+      "summary": "2 endpoints: 1 with no valid path today; 1 not measured",
+      "endpoints": [
+        {
+          "host": "bank-supplier.example",
+          "status": "measured",
+          "class": "E",
+          "headline": "No valid path today",
+          "wording": "We found no valid path to the Chrome Root Store (reason: untrusted root). The 15 March rule does not change this endpoint's status.",
+          "ca_owner": "line one\r\nline two\nline three"
+        },
+        {
+          "host": "sso.bank-supplier.example",
+          "status": "not_measured",
+          "headline": "Not measured",
+          "wording": "Not measured: the server did not answer on port 443 within our time limit, from either region."
+        }
+      ]
+    },
+    {
+      "domain": "r01.example",
+      "summary": "9 endpoints: all meet the 15 March rule; 4 hybrid",
+      "endpoints": [
+        {
+          "host": "classical-first.r01.example",
+          "status": "measured",
+          "class": "A",
+          "headline": "Meets the 15 March rule",
+          "wording": "No certificate path we found includes a P-256 CA key. The chain meets the 15 March rule as served on the date measured.",
+          "cert_expiry": "2027-09-01",
+          "group": "x25519",
+          "findings": [
+            {
+              "code": "CLS",
+              "title": "Classical only",
+              "detail": "x25519; the server supports hybrid key exchange"
+            },
+            {
+              "code": "POL",
+              "title": "Key-exchange policy",
+              "detail": "Classical first",
+              "sentence": "This server supports hybrid key exchange, but gives a browser-like client a classical group. Changing the server's group order would fix this; no upgrade is needed.",
+              "informational": true
+            }
+          ]
+        },
+        {
+          "host": "client.r01.example",
+          "status": "measured",
+          "class": "A",
+          "headline": "Meets the 15 March rule",
+          "wording": "No certificate path we found includes a P-256 CA key. The chain meets the 15 March rule as served on the date measured.",
+          "cert_expiry": "2027-09-01",
+          "group": "X25519MLKEM768",
+          "findings": [
+            {
+              "code": "HYB",
+              "title": "Hybrid key exchange",
+              "detail": "X25519MLKEM768"
+            },
+            {
+              "code": "POL",
+              "title": "Key-exchange policy",
+              "detail": "Client-led",
+              "sentence": "This server follows the client's preference: it uses hybrid key exchange when the client lists it first.",
+              "informational": true
+            }
+          ]
+        },
+        {
+          "host": "no-hybrid.r01.example",
+          "status": "measured",
+          "class": "A",
+          "headline": "Meets the 15 March rule",
+          "wording": "No certificate path we found includes a P-256 CA key. The chain meets the 15 March rule as served on the date measured.",
+          "cert_expiry": "2027-09-01",
+          "group": "x25519",
+          "findings": [
+            {
+              "code": "CLS",
+              "title": "Classical only",
+              "detail": "x25519; the server does not support hybrid key exchange"
+            },
+            {
+              "code": "POL",
+              "title": "Key-exchange policy",
+              "detail": "No hybrid",
+              "sentence": "This server does not support hybrid key exchange. A software upgrade is needed before it can offer it.",
+              "informational": true
+            },
+            {
+              "code": "DRAFT",
+              "title": "Obsolete draft hybrid accepted",
+              "sentence": "This server still accepts X25519Kyber768Draft00, the pre-standard hybrid that the hybrid key-exchange standard records as obsolete. Current browsers no longer offer it.",
+              "informational": true
+            }
+          ]
+        },
+        {
+          "host": "pqlost.r01.example",
+          "status": "measured",
+          "class": "A",
+          "headline": "Meets the 15 March rule",
+          "wording": "No certificate path we found includes a P-256 CA key. The chain meets the 15 March rule as served on the date measured.",
+          "cert_expiry": "2027-09-01",
+          "group": "x25519",
+          "findings": [
+            {
+              "code": "PQF",
+              "title": "Post-quantum hello failed",
+              "detail": "from eu-west-2 and us-east-1; cause: hellos offering hybrid key exchange are lost (PQLOST)"
+            },
+            {
+              "code": "PQLOST",
+              "title": "Post-quantum hello lost",
+              "sentence": "Large classical hellos were answered, but the same-sized hello offering hybrid key exchange got no answer. Something on the path appears to reject the hybrid offer itself."
+            }
+          ]
+        },
+        {
+          "host": "prefers.r01.example",
+          "status": "measured",
+          "class": "A",
+          "headline": "Meets the 15 March rule",
+          "wording": "No certificate path we found includes a P-256 CA key. The chain meets the 15 March rule as served on the date measured.",
+          "cert_expiry": "2027-09-01",
+          "group": "X25519MLKEM768",
+          "findings": [
+            {
+              "code": "HYB",
+              "title": "Hybrid key exchange",
+              "detail": "X25519MLKEM768"
+            },
+            {
+              "code": "POL",
+              "title": "Key-exchange policy",
+              "detail": "Prefers the hybrid",
+              "sentence": "This server uses hybrid key exchange whenever a client sends a hybrid key, and otherwise accepts a classical one without asking.",
+              "informational": true
+            }
+          ]
+        },
+        {
+          "host": "required.r01.example",
+          "status": "measured",
+          "class": "A",
+          "headline": "Meets the 15 March rule",
+          "wording": "No certificate path we found includes a P-256 CA key. The chain meets the 15 March rule as served on the date measured.",
+          "cert_expiry": "2027-09-01",
+          "group": "X25519MLKEM768",
+          "findings": [
+            {
+              "code": "HYB",
+              "title": "Hybrid key exchange",
+              "detail": "X25519MLKEM768"
+            },
+            {
+              "code": "POL",
+              "title": "Key-exchange policy",
+              "detail": "Post-quantum required",
+              "sentence": "This server refuses clients that do not offer hybrid post-quantum key exchange.",
+              "informational": true
+            }
+          ]
+        },
+        {
+          "host": "retries.r01.example",
+          "status": "measured",
+          "class": "A",
+          "headline": "Meets the 15 March rule",
+          "wording": "No certificate path we found includes a P-256 CA key. The chain meets the 15 March rule as served on the date measured.",
+          "cert_expiry": "2027-09-01",
+          "group": "X25519MLKEM768",
+          "findings": [
+            {
+              "code": "HYB",
+              "title": "Hybrid key exchange",
+              "detail": "X25519MLKEM768"
+            },
+            {
+              "code": "POL",
+              "title": "Key-exchange policy",
+              "detail": "Retries for the hybrid",
+              "sentence": "When a client offers hybrid key exchange without sending a hybrid key, this server asks for one. It still serves clients that do not support hybrid key exchange.",
+              "informational": true
+            },
+            {
+              "code": "HRR",
+              "title": "Second key share requested",
+              "detail": "the server asks for the hybrid when a client offers it without a key",
+              "informational": true
+            }
+          ]
+        },
+        {
+          "host": "split.r01.example",
+          "status": "measured",
+          "class": "A",
+          "headline": "Meets the 15 March rule",
+          "wording": "No certificate path we found includes a P-256 CA key. The chain meets the 15 March rule as served on the date measured.",
+          "cert_expiry": "2027-09-01",
+          "group": "x25519",
+          "findings": [
+            {
+              "code": "PQF",
+              "title": "Post-quantum hello failed",
+              "detail": "from eu-west-2 and us-east-1; cause: large hellos are lost (SPLIT)"
+            },
+            {
+              "code": "SPLIT",
+              "title": "Large hello lost",
+              "sentence": "From both of our test locations, a ClientHello larger than one network packet got no answer, whether or not it offered post-quantum key exchange. Browsers that send post-quantum key shares send hellos of this size. A firewall, load balancer or server on the path is the likely cause."
+            }
+          ]
+        },
+        {
+          "host": "unknown.r01.example",
+          "status": "measured",
+          "class": "A",
+          "headline": "Meets the 15 March rule",
+          "wording": "No certificate path we found includes a P-256 CA key. The chain meets the 15 March rule as served on the date measured.",
+          "cert_expiry": "2027-09-01",
+          "group": "x25519",
+          "findings": [
+            {
+              "code": "PQF",
+              "title": "Post-quantum hello failed",
+              "detail": "from eu-west-2 and us-east-1; cause not determined"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "method": {
+    "rule": "Chrome's P-256 CA rule",
+    "measured_from": "2026-12-18T09:05:00Z",
+    "measured_to": "2026-12-18T09:35:00Z",
+    "source_addresses": [
+      "203.0.113.10",
+      "203.0.113.20"
+    ],
+    "regions": [
+      "us-east-1",
+      "eu-west-2"
+    ],
+    "probe_version": "prober-2.0.0",
+    "probe_set": "r0.1",
+    "go_version": "go1.27.5",
+    "classifier_version": "classify-1.1.0",
+    "template_version": "report-1.1.0",
+    "root_store": "0123456789abcdef0123456789abcdef01234567",
+    "not_measured": [
+      "IPv6 addresses are recorded but not probed in this release.",
+      "Only port 443 is measured.",
+      "Names that do not resolve, and names whose every address is private or reserved, are not measured.",
+      "Revocation is not checked, and Chrome's own path builder is not modelled: class D depends on it."
+    ],
+    "notes": [
+      "bank-supplier.example: certificate search used the fast path (14 standard names)"
+    ]
+  },
+  "appendix": [
+    {
+      "host": "www.acme.example",
+      "paths": [
+        {
+          "label": "valid now and at 15 March 2027",
+          "certificates": [
+            {
+              "subject": "CN=www.acme.example",
+              "issuer": "",
+              "key": "ecdsa-p384",
+              "not_after": "2027-08-01",
+              "sha256": "abababababababababababababababababababababababababababababababab"
+            },
+            {
+              "subject": "CN=#panic(\"owned\") *bold* $x^2$ = Heading #import \"@preview/x:1.0.0\",\u003cscript\u003ealert(1)\u003c/script\u003e\u003cimg src=x onerror=alert(2)\u003e",
+              "issuer": "",
+              "key": "ecdsa-p256",
+              "not_after": "2030-01-01",
+              "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+              "fetched": true
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "not_checked": [
+    {
+      "line": 7,
+      "input": "\u003cscript\u003ealert(1)\u003c/script\u003e\u003cimg src=x onerror=alert(2)\u003e",
+      "reason": "IP addresses are not accepted"
+    }
+  ]
+}

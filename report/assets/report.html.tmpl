@@ -56,7 +56,7 @@
         <td>{{.Edge}}</td>
         <td>{{range .Findings}}<span class="finding{{if .Informational}} info{{end}}" title="{{.Detail}}">{{.Code}}</span> {{end}}</td>
       </tr>
-      <tr class="wording"><td colspan="7">{{.Wording}}{{range .Findings}}<br><b>{{.Code}}</b> {{.Title}}{{if .Detail}}: {{.Detail}}{{end}}{{end}}</td></tr>
+      <tr class="wording"><td colspan="7">{{.Wording}}{{range .Findings}}<br><b>{{.Code}}</b> {{.Title}}{{if .Detail}}: {{.Detail}}{{end}}{{if .Sentence}}. {{.Sentence}}{{end}}{{end}}</td></tr>
     {{end}}
     </tbody>
   </table>
@@ -80,7 +80,7 @@
   <dl class="method">
     <dt>Measured</dt><dd>{{datetime .Method.MeasuredFrom}} to {{datetime .Method.MeasuredTo}} UTC</dd>
     <dt>From</dt><dd>{{join .Method.SourceAddrs ", "}} ({{join .Method.Regions ", "}})</dd>
-    <dt>Probes</dt><dd>{{.Method.ProbeVersion}}, {{.Method.GoVersion}}: a browser-like hello (X25519MLKEM768, X25519, P-256, P-384), a CNSA-level hello (SecP384r1MLKEM1024) and a classical control</dd>
+    <dt>Probes</dt><dd>{{.Method.ProbeVersion}}, {{.Method.GoVersion}}: a browser-like hello (X25519MLKEM768, X25519, P-256, P-384), a CNSA-level hello (SecP384r1MLKEM1024) and a classical control{{if eq .Method.ProbeSet "r0.1"}}; after a completed handshake, four hellos that differ in group order and key shares (P4), a 2,048-byte classical hello and a 2,048-byte hybrid hello (the drop test) and an obsolete draft-hybrid hello, each closed after the server's first reply{{end}}</dd>
     <dt>Classifier</dt><dd>{{.Method.ClassifierVersion}}, report {{.Method.TemplateVersion}}</dd>
     <dt>Root store</dt><dd>Chrome Root Store at Chromium commit {{.Method.RootStore}}</dd>
   </dl>

@@ -16,10 +16,11 @@ import (
 	"time"
 
 	"github.com/paymanprime/rating_pqc/classify"
+	"github.com/paymanprime/rating_pqc/probe/policy"
 )
 
 // TemplateVersion changes whenever any template does.
-const TemplateVersion = "report-1.0.0"
+const TemplateVersion = "report-1.1.0"
 
 // Report is everything a report shows.
 type Report struct {
@@ -74,7 +75,67 @@ type FindingRow struct {
 	Code          string `json:"code"`
 	Title         string `json:"title"`
 	Detail        string `json:"detail,omitempty"`
+	Sentence      string `json:"sentence,omitempty"` // R0.1's findings carry one plain sentence (Stage 2 plan, "Wording")
 	Informational bool   `json:"informational,omitempty"`
+}
+
+// formatStage2 words R0.1's findings and the detail R0.1 adds to PQF, CLS
+// and HRR. No wording says a server is "vulnerable" or "non-compliant": the
+// findings describe observed behaviour.
+func formatStage2(code string, detail map[string]any) (FindingRow, bool) {
+	str := func(k string) string { s, _ := detail[k].(string); return s }
+	switch code {
+	case classify.FindPOL:
+		c := policy.Class(str("class"))
+		return FindingRow{Detail: classify.PolicyHeadline(c), Sentence: classify.PolicyWording(c)}, true
+	case classify.FindSPLIT:
+		return FindingRow{Sentence: classify.SplitWording}, true
+	case classify.FindPQLOST:
+		return FindingRow{Sentence: classify.PQLostWording}, true
+	case classify.FindDRAFT:
+		return FindingRow{Sentence: classify.DraftWording}, true
+	case classify.FindPQF:
+		cause, ok := detail["cause"]
+		if !ok {
+			return FindingRow{}, false // an R0 check: Stage 1's wording
+		}
+		var parts []string
+		if rs, ok := detail["regions"].([]any); ok && len(rs) > 0 {
+			var ss []string
+			for _, r := range rs {
+				ss = append(ss, fmt.Sprint(r))
+			}
+			parts = append(parts, "from "+strings.Join(ss, " and "))
+		}
+		if a := str("alert"); a != "" {
+			parts = append(parts, a)
+		}
+		switch cause {
+		case classify.FindSPLIT:
+			parts = append(parts, "cause: large hellos are lost (SPLIT)")
+		case classify.FindPQLOST:
+			parts = append(parts, "cause: hellos offering hybrid key exchange are lost (PQLOST)")
+		default:
+			parts = append(parts, "cause not determined")
+		}
+		return FindingRow{Detail: strings.Join(parts, "; ")}, true
+	case classify.FindCLS:
+		hs, ok := detail["hybrid_supported"].(bool)
+		if !ok {
+			return FindingRow{}, false
+		}
+		d := str("group")
+		// POL carries the sentence on what the fix is; CLS states the fact.
+		if hs {
+			return FindingRow{Detail: d + "; the server supports hybrid key exchange"}, true
+		}
+		return FindingRow{Detail: d + "; the server does not support hybrid key exchange"}, true
+	case classify.FindHRR:
+		if str("policy") == string(policy.RetriesForPQ) {
+			return FindingRow{Detail: "the server asks for the hybrid when a client offers it without a key"}, true
+		}
+	}
+	return FindingRow{}, false
 }
 
 // Method is the report's method note.
@@ -85,6 +146,7 @@ type Method struct {
 	SourceAddrs       []string  `json:"source_addresses"`
 	Regions           []string  `json:"regions"`
 	ProbeVersion      string    `json:"probe_version"`
+	ProbeSet          string    `json:"probe_set,omitempty"` // "r0.1" when P4 and the drop and draft tests ran
 	GoVersion         string    `json:"go_version"`
 	ClassifierVersion string    `json:"classifier_version"`
 	TemplateVersion   string    `json:"template_version"`
@@ -274,6 +336,10 @@ func asks(counts map[string]int) []string {
 func FormatFinding(code string, detail map[string]any) FindingRow {
 	info := classify.Findings[code]
 	row := FindingRow{Code: code, Title: info.Title, Informational: info.Informational}
+	if r, ok := formatStage2(code, detail); ok {
+		r.Code, r.Title, r.Informational = row.Code, row.Title, row.Informational
+		return r
+	}
 	var parts []string
 	keys := make([]string, 0, len(detail))
 	for k := range detail {
