@@ -17,6 +17,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -363,6 +364,35 @@ type Result struct {
 	Mismatches []Mismatch                   `json:"mismatches"`
 	Error      string                       `json:"error,omitempty"`
 	Skipped    string                       `json:"skipped,omitempty"`
+}
+
+// AwaitingLines lists, for C's review, the observed value of every field the
+// configuration still has to characterise, by target ("target field=value"),
+// and for an awaiting characterised configuration also P1a's group, the P4
+// class and P2's groups.
+func AwaitingLines(r Result) []string {
+	fields := append([]string(nil), r.Config.Characterise...)
+	if r.Config.Kind == Characterised && r.Config.Status == StatusAwaiting {
+		for _, f := range []string{"p1a.group", "p4", "p2.supported"} {
+			if !slices.Contains(fields, f) {
+				fields = append(fields, f)
+			}
+		}
+	}
+	var out []string
+	for _, t := range r.Config.Targets {
+		obs := r.Observed[t.Name]
+		name := t.Name
+		if name == "" {
+			name = "-"
+		}
+		for _, f := range fields {
+			if v, ok := obs[f]; ok {
+				out = append(out, fmt.Sprintf("%s %s=%s", name, f, v))
+			}
+		}
+	}
+	return out
 }
 
 // Passed reports whether the configuration produced its expected results.

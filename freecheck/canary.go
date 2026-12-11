@@ -46,6 +46,12 @@ func (c Canary) Hosts() []string {
 // and verifies it at once: the lab command, the canary and the load test use
 // it. No quota applies and no verification email is sent.
 func (d *Deps) CreateLabCheck(ctx context.Context, email string, hosts []string) (string, error) {
+	return d.CreateLabCheckWith(ctx, email, hosts, "")
+}
+
+// CreateLabCheckWith is CreateLabCheck with the probe set fixed ("" follows
+// probe_set_r01).
+func (d *Deps) CreateLabCheckWith(ctx context.Context, email string, hosts []string, probeSet string) (string, error) {
 	var lines []normalise.Line
 	for i, h := range hosts {
 		kind := normalise.Host
@@ -58,7 +64,7 @@ func (d *Deps) CreateLabCheck(ctx context.Context, email string, hosts []string)
 	if at < 0 {
 		return "", fmt.Errorf("bad email %q", email)
 	}
-	c, err := d.Create(ctx, NewCheck{Email: email, EmailDomain: email[at+1:], Source: netip.MustParseAddr("127.0.0.1"), Lines: lines, Lab: true},
+	c, err := d.Create(ctx, NewCheck{Email: email, EmailDomain: email[at+1:], Source: netip.MustParseAddr("127.0.0.1"), Lines: lines, Lab: true, ProbeSet: probeSet},
 		func(Created) error { return nil })
 	if err != nil {
 		return "", err

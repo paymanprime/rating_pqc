@@ -21,8 +21,9 @@
 //	    probe_set_r01 off, P1 alone keeps well under).
 //
 //	Stage 2's U-10 is one check of 20 domains of 25 names each behind one
-//	address, with probe_set_r01 on:
-//	    loadtest run -checks 1 -domains 20 -within 1m -slowest 15m -p95 15m ...
+//	address under probe set R0.1 (-probe-set fixes it for these lab checks
+//	only; the flag is not touched):
+//	    loadtest run -checks 1 -domains 20 -within 1m -slowest 15m -p95 15m -probe-set r0.1 ...
 package loadtest
 
 import (
@@ -64,6 +65,7 @@ func Main(args []string) int {
 	timeout := fs.Duration("timeout", 75*time.Minute, "how long to wait")
 	slowest := fs.Duration("slowest", 60*time.Minute, "every check delivered within this (T-12: 60m; U-10: 15m)")
 	p95 := fs.Duration("p95", 45*time.Minute, "95th percentile under this (T-12: 45m)")
+	probeSet := fs.String("probe-set", "", "fix the checks' probe set (r0 or r0.1); empty follows probe_set_r01")
 	_ = fs.Parse(args[1:])
 	var err error
 	code := 0
@@ -71,7 +73,7 @@ func Main(args []string) int {
 	case "replay":
 		err = replay(*listen, *suffix, *recorded)
 	case "run":
-		code, err = runLoad(*checks, *domains, *within, *suffix, *email, *timeout, *slowest, *p95)
+		code, err = runLoad(*checks, *domains, *within, *suffix, *email, *probeSet, *timeout, *slowest, *p95)
 	default:
 		err = fmt.Errorf("unknown command %q", args[0])
 	}
@@ -160,7 +162,7 @@ func answer(name, suffix string, whole bool, recorded [][]ctsearch.Issuance) []c
 
 // ---------------------------------------------------------------- run
 
-func runLoad(checks, domains int, within time.Duration, suffix, email string, timeout, slowest, p95Limit time.Duration) (int, error) {
+func runLoad(checks, domains int, within time.Duration, suffix, email, probeSet string, timeout, slowest, p95Limit time.Duration) (int, error) {
 	if suffix == "" || email == "" {
 		return 0, fmt.Errorf("-suffix and -email are required")
 	}
@@ -188,7 +190,7 @@ func runLoad(checks, domains int, within time.Duration, suffix, email string, ti
 		for j := 0; j < domains; j++ {
 			hosts = append(hosts, fmt.Sprintf("d%02d.%s", (i*domains+j)%1000, suffix))
 		}
-		id, err := d.CreateLabCheck(ctx, email, hosts)
+		id, err := d.CreateLabCheckWith(ctx, email, hosts, probeSet)
 		if err != nil {
 			return 0, err
 		}

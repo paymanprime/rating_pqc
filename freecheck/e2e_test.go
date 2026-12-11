@@ -652,6 +652,34 @@ func TestCanaryDropTest(t *testing.T) {
 	}
 }
 
+// TestLabCheckProbeSet: the load test's lab checks run R0.1 with the flag
+// off; a requester's check cannot name a probe set.
+func TestLabCheckProbeSet(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	id, err := h.d.CreateLabCheckWith(ctx, "ops@pqr.example", []string{"l10.lab.test"}, probemsg.ProbeSetR01)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.drain(true)
+	var ps string
+	var codec int
+	h.d.DB.QueryRow(`SELECT probe_set FROM free_check WHERE id = $1`, id).Scan(&ps)
+	h.d.DB.QueryRow(`SELECT count(*) FROM codec_observation o JOIN endpoint e ON e.id = o.endpoint_id WHERE e.check_id = $1`, id).Scan(&codec)
+	if ps != probemsg.ProbeSetR01 || codec == 0 || h.state(id) != StateDelivered {
+		t.Fatalf("probe set %q, %d codec hellos, state %s", ps, codec, h.state(id))
+	}
+	if on, _ := BoolFlag(ctx, h.d.DB, FlagProbeSetR01); on {
+		t.Fatal("the flag must stay off")
+	}
+	_, err = h.d.Create(ctx, NewCheck{Email: "a@bank.example", EmailDomain: "bank.example", Source: netip.MustParseAddr("192.0.2.1"),
+		Lines: []normalise.Line{{No: 1, Raw: "l10.lab.test", Name: "l10.lab.test", Kind: normalise.Host, Port: 443}}, ProbeSet: probemsg.ProbeSetR01},
+		func(Created) error { return nil })
+	if err == nil {
+		t.Fatal("a requester's check named a probe set")
+	}
+}
+
 // TestEndToEndR01 runs a lab check with the probe_set_r01 flag on (U-07 and
 // U-10 in process): version 2 groups, P4 and the drop and draft tests after
 // P1, the drop test confirmed from the second region, records written and

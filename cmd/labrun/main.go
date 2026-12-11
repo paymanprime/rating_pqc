@@ -139,6 +139,11 @@ func main() {
 			}
 			fmt.Printf("      %s%s: want %q, got %q\n", t, m.Field, m.Want, m.Got)
 		}
+		// What C reviews for sign-off: each field still to characterise, as
+		// observed (the same values are in the -out file).
+		for _, line := range labrun.AwaitingLines(r) {
+			fmt.Printf("      observed %s\n", line)
+		}
 	}
 	if *out != "" {
 		b, _ := json.MarshalIndent(results, "", "  ")
