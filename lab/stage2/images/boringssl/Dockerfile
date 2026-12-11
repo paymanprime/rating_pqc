@@ -1,5 +1,5 @@
 # BoringSSL's bssl test server from a pinned release (lab configuration 16).
-ARG BASE=debian:trixie-slim
+ARG BASE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 FROM ${BASE} AS build
 ARG BSSL_VERSION=0.20261208.0
 ARG BSSL_SHA256=422f8e945310dfb2100521335623739108501440eb2ebdefc0bb68f060a695f6

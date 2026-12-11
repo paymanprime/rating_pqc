@@ -1,7 +1,7 @@
 # OpenSSL s_server from a pinned release (lab configurations 1 to 5 and 18).
 # The tarball's SHA-256 is checked against the value in compose.yaml, which
 # matches the .sha256 file OpenSSL publishes with the release.
-ARG BASE=debian:trixie-slim
+ARG BASE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 FROM ${BASE} AS build
 ARG OPENSSL_VERSION
 ARG OPENSSL_SHA256

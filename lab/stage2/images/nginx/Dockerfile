@@ -1,5 +1,5 @@
 # nginx built against a pinned OpenSSL 3.5 release (lab configurations 6 and 7).
-ARG BASE=debian:trixie-slim
+ARG BASE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 FROM ${BASE} AS build
 ARG NGINX_VERSION=1.31.11
 ARG NGINX_SHA256=70a9423c0adb82c6092ce2aed7b724c0fb5a50ca15749b1be36f5d76eb19915e
@@ -14,7 +14,7 @@ RUN curl -fsSL -o /tmp/nginx.tgz "https://github.com/nginx/nginx/releases/downlo
  && mkdir -p /src/nginx /src/openssl && tar -xzf /tmp/nginx.tgz -C /src/nginx --strip-components=1 \
  && tar -xzf /tmp/openssl.tgz -C /src/openssl --strip-components=1 \
  && cd /src/nginx && ./configure --prefix=/opt/nginx --with-http_ssl_module --with-openssl=/src/openssl \
-      --with-openssl-opt="no-tests no-docs" --without-http_rewrite_module >/dev/null \
+      --with-openssl-opt="no-tests no-docs" >/dev/null \
  && make -j"$(nproc)" >/dev/null && make install >/dev/null
 
 FROM ${BASE}

@@ -1,6 +1,6 @@
 # Postfix from Debian trixie, linked to its OpenSSL 3.5 (lab configurations
 # 36 and 37); STARTTLS on port 25.
-FROM debian:trixie-slim
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends postfix openssl \
  && rm -rf /var/lib/apt/lists/* \
  && openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes -keyout /etc/postfix/key.pem -out /etc/postfix/cert.pem \

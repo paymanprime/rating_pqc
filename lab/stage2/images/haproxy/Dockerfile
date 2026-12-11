@@ -1,6 +1,6 @@
 # HAProxy from a pinned tag, built against a pinned OpenSSL 3.5 release (lab
 # configurations 8 and 9). The tag's commit is checked.
-ARG BASE=debian:trixie-slim
+ARG BASE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 FROM ${BASE} AS build
 ARG HAPROXY_TAG=v3.4.0
 ARG HAPROXY_COMMIT=64a335366dc1bb5431e28a75e3a22e4226ac9b8f
