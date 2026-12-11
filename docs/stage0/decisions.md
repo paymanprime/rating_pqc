@@ -44,10 +44,14 @@ listed here so a reviewer can disagree with it.
   release (the `//go:debug` pin, `ConnectionState.CurveID`, the CNSA-level
   hybrid group) is gated by build tags, and the golden table is keyed by the
   exact Go version, so a toolchain bump fails until its entry is reviewed.
-- **The Go 1.27.5 golden entry comes from the plan's reading of the source.**
-  As the plan required, the first CI run records the real bytes (artefact
-  `golden-clienthello`); a person compares them with the table before
-  relying on it.
+- **The Go 1.27.5 golden entry came from the plan's reading of the source,
+  and the first CI run confirmed it** (run 48861374886, 11 December 2026,
+  artefact `golden-clienthello`). With the pin, P1a sent groups 11EC, 001D,
+  0017, 0018 and shares 11EC, 001D; P1b sent 11ED and 11ED; P1c sent 001D,
+  0017, 0018 and 001D, exactly as tabled. Without the pin (the mutation
+  build), P1a's groups became 11EC, 0018, 001D, 0017, which the golden test
+  catches, and Go's unpinned default sent groups 11EC, 11EB, 11ED, 0018,
+  0019, 001D, 0017 with shares 11EC and 0018, the plan's "Go default" row.
 - **Deny-list signatures use KMS message type DIGEST.** The signature is
   still ECDSA P-384 over SHA-384 of the canonical bytes, as planned; signing
   the digest avoids KMS's 4 KB limit on raw messages.

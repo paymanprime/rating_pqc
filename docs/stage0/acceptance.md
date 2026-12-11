@@ -16,7 +16,7 @@ means it needs the AWS accounts.
 | A-04 | No long-lived human keys | IAM credential report in every account; `scripts/baseline-check.sh` ("no IAM users") | after apply; script ready |
 | A-05 | State | Download a state object (ciphertext only); run two plans at once (the second waits for the lock); bucket versioning on | after bootstrap |
 | A-06 | OIDC | A job without the `production` environment tries `ci-apply` (refused); a production job succeeds | after bootstrap |
-| A-07 | Code rules and pins | Pull request without approval (blocked, once the ruleset is applied); golden test passes on Go 1.27.5; mutation build fails P1a; `govulncheck` clean | in CI (`go`, `vuln`); golden harness and parser tests local; P1b and the mutation check need the pinned toolchain |
+| A-07 | Code rules and pins | Pull request without approval (blocked, once the ruleset is applied); golden test passes on Go 1.27.5; mutation build fails P1a; `govulncheck` clean | passing in CI on Go 1.27.5: golden lists match the plan for P1a, P1b and P1c, and the mutation build fails P1a as it must; `govulncheck` clean. Merge blocking needs the ruleset (`scripts/github/apply-ruleset.sh`) |
 | A-08 | Signed deploys | Deploy a signed image (applied by digest); an unsigned one is refused by `cosign verify` | after apply (`deploy` workflow) |
 | A-09 | Probe hosts | Describe instances: no key pair, IMDSv2 hop limit 1, only the rules of the security-group table; Session Manager session logged | after apply (`infra/probe`) |
 | A-10 | Forward-confirmed reverse DNS | `scripts/fcrdns-check.sh scan.<domain>` | after apply; script ready |
