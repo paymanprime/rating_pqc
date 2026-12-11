@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/paymanprime/rating_pqc/classify"
+	"github.com/paymanprime/rating_pqc/discovery/normalise"
 	"github.com/paymanprime/rating_pqc/internal/appenv"
 	"github.com/paymanprime/rating_pqc/internal/awsapi"
 	"github.com/paymanprime/rating_pqc/internal/tools/files"
@@ -62,7 +63,7 @@ func Main(args []string) int {
 // results bucket, an https URL a download (read only), anything else a local
 // path. See internal/tools/files.
 const usage = `admin panel id                       (prints a new run ID)
-admin panel candidates -tranco https://tranco-list.eu/top-1m.csv.zip [-top 2000] [-low 3000] [-seed N] [-exclude FILE] -out candidates.json
+admin panel candidates -tranco https://tranco-list.eu/top-1m.csv.zip [-top 2000] [-low 3000] [-seed N] [-exclude FILE] [-exclude-requested=true] -out candidates.json
 admin panel run -hosts FILE -runs ID:production|candidate[:r0|r0.1][:v1],... -region R [-spread 24h] [-gap 2m]
 admin panel collect -run ID [-v1] -region R -out run.json
 admin panel build -candidates candidates.json -screen run.json [-exclude FILE] [-seed N] -out panel.json
@@ -74,7 +75,8 @@ func candidates(args []string) error {
 	top := fs.Int("top", 2000, "candidates from the top of the list, for the 300 top TLS 1.3 hosts")
 	low := fs.Int("low", 3000, "candidates sampled from ranks 10,000 to 100,000, for the 200 stratified hosts")
 	seed := fs.Uint64("seed", uint64(time.Now().UnixNano()), "sampling seed (record it)")
-	exclude := fs.String("exclude", "", "hosts never to include, one per line: customers' domains")
+	exclude := fs.String("exclude", "", "more domains never to include, one per line")
+	requested := fs.Bool("exclude-requested", true, "leave out every domain anyone has asked us to check (read from the database)")
 	out := fs.String("out", "", "output")
 	_ = fs.Parse(args)
 	list, err := files.Default.Read(context.Background(), *tranco)
@@ -84,6 +86,13 @@ func candidates(args []string) error {
 	ex, err := readSet(*exclude)
 	if err != nil {
 		return err
+	}
+	if *requested {
+		n, err := excludeRequested(ex)
+		if err != nil {
+			return fmt.Errorf("reading requested domains (or pass -exclude-requested=false): %w", err)
+		}
+		fmt.Fprintf(os.Stderr, "%d requested domains left out\n", n)
 	}
 	r := csv.NewReader(bytes.NewReader(list))
 	r.FieldsPerRecord = -1 // a ragged row is skipped, not fatal
@@ -100,7 +109,7 @@ func candidates(args []string) error {
 			continue
 		}
 		rank, err := strconv.Atoi(rec[0])
-		if err != nil || ex[rec[1]] {
+		if err != nil || Requested(rec[1], ex) {
 			continue
 		}
 		switch {
@@ -126,10 +135,26 @@ func run(args []string) error {
 	region := fs.String("region", "", "probe region")
 	spread := fs.Duration("spread", 24*time.Hour, "spread the hosts over this long")
 	gap := fs.Duration("gap", 2*time.Minute, "between one host's runs")
+	requested := fs.Bool("exclude-requested", true, "skip hosts whose domain someone has asked us to check since the panel was built")
 	_ = fs.Parse(args)
 	hosts, err := readHosts(*hostsFile)
 	if err != nil {
 		return err
+	}
+	if *requested {
+		ex := map[string]bool{}
+		if _, err := excludeRequested(ex); err != nil {
+			return fmt.Errorf("reading requested domains (or pass -exclude-requested=false): %w", err)
+		}
+		var kept []string
+		for _, h := range hosts {
+			if Requested(h, ex) {
+				fmt.Fprintf(os.Stderr, "skipped %s: requested in a check; replace it from its stratum\n", h)
+				continue
+			}
+			kept = append(kept, h)
+		}
+		hosts = kept
 	}
 	prod, err := queues("PQR_PROBE_QUEUES")
 	if err != nil {
@@ -324,6 +349,47 @@ func compare(args []string) (int, error) {
 	}
 	fmt.Println("the panel passes; see", *out)
 	return 0, nil
+}
+
+// Requested reports whether host, or its registrable domain, is in ex.
+func Requested(host string, ex map[string]bool) bool {
+	h := strings.ToLower(strings.TrimSuffix(host, "."))
+	if ex[h] {
+		return true
+	}
+	d, err := normalise.PSL(h)
+	return err == nil && ex[d]
+}
+
+// excludeRequested adds every domain in a check, ours or a requester's, to
+// ex: the panel never contains customers' domains or anything a user
+// entered (Stage 2 plan, "The regression panel").
+func excludeRequested(ex map[string]bool) (int, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	a, err := appenv.Load(ctx, slog.New(slog.NewJSONHandler(os.Stderr, nil)))
+	if err != nil {
+		return 0, err
+	}
+	defer a.Close()
+	rows, err := a.Deps.DB.QueryContext(ctx, `SELECT DISTINCT lower(domain) FROM check_line WHERE domain IS NOT NULL
+		UNION SELECT DISTINCT lower(name) FROM check_line`)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	n := 0
+	for rows.Next() {
+		var d string
+		if err := rows.Scan(&d); err != nil {
+			return n, err
+		}
+		if !ex[d] {
+			ex[d] = true
+			n++
+		}
+	}
+	return n, rows.Err()
 }
 
 func readHosts(path string) ([]string, error) {

@@ -160,3 +160,17 @@ func uuid(s string) ([16]byte, error) {
 	_, err := hex.Decode(out[:], []byte(h))
 	return out, err
 }
+
+func TestRequested(t *testing.T) {
+	// As excludeRequested builds it: each requested line's name and its
+	// registrable domain.
+	ex := map[string]bool{"www.bank.example.co.uk": true, "example.co.uk": true, "shop.example": true}
+	for h, want := range map[string]bool{
+		"WWW.Bank.Example.co.uk.": true, "example.co.uk": true, "api.example.co.uk": true,
+		"shop.example": true, "api.shop.example": true, "other.example": false, "example.org.uk": false,
+	} {
+		if got := Requested(h, ex); got != want {
+			t.Errorf("Requested(%q) = %v", h, got)
+		}
+	}
+}
