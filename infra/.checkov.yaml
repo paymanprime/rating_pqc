@@ -1,0 +1,53 @@
+# Written exceptions to the misconfiguration scan. CI fails on any finding not
+# listed here. Each entry says why it does not apply.
+framework:
+  - terraform
+compact: true
+quiet: true
+skip-check:
+  # Four of six Elastic IPs per region are reserved for R1's monitoring fleet
+  # and published from day one, so suppliers never change their allow-lists.
+  - CKV2_AWS_19
+  # A records point at Elastic IPs the scan cannot connect to their instances.
+  - CKV2_AWS_23
+  # DNSSEC signing is deferred to the week of 21 December: a wrong DS record
+  # could take the domain offline in launch week (Stage 0 plan).
+  - CKV2_AWS_38
+  # DNS query logging is not part of Stage 0; resolver use is in flow logs.
+  - CKV2_AWS_39
+  # The task security groups are attached through EventBridge Scheduler
+  # targets, which the scan does not follow.
+  - CKV2_AWS_5
+  # The certificate-search key is issued by SSLMate and rotated by hand with
+  # the vendor; Secrets Manager cannot rotate it.
+  - CKV2_AWS_57
+  # Bucket events are not consumed; write data events go to the trail.
+  - CKV2_AWS_62
+  # Cross-region replication arrives with backups in Stage 1 (evidence and
+  # transcripts); reference data is re-fetchable.
+  - CKV_AWS_144
+  # Log groups are encrypted at rest by CloudWatch; they hold no customer data.
+  - CKV_AWS_158
+  # Write data events on the integrity-relevant buckets go to the
+  # organisation trail instead of server access logs.
+  - CKV_AWS_18
+  # Trail delivery notifications are not used; alarms come from metric filters.
+  - CKV_AWS_252
+  # Port 80 on probe hosts answers only with a redirect to HTTPS.
+  - CKV_AWS_260
+  # AdministratorAccess: ci-apply, the Admin permission set (one-hour
+  # sessions, every use alerts) and org-security-admin, all bounded by the
+  # guardrail policies.
+  - CKV_AWS_274
+  # Statements with "*" resources are for actions without resource-level
+  # permissions (PutMetricData, RunTask with a cluster condition, log reads)
+  # or are explicit denies.
+  - CKV_AWS_289
+  - CKV_AWS_290
+  - CKV_AWS_355
+  # Schedules carry no sensitive data; AWS-owned encryption applies.
+  - CKV_AWS_297
+  # The org-trail log group keeps 90 days for alarms; the archive keeps 400.
+  - CKV_AWS_338
+  # Availability-zone names are read once when each VPC is created.
+  - CKV_AWS_394

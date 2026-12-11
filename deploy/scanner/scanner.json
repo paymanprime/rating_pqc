@@ -1,0 +1,13 @@
+{
+  "organisation": "pqr.example",
+  "scanner_zone": "scan.pqr.example",
+  "description": "TLS handshakes to public HTTPS endpoints to record certificate chains and key-exchange groups for post-quantum readiness reports; no data is sent after the handshake.",
+  "contacts": [
+    "mailto:scanning@pqr.example",
+    "https://scan.pqr.example/opt-out"
+  ],
+  "expires": "2027-06-10T00:00:00Z",
+  "preferred_languages": "en",
+  "method_url": "https://pqr.example/method",
+  "rate_per_target": "once a second, and at most six handshakes per endpoint per check"
+}

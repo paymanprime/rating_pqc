@@ -1,0 +1,18 @@
+# Build outputs
+/bin/
+*.test
+*.out
+# OpenTofu
+.terraform/
+*.tfplan
+*.tfstate
+*.tfstate.*
+crash.log
+.terraform.lock.hcl.bak
+deploy.tfvars.json
+# Local secrets and scratch
+*.pem
+!pki/**/testdata/*.pem
+.env
+.env.*
+/tmp/
