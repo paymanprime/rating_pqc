@@ -16,7 +16,8 @@ env:
 jobs:
   # Stage 1: ten minutes of fuzzing on each parser the plan names (the
   # normaliser, the certificate-search answer, the transcript parser, the CSV
-  # writer), and 2,000 random hierarchies for the classifier.
+  # writer), and 2,000 random hierarchies for the classifier. Stage 2 adds the
+  # hello codec's parser (U-03).
   fuzz:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -48,6 +49,7 @@ jobs:
           ./pki/ctsearch FuzzParseIssuances
           ./probe/tlsprobe FuzzParseServerFlight
           ./report FuzzCSV
+          ./probe/hello FuzzRead
           LIST
 
   expiry:

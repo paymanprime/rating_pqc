@@ -1,0 +1,89 @@
+# The Stage 2 lab (Stage 2 plan, "The lab"; U-05, U-07, U-09): configurations
+# 1 to 31 as containers on an MTU-1,500 network, probed by the code under test
+# and compared with lab/stage2/expected field by field. A required check on
+# pull requests that touch the prober, the classifier or the lab; nightly it
+# also builds configurations 32 to 40, which gate from R1.
+name: lab
+
+on:
+  pull_request:
+    paths:
+      - "probe/**"
+      - "classify/**"
+      - "lab/**"
+      - "internal/tools/labrun/**"
+      - "cmd/lab/**"
+      - "cmd/labgo/**"
+      - "cmd/labrun/**"
+      - "go.mod"
+      - "go.sum"
+      - ".github/workflows/lab.yml"
+  push:
+    branches: [main]
+  schedule:
+    - cron: "43 3 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: lab-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lab:
+    name: lab, configurations 1 to 31
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the lab images from their pinned sources
+        run: docker compose -f lab/stage2/compose.yaml build
+
+      - name: Run the lab
+        run: |
+          mkdir -p lab/stage2/out
+          docker compose -f lab/stage2/compose.yaml up --no-build --exit-code-from runner runner
+
+      - name: Server logs
+        if: always()
+        run: docker compose -f lab/stage2/compose.yaml logs --no-color --tail 40 | grep -v '^runner' || true
+
+      - name: Base image digests, for pinning
+        if: always()
+        run: |
+          for i in debian:trixie-slim golang:1.27.5-trixie golang:1.23.12-bookworm rust:1-slim-trixie envoyproxy/envoy:v1.39.6; do
+            docker image inspect --format '{{index .RepoDigests 0}}' "$i" 2>/dev/null || echo "$i not pulled"
+          done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: lab-observed
+          path: lab/stage2/out/observed.json
+          if-no-files-found: ignore
+
+  r1-images:
+    name: lab, configurations 32 to 40 build (gate from R1)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and start configurations 32 to 40
+        run: |
+          docker compose -f lab/stage2/compose.yaml --profile r1 build lab32 lab33 lab34 lab35 lab36 lab37 lab38 lab39 lab40
+          docker compose -f lab/stage2/compose.yaml --profile r1 up -d lab32 lab33 lab34 lab35 lab36 lab37 lab38 lab39 lab40
+          sleep 10
+          docker compose -f lab/stage2/compose.yaml --profile r1 ps
+          docker compose -f lab/stage2/compose.yaml --profile r1 logs --no-color --tail 20
+          test "$(docker compose -f lab/stage2/compose.yaml --profile r1 ps --status running -q | wc -l)" -eq 9

@@ -1,0 +1,32 @@
+# Lab configuration 11: a TLS listener on 443 that answers 204.
+static_resources:
+  listeners:
+    - name: tls
+      address: {socket_address: {address: 0.0.0.0, port_value: 443}}
+      filter_chains:
+        - transport_socket:
+            name: envoy.transport_sockets.tls
+            typed_config:
+              "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.DownstreamTlsContext
+              common_tls_context:
+                tls_params:
+                  tls_minimum_protocol_version: TLSv1_2
+                  ecdh_curves: [X25519, P-256]
+                tls_certificates:
+                  - certificate_chain: {filename: /cert.pem}
+                    private_key: {filename: /key.pem}
+          filters:
+            - name: envoy.filters.network.http_connection_manager
+              typed_config:
+                "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+                stat_prefix: lab
+                route_config:
+                  virtual_hosts:
+                    - name: lab
+                      domains: ["*"]
+                      routes:
+                        - match: {prefix: "/"}
+                          direct_response: {status: 204}
+                http_filters:
+                  - name: envoy.filters.http.router
+                    typed_config: {"@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router}

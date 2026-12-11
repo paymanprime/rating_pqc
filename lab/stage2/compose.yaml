@@ -1,0 +1,127 @@
+# The Stage 2 lab (Stage 2 plan, "The lab"): configurations 1 to 40 as
+# containers on one network whose MTU is fixed at 1,500 bytes, and the runner
+# that probes them with the code under test. Configurations 32 to 40 are in
+# the "r1" profile: built nightly, gating from R1.
+#
+#   docker compose -f lab/stage2/compose.yaml up --build --exit-code-from runner runner
+#
+# Every source is pinned: release tarballs by SHA-256, git tags by commit,
+# Go modules by version and the checksum database, base images by tag in
+# Stage 2 and by digest once refresh-pins records them (docs/stage2/decisions.md).
+name: pqr-lab
+
+networks:
+  lab:
+    driver_opts:
+      com.docker.network.driver.mtu: "1500"
+
+volumes:
+  shared: {}
+
+x-openssl36: &openssl36
+  build:
+    context: images/openssl
+    args: {OPENSSL_VERSION: "3.6.5", OPENSSL_SHA256: "a2157c2830efdec3788939b00c9b0638306d3f0bbb76dc4832ee503bb397df98"}
+  image: pqr-lab/openssl:3.6.5
+  networks: [lab]
+x-nginx: &nginx
+  build: images/nginx
+  image: pqr-lab/nginx:1.31.11
+  networks: [lab]
+x-haproxy: &haproxy
+  build: images/haproxy
+  image: pqr-lab/haproxy:3.4.0
+  networks: [lab]
+x-envoy: &envoy
+  build: images/envoy
+  image: pqr-lab/envoy:1.39.6
+  networks: [lab]
+x-caddy: &caddy
+  build: images/caddy
+  image: pqr-lab/caddy:2.11.9
+  networks: [lab]
+x-repo: &repo
+  build:
+    context: ../..
+    dockerfile: lab/stage2/images/repo/Dockerfile
+  image: pqr-lab/repo:dev
+  networks: [lab]
+x-ssh: &ssh
+  build: images/ssh
+  image: pqr-lab/ssh:debian
+  networks: [lab]
+  profiles: [r1]
+x-postfix: &postfix
+  build: images/postfix
+  image: pqr-lab/postfix:debian
+  networks: [lab]
+  profiles: [r1]
+
+services:
+  lab01: {<<: *openssl36, environment: {OSSL_GROUPS: "X25519"}}
+  lab02: {<<: *openssl36, environment: {OSSL_GROUPS: "X25519MLKEM768:X25519"}}
+  lab03: {<<: *openssl36, environment: {OSSL_GROUPS: "X25519MLKEM768/X25519:secp256r1:secp384r1"}}
+  lab04: {<<: *openssl36, environment: {OSSL_GROUPS: "SecP384r1MLKEM1024"}}
+  lab05:
+    build:
+      context: images/openssl
+      args: {OPENSSL_VERSION: "3.5.5", OPENSSL_SHA256: "b28c91532a8b65a1f983b4c28b7488174e4a01008e29ce8e69bd789f28bc2a89"}
+    image: pqr-lab/openssl:3.5.5
+    environment: {OSSL_GROUPS: "DEFAULT:-X448"}
+    networks: [lab]
+  lab06: {<<: *nginx, environment: {NGINX_CURVES: "X25519MLKEM768:X25519"}}
+  lab07: {<<: *nginx, environment: {NGINX_CURVES: "X25519/X25519MLKEM768"}}
+  lab08: {<<: *haproxy, environment: {HAPROXY_CURVES: "X25519MLKEM768:X25519", HAPROXY_BIND: ""}}
+  lab09: {<<: *haproxy, environment: {HAPROXY_CURVES: "X25519:P-256", HAPROXY_BIND: "ssl-min-ver TLSv1.2 ssl-max-ver TLSv1.2"}}
+  lab10: {<<: *envoy, command: ["-c", "/etc/envoy/envoy-hybrid.yaml", "--log-level", "warn"]}
+  lab11: {<<: *envoy, command: ["-c", "/etc/envoy/envoy-classical.yaml", "--log-level", "warn"]}
+  lab12: {<<: *caddy, environment: {CADDY_MODE: "defaults"}}
+  lab13: {<<: *caddy, environment: {CADDY_MODE: "p384"}}
+  lab14: {<<: *repo, command: ["labgo", "-serve", ":443=hybrid-only", "-serve", ":8443=client-first"]}
+  lab15: {<<: *repo, command: ["labgo", "-serve", ":443=defaults"], environment: {GODEBUG: "tlsmlkem=0"}}
+  lab16:
+    build: images/boringssl
+    image: pqr-lab/boringssl:0.20261208.0
+    networks: [lab]
+  lab17:
+    build: images/rustls
+    image: pqr-lab/rustls:0.23.49
+    networks: [lab]
+  lab18: {<<: *openssl36, environment: {OSSL_GROUPS: "MLKEM1024"}}
+  # Configurations 19 and 21 to 31: the lab PKI and drop filters, chosen by SNI.
+  pki:
+    <<: *repo
+    command: ["lab", "-domain", "lab.test", "-aia-base", "http://pki", "-state", "/shared/pki.json", "-anchors-file", "/shared/anchors.pem"]
+    volumes: [shared:/shared]
+  lab20:
+    build: images/go123
+    image: pqr-lab/go123:1.23.12
+    networks: [lab]
+
+  lab32: {<<: *ssh}
+  lab33: {<<: *ssh, environment: {SSH_KEX: "curve25519-sha256"}}
+  lab34: {<<: *ssh, environment: {SSH_KEX: "sntrup761x25519-sha512"}}
+  lab35:
+    build: images/openssh106
+    image: pqr-lab/openssh:10.6p1
+    networks: [lab]
+    profiles: [r1]
+  lab36: {<<: *postfix}
+  lab37: {<<: *postfix, environment: {TLS_GROUPS: "X25519 prime256v1 secp384r1"}}
+  lab38:
+    build: {context: images/dns, args: {DNSSEC_ALG: "13"}}
+    image: pqr-lab/dns:13
+    networks: [lab]
+    profiles: [r1]
+  lab39:
+    build: {context: images/dns, args: {DNSSEC_ALG: "14"}}
+    image: pqr-lab/dns:14
+    networks: [lab]
+    profiles: [r1]
+  lab40: {<<: *repo, command: ["labgo", "-serve", ":443=oidc"], profiles: [r1]}
+
+  runner:
+    <<: *repo
+    command: ["labrun", "-dir", "/expected", "-anchors", "/shared/anchors.pem", "-out", "/out/observed.json", "-wait", "300s"]
+    volumes: [shared:/shared, ./expected:/expected:ro, ./out:/out]
+    depends_on: [lab01, lab02, lab03, lab04, lab05, lab06, lab07, lab08, lab09, lab10, lab11, lab12, lab13, lab14, lab15, lab16, lab17, lab18, pki, lab20]

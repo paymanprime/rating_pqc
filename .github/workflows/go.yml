@@ -105,6 +105,7 @@ jobs:
           ./probe/tlsprobe FuzzParseServerFlight
           ./probe/aia FuzzParse
           ./report FuzzCSV
+          ./probe/hello FuzzRead
           LIST
 
       - name: probing.txt expires at least 90 days ahead

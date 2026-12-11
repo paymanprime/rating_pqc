@@ -35,6 +35,7 @@ func main() {
 	out := flag.String("out", "", "write every observed field here as JSON")
 	resolve := flag.String("resolve", "", "host=ip:port or host:port=ip:port overrides, comma-separated, for running outside Compose")
 	timeout := flag.Duration("timeout", 10*time.Second, "answer and handshake timeout")
+	wait := flag.Duration("wait", 0, "wait up to this long for the anchors file and every target to accept connections")
 	flag.Parse()
 
 	cs, err := labrun.Load(*dir)
@@ -84,6 +85,12 @@ func main() {
 					cs[i].Targets[j].Host, cs[i].Targets[j].Port = ap.Addr().String(), int(ap.Port())
 				}
 			}
+		}
+	}
+	if *wait > 0 {
+		if err := waitReady(cs, *anchorsPath, *all, *wait); err != nil {
+			fmt.Fprintln(os.Stderr, "labrun:", err)
+			os.Exit(2)
 		}
 	}
 	if *anchorsPath != "" {
@@ -151,4 +158,37 @@ func readAnchors(path string) ([]*x509.Certificate, error) {
 		return nil, err
 	}
 	return lab.ParseAnchors(b)
+}
+
+// waitReady waits for the lab: the anchors file written and every target
+// accepting TCP connections. Compose starts the runner with the servers.
+func waitReady(cs []labrun.Config, anchors string, all bool, d time.Duration) error {
+	deadline := time.Now().Add(d)
+	pending := map[string]bool{}
+	for _, c := range cs {
+		if c.Gates == labrun.GatesR1 && !all {
+			continue
+		}
+		for _, t := range c.Targets {
+			pending[net.JoinHostPort(t.Host, strconv.Itoa(t.Port))] = true
+		}
+	}
+	for time.Now().Before(deadline) {
+		for a := range pending {
+			if c, err := net.DialTimeout("tcp", a, time.Second); err == nil {
+				c.Close()
+				delete(pending, a)
+			}
+		}
+		_, aerr := os.Stat(anchors)
+		if len(pending) == 0 && (anchors == "" || aerr == nil) {
+			return nil
+		}
+		time.Sleep(2 * time.Second)
+	}
+	var left []string
+	for a := range pending {
+		left = append(left, a)
+	}
+	return fmt.Errorf("lab not ready after %s: %v", d, left)
 }
