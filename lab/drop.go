@@ -44,6 +44,16 @@ func (d DropPolicy) Drops(wireBytes int, groups []uint16) bool {
 	return false
 }
 
+// DropTest is what R0.1's drop test must find for the cases it runs on: the
+// plain hybrid server, the path that loses large hellos and the one that
+// loses post-quantum hellos (Stage 2 plan, U-07). The canary checks it weekly
+// over the internet against the lab host.
+var DropTest = map[string]struct{ Has, Not []string }{
+	"L10": {nil, []string{"SPLIT", "PQLOST"}},
+	"L16": {[]string{"SPLIT"}, []string{"PQLOST"}},
+	"L17": {[]string{"PQLOST"}, []string{"SPLIT"}},
+}
+
 // dropFor gives the policy in front of a case: L16 drops large hellos, L17
 // hellos that offer a post-quantum group; the rest have none.
 func dropFor(id string) *DropPolicy {

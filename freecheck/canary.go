@@ -16,6 +16,7 @@ import (
 	"github.com/paymanprime/rating_pqc/discovery/normalise"
 	"github.com/paymanprime/rating_pqc/internal/jobq"
 	"github.com/paymanprime/rating_pqc/lab"
+	"github.com/paymanprime/rating_pqc/probe/probemsg"
 )
 
 // KindCanary is the hourly canary.
@@ -66,6 +67,14 @@ func (d *Deps) CreateLabCheck(ctx context.Context, email string, hosts []string)
 		return "", err
 	}
 	return c.ID, nil
+}
+
+// DropTestHour is the canary run that uses the R0.1 probe set whatever the
+// flag says, so the drop test's network half runs weekly against the lab
+// host on the internet (Stage 2 plan, "The lab"): Mondays at 04:00 UTC.
+func DropTestHour(t time.Time) bool {
+	t = t.UTC()
+	return t.Weekday() == time.Monday && t.Hour() == 4
 }
 
 // ScheduleCanary queues this hour's canary.
@@ -147,9 +156,14 @@ func (d *Deps) createLabCheckTx(ctx context.Context, tx *sql.Tx) (string, error)
 	email := d.Canary.Email
 	dom := email[strings.LastIndex(email, "@")+1:]
 	verify := RandomToken()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO free_check (id, email, email_domain, source_net, state, verify_hash, status_hash, lab, verified_at, probe_deadline)
-		VALUES ($1, $2, $3, '127.0.0.0/24', 'verified', $4, $5, true, $6, $7)`,
-		id, email, dom, Hash(verify), Hash(d.StatusToken(id)), d.now(), d.now().Add(ProbeDeadline)); err != nil {
+	var probeSet *string
+	if DropTestHour(d.now()) {
+		ps := probemsg.ProbeSetR01
+		probeSet = &ps
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO free_check (id, email, email_domain, source_net, state, verify_hash, status_hash, lab, verified_at, probe_deadline, probe_set)
+		VALUES ($1, $2, $3, '127.0.0.0/24', 'verified', $4, $5, true, $6, $7, $8)`,
+		id, email, dom, Hash(verify), Hash(d.StatusToken(id)), d.now(), d.now().Add(ProbeDeadline), probeSet); err != nil {
 		return "", err
 	}
 	for i, h := range d.Canary.Hosts() {
@@ -172,6 +186,11 @@ func (d *Deps) judgeCanary(ctx context.Context, tx *sql.Tx, checkID, state strin
 	if state != StateDelivered {
 		return false, classes, fmt.Sprintf("canary check ended %s;", state), nil
 	}
+	var probeSet sql.NullString
+	if err := tx.QueryRowContext(ctx, `SELECT probe_set FROM free_check WHERE id = $1`, checkID).Scan(&probeSet); err != nil {
+		return false, nil, "", err
+	}
+	dropTest := probeSet.String == probemsg.ProbeSetR01
 	rows, err := tx.QueryContext(ctx, `SELECT e.host, e.status, COALESCE(e.class, ''), COALESCE(array_agg(f.code) FILTER (WHERE f.code IS NOT NULL), '{}')
 		FROM endpoint e LEFT JOIN finding f ON f.endpoint_id = e.id WHERE e.check_id = $1 GROUP BY e.id`, checkID)
 	if err != nil {
@@ -201,6 +220,11 @@ func (d *Deps) judgeCanary(ctx context.Context, tx *sql.Tx, checkID, state strin
 		if e, ok := lab.Expected(host, d.Canary.LabDomain); ok {
 			if err := e.Check(classify.Class(class[0]), codes); err != nil {
 				problems = append(problems, err.Error()+";")
+			}
+			if want, ok := lab.DropTest[e.ID]; ok && dropTest {
+				if err := (lab.Expect{ID: e.ID, About: "drop test", Want: classify.Class(class[0]), Findings: want.Has, Not: want.Not}).Check(classify.Class(class[0]), codes); err != nil {
+					problems = append(problems, "drop test: "+err.Error()+";")
+				}
 			}
 		}
 	}

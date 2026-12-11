@@ -592,6 +592,65 @@ func TestCanary(t *testing.T) {
 	}
 }
 
+// TestCanaryDropTest: Monday's 04:00 canary runs R0.1 with the flag off, and
+// the judge holds the drop findings to lab.DropTest (U-07's weekly half).
+func TestCanaryDropTest(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	h.d.Canary = &Canary{Email: "canary@pqr.example", LabDomain: "lab.test"}
+	now := time.Now().UTC()
+	monday := time.Date(now.Year(), now.Month(), now.Day(), 4, 0, 0, 0, time.UTC)
+	for monday.Weekday() != time.Monday || monday.Before(now) {
+		monday = monday.AddDate(0, 0, 1)
+	}
+	if !DropTestHour(monday) || DropTestHour(monday.Add(time.Hour)) || DropTestHour(monday.AddDate(0, 0, 1)) {
+		t.Fatal("DropTestHour")
+	}
+	h.d.Now = func() time.Time { return monday.Add(h.clock) }
+	if err := h.d.ScheduleCanary(ctx); err != nil {
+		t.Fatal(err)
+	}
+	h.drain(true)
+	var id, ps string
+	h.d.DB.QueryRow(`SELECT r.check_id, c.probe_set FROM canary_run r JOIN free_check c ON c.id = r.check_id`).Scan(&id, &ps)
+	if ps != probemsg.ProbeSetR01 || h.state(id) != StateDelivered {
+		t.Fatalf("canary check %q probe set %q state %s", id, ps, h.state(id))
+	}
+	if on, _ := BoolFlag(ctx, h.d.DB, FlagProbeSetR01); on {
+		t.Fatal("the flag must stay off")
+	}
+	h.clock = time.Hour
+	if err := h.d.ScheduleCanary(ctx); err != nil {
+		t.Fatal(err)
+	}
+	h.drain(false)
+	var passed sql.NullBool
+	var detail sql.NullString
+	h.d.DB.QueryRow(`SELECT passed, detail FROM canary_run WHERE check_id = $1`, id).Scan(&passed, &detail)
+	if !passed.Valid || !passed.Bool {
+		t.Fatalf("drop-test canary judged %v: %s", passed, detail.String)
+	}
+	// The next hour's canary is back on R0, as the flag says.
+	h.d.DB.QueryRow(`SELECT c.probe_set FROM canary_run r JOIN free_check c ON c.id = r.check_id WHERE r.check_id <> $1`, id).Scan(&ps)
+	if ps != "" && ps != probemsg.ProbeSetR0 {
+		t.Fatalf("next canary probe set %q", ps)
+	}
+	// A wrong drop finding fails the judge.
+	if _, err := h.d.DB.Exec(`DELETE FROM finding WHERE code = 'SPLIT'`); err != nil {
+		t.Fatal(err)
+	}
+	err := storeTx(ctx, h.d.DB, func(tx *sql.Tx) error {
+		ok, _, detail, err := h.d.judgeCanary(ctx, tx, id, StateDelivered)
+		if ok || !strings.Contains(detail, "drop test") {
+			t.Errorf("judge without SPLIT: %v %q", ok, detail)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestEndToEndR01 runs a lab check with the probe_set_r01 flag on (U-07 and
 // U-10 in process): version 2 groups, P4 and the drop and draft tests after
 // P1, the drop test confirmed from the second region, records written and
