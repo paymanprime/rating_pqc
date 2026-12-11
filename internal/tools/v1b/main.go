@@ -1,6 +1,7 @@
 package v1b
 
 import (
+	"bytes"
 	"context"
 	"encoding/csv"
 	"encoding/json"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/paymanprime/rating_pqc/internal/awsapi"
+	"github.com/paymanprime/rating_pqc/internal/tools/files"
 )
 
 // Phases of a run on the probe hosts.
@@ -81,10 +83,13 @@ func Main(args []string) int {
 	return code
 }
 
-const usage = `admin v1b sample -tranco top-1m.csv -exclude panel.json -run ID [-seed N]
+// Files: "-" is standard input or output, "s3:results-shadow/admin/..." the
+// results bucket, an https URL a download (read only), anything else a local
+// path. See internal/tools/files.
+const usage = `admin v1b sample -tranco https://tranco-list.eu/top-1m.csv.zip -exclude s3:results-shadow/admin/<panel run>/panel.json -run ID [-seed N]
 admin v1b rerun -run ID -regions us-east-1,us-west-2
-admin v1b compare -run ID -regions us-east-1,us-west-2 [-bins bins.json] -out v1b.md
-admin v1b radar -run ID -regions R1,R2 -token-file F [-n 200] [-seed N] [-spread 24h] -out radar.md`
+admin v1b compare -run ID -regions us-east-1,us-west-2 [-bins FILE] [-out FILE]
+admin v1b radar -run ID -regions R1,R2 [-token-secret ID | -token-file FILE] [-n 200] [-seed N] [-spread 24h] [-out FILE]`
 
 type bucket struct {
 	c    *awsapi.Client
@@ -122,11 +127,11 @@ func sample(ctx context.Context, args []string) error {
 	run := fs.String("run", "", "run ID")
 	seed := fs.Uint64("seed", uint64(time.Now().UnixNano()), "sampling seed (record it)")
 	_ = fs.Parse(args)
-	list, err := readTranco(*tranco)
+	list, err := readTranco(ctx, *tranco)
 	if err != nil {
 		return err
 	}
-	ex, err := readHosts(*exclude)
+	ex, err := readHosts(ctx, *exclude)
 	if err != nil {
 		return err
 	}
@@ -183,7 +188,7 @@ func compare(ctx context.Context, args []string) (int, error) {
 	run := fs.String("run", "", "run ID")
 	regions := fs.String("regions", "", "probe regions")
 	binsFile := fs.String("bins", "", "C's bins: JSON list of {host, bin, note}")
-	out := fs.String("out", "", "report (Markdown)")
+	out := fs.String("out", "-", "report (Markdown)")
 	_ = fs.Parse(args)
 	b, err := results()
 	if err != nil {
@@ -203,19 +208,15 @@ func compare(ctx context.Context, args []string) (int, error) {
 	}
 	var bins []Bin
 	if *binsFile != "" {
-		body, err := os.ReadFile(*binsFile)
-		if err != nil {
-			return 1, err
-		}
-		if err := json.Unmarshal(body, &bins); err != nil {
+		if err := files.Default.ReadJSON(ctx, *binsFile, &bins); err != nil {
 			return 1, err
 		}
 	}
 	o := Compare(s, first, again, bins)
-	if err := os.WriteFile(*out, []byte(o.Report()), 0o644); err != nil {
+	if err := report(ctx, *out, o.Report()); err != nil {
 		return 1, err
 	}
-	fmt.Printf("%d of %d agree; persisting %d, unbinned %d, E2 %d; see %s\n", o.Agreed, o.Hosts, len(o.Persisting), len(o.Unbinned), len(o.E2), *out)
+	fmt.Fprintf(os.Stderr, "%d of %d agree; persisting %d, unbinned %d, E2 %d\n", o.Agreed, o.Hosts, len(o.Persisting), len(o.Unbinned), len(o.E2))
 	if !o.Passed {
 		return 1, nil
 	}
@@ -226,15 +227,29 @@ func radar(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("radar", flag.ExitOnError)
 	run := fs.String("run", "", "run ID")
 	regions := fs.String("regions", "", "probe regions")
-	tokenFile := fs.String("token-file", "", "file holding a Cloudflare API token with Radar read access")
+	tokenSecret := fs.String("token-secret", getenv("PQR_RADAR_SECRET_ID"), "Secrets Manager secret holding a Cloudflare API token with Radar read access")
+	tokenFile := fs.String("token-file", "", "or a file holding the token (local runs)")
 	n := fs.Int("n", 200, "hosts to test")
 	seed := fs.Uint64("seed", uint64(time.Now().UnixNano()), "choice seed (record it)")
 	spread := fs.Duration("spread", 24*time.Hour, "spread the calls over this long: the endpoint's rate limits are not published")
-	out := fs.String("out", "", "report (Markdown)")
+	out := fs.String("out", "-", "report (Markdown)")
 	_ = fs.Parse(args)
-	tok, err := os.ReadFile(*tokenFile)
-	if err != nil {
-		return err
+	var token string
+	switch {
+	case *tokenFile != "":
+		t, err := os.ReadFile(*tokenFile)
+		if err != nil {
+			return err
+		}
+		token = string(t)
+	case *tokenSecret != "":
+		t, err := awsapi.NewClient(getenv("AWS_REGION")).GetSecretString(ctx, *tokenSecret)
+		if err != nil {
+			return err
+		}
+		token = t
+	default:
+		return errors.New("-token-secret or -token-file is required")
 	}
 	b, err := results()
 	if err != nil {
@@ -245,7 +260,7 @@ func radar(ctx context.Context, args []string) error {
 		return err
 	}
 	picked := RadarPick(first, *n, *seed)
-	rd := Radar{Token: strings.TrimSpace(string(tok))}
+	rd := Radar{Token: strings.TrimSpace(token)}
 	var got []RadarResult
 	gap := *spread / time.Duration(max(1, len(picked)))
 	for i, h := range picked {
@@ -257,7 +272,19 @@ func radar(ctx context.Context, args []string) error {
 	if err := b.put(ctx, "results-shadow/v1b/"+*run+"/radar.json", got); err != nil {
 		return err
 	}
-	return os.WriteFile(*out, []byte(RadarReport(CompareRadar(picked, got))), 0o644)
+	return report(ctx, *out, RadarReport(CompareRadar(picked, got)))
+}
+
+// report writes a Markdown report and, when it goes to a file, also to
+// standard output, so it is in the task's log.
+func report(ctx context.Context, out, md string) error {
+	if err := files.Default.Write(ctx, out, "text/markdown", []byte(md)); err != nil {
+		return err
+	}
+	if out != "" && out != "-" {
+		fmt.Print(md)
+	}
+	return nil
 }
 
 func split(s string) []string {
@@ -270,13 +297,12 @@ func split(s string) []string {
 	return out
 }
 
-func readTranco(path string) ([]Ranked, error) {
-	f, err := os.Open(path)
+func readTranco(ctx context.Context, name string) ([]Ranked, error) {
+	b, err := files.Default.Read(ctx, name)
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
-	r := csv.NewReader(f)
+	r := csv.NewReader(bytes.NewReader(b))
 	r.FieldsPerRecord = -1 // a ragged row is skipped, not fatal
 	var out []Ranked
 	for {
@@ -296,12 +322,12 @@ func readTranco(path string) ([]Ranked, error) {
 	}
 }
 
-func readHosts(path string) (map[string]bool, error) {
+func readHosts(ctx context.Context, name string) (map[string]bool, error) {
 	out := map[string]bool{}
-	if path == "" {
+	if name == "" {
 		return out, nil
 	}
-	b, err := os.ReadFile(path)
+	b, err := files.Default.Read(ctx, name)
 	if err != nil {
 		return nil, err
 	}

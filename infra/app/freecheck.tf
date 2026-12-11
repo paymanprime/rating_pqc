@@ -80,6 +80,30 @@ resource "aws_sqs_queue_policy" "probe_jobs" {
   })
 }
 
+# Stage 2: a Cloudflare API token with Radar read access, for V1(b)'s
+# cross-check ("admin v1b radar"). M sets its value (manual steps); only the
+# admin task may read it.
+resource "aws_secretsmanager_secret" "radar" {
+  name       = "radar-api-token"
+  kms_key_id = aws_kms_key.app_data.arn
+}
+
+resource "aws_secretsmanager_secret_policy" "radar" {
+  secret_arn = aws_secretsmanager_secret.radar.arn
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid       = "OnlyAdminReads"
+      Effect    = "Deny"
+      Principal = "*"
+      Action    = "secretsmanager:GetSecretValue"
+      Resource  = "*"
+      Condition = { ArnNotLike = { "aws:PrincipalArn" = [aws_iam_role.freecheck["admin"].arn] } }
+    }]
+  })
+}
+
 # Stage 2: the release candidate's queue per probe region, for the
 # regression panel's A/B runs. Only the admin task sends to it.
 resource "aws_sqs_queue" "probe_jobs_candidate_dlq" {
@@ -361,8 +385,10 @@ locals {
     admin = concat(local.fc_common, [
       { Effect = "Allow", Action = "sqs:SendMessage", Resource = concat([for q in aws_sqs_queue.probe_jobs : q.arn], [for q in aws_sqs_queue.probe_jobs_candidate : q.arn]) },
       { Effect = "Allow", Action = "s3:GetObject", Resource = ["${module.results_bucket.arn}/results-shadow/*", "${module.results_bucket.arn}/results/groups/*/00000000-*"] },
-      { Effect = "Allow", Action = "s3:PutObject", Resource = "${module.results_bucket.arn}/results-shadow/v1b-input/*" },
-      { Effect = "Allow", Action = "s3:PutObject", Resource = "${module.results_bucket.arn}/results-shadow/v1b/*/radar.json" },
+      # V1(b)'s sampled hosts for the probe hosts, the Radar results, and the
+      # tools' own working files (internal/tools/files).
+      { Effect = "Allow", Action = "s3:PutObject", Resource = ["${module.results_bucket.arn}/results-shadow/v1b-input/*", "${module.results_bucket.arn}/results-shadow/v1b/*/radar.json", "${module.results_bucket.arn}/results-shadow/admin/*"] },
+      { Effect = "Allow", Action = "secretsmanager:GetSecretValue", Resource = aws_secretsmanager_secret.radar.arn },
       { Effect = "Allow", Action = "s3:ListBucket", Resource = module.results_bucket.arn, Condition = { StringLike = { "s3:prefix" = ["results-shadow/*", "results/groups/*/00000000-*"] } } },
     ])
   }
@@ -394,6 +420,7 @@ locals {
     PQR_PROBE_REGIONS         = join(",", values(local.probe_regs))
     PQR_RESULTS_EVENTS_QUEUE  = aws_sqs_queue.results_events.url
     PQR_CERTSPOTTER_SECRET_ID = aws_secretsmanager_secret.certspotter.arn
+    PQR_RADAR_SECRET_ID       = aws_secretsmanager_secret.radar.arn
     PQR_CT_PLAN               = "large"
     PQR_TYPST                 = "/var/run/ko/typst"
     PQR_LAB_ANCHORS_KEY       = "results/lab/anchors.pem"

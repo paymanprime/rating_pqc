@@ -48,6 +48,14 @@ jobs:
         run: |
           echo "id=$(jq -r '.accounts["${{ matrix.stack }}"]' infra/config.json)" >> "$GITHUB_OUTPUT"
           jq --argjson keep '${{ matrix.images }}' '{images: with_entries(select(.key as $k | $keep | index($k)))}' images.json > "infra/${{ matrix.stack }}/deploy.tfvars.json"
+          # Stage 2: the regression panel's release candidate, built by a
+          # dispatched build of the release branch and named by digest in
+          # infra/probe/candidate.json ({} when there is none).
+          if [ "${{ matrix.stack }}" = probe ]; then
+            jq -e 'type == "object" and (keys - ["prober-candidate"] | length == 0) and all(.[]; test("^[^@ ]+@sha256:[0-9a-f]{64}$"))' infra/probe/candidate.json > /dev/null \
+              || { echo "::error::infra/probe/candidate.json may hold only prober-candidate, by digest"; exit 1; }
+            jq -s '{images: (.[0].images + .[1])}' infra/probe/deploy.tfvars.json infra/probe/candidate.json > tfvars.tmp && mv tfvars.tmp infra/probe/deploy.tfvars.json
+          fi
           cat "infra/${{ matrix.stack }}/deploy.tfvars.json"
 
       - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2

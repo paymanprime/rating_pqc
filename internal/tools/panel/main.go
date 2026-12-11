@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"bytes"
 	"context"
 	"encoding/csv"
 	"encoding/json"
@@ -20,6 +21,7 @@ import (
 	"github.com/paymanprime/rating_pqc/classify"
 	"github.com/paymanprime/rating_pqc/internal/appenv"
 	"github.com/paymanprime/rating_pqc/internal/awsapi"
+	"github.com/paymanprime/rating_pqc/internal/tools/files"
 	"github.com/paymanprime/rating_pqc/probe/probemsg"
 )
 
@@ -56,8 +58,11 @@ func Main(args []string) int {
 	return code
 }
 
+// Files: "-" is standard input or output, "s3:results-shadow/admin/..." the
+// results bucket, an https URL a download (read only), anything else a local
+// path. See internal/tools/files.
 const usage = `admin panel id                       (prints a new run ID)
-admin panel candidates -tranco top-1m.csv [-top 2000] [-low 3000] [-seed N] [-exclude FILE] -out candidates.json
+admin panel candidates -tranco https://tranco-list.eu/top-1m.csv.zip [-top 2000] [-low 3000] [-seed N] [-exclude FILE] -out candidates.json
 admin panel run -hosts FILE -runs ID:production|candidate[:r0|r0.1][:v1],... -region R [-spread 24h] [-gap 2m]
 admin panel collect -run ID [-v1] -region R -out run.json
 admin panel build -candidates candidates.json -screen run.json [-exclude FILE] [-seed N] -out panel.json
@@ -72,16 +77,15 @@ func candidates(args []string) error {
 	exclude := fs.String("exclude", "", "hosts never to include, one per line: customers' domains")
 	out := fs.String("out", "", "output")
 	_ = fs.Parse(args)
-	f, err := os.Open(*tranco)
+	list, err := files.Default.Read(context.Background(), *tranco)
 	if err != nil {
 		return err
 	}
-	defer f.Close()
 	ex, err := readSet(*exclude)
 	if err != nil {
 		return err
 	}
-	r := csv.NewReader(f)
+	r := csv.NewReader(bytes.NewReader(list))
 	r.FieldsPerRecord = -1 // a ragged row is skipped, not fatal
 	var head, pool []Ranked
 	for {
@@ -304,8 +308,11 @@ func compare(args []string) (int, error) {
 		d := Decide(*runs["aa1"], *runs["aa2"], *runs["a"], *runs["b"], Fields, ex)
 		rec, blocked, borderline = d.Record(*title), d.Blocked, d.Borderline
 	}
-	if err := os.WriteFile(*out, []byte(rec), 0o644); err != nil {
+	if err := files.Default.Write(context.Background(), *out, "text/markdown", []byte(rec)); err != nil {
 		return 1, err
+	}
+	if *out != "" && *out != "-" {
+		fmt.Print(rec) // the record also goes to the task's log
 	}
 	switch {
 	case blocked:
@@ -320,7 +327,7 @@ func compare(args []string) (int, error) {
 }
 
 func readHosts(path string) ([]string, error) {
-	b, err := os.ReadFile(path)
+	b, err := files.Default.Read(context.Background(), path)
 	if err != nil {
 		return nil, err
 	}
@@ -361,18 +368,8 @@ func readSet(path string) (map[string]bool, error) {
 	return out, err
 }
 
-func readJSON(path string, v any) error {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(b, v)
-}
+func readJSON(path string, v any) error { return files.Default.ReadJSON(context.Background(), path, v) }
 
 func writeJSON(path string, v any) error {
-	b, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(path, b, 0o644)
+	return files.Default.WriteJSON(context.Background(), path, v)
 }

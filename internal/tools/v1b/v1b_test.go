@@ -212,7 +212,7 @@ func TestKeysAndInputs(t *testing.T) {
 	if err := os.WriteFile(tranco, []byte("1,google.com\n2,Example.org\nbad,row\n3\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	list, err := readTranco(tranco)
+	list, err := readTranco(context.Background(), tranco)
 	if err != nil || len(list) != 2 || list[1] != (Ranked{"Example.org", 2}) {
 		t.Fatalf("readTranco = %v, %v", list, err)
 	}
@@ -225,7 +225,7 @@ func TestKeysAndInputs(t *testing.T) {
 		t.Fatal(err)
 	}
 	for f, want := range map[string][]string{panelJSON: {"a.example", "b.example"}, lines: {"c.example", "d.example"}} {
-		got, err := readHosts(f)
+		got, err := readHosts(context.Background(), f)
 		if err != nil || len(got) != len(want) {
 			t.Fatalf("readHosts(%s) = %v, %v", f, got, err)
 		}
