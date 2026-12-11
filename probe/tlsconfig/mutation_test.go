@@ -33,4 +33,9 @@ func TestMutationIsDetected(t *testing.T) {
 	if same {
 		t.Fatal("without the //go:debug line P1a still matches its golden entry: the golden test could not catch the demotion")
 	}
+	if err := CheckOrder(context.Background()); err == nil {
+		t.Fatal("without the //go:debug line CheckOrder passed: the prober's start-up check could not catch the demotion")
+	} else {
+		t.Logf("CheckOrder caught it: %v", err)
+	}
 }

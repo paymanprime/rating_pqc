@@ -40,6 +40,7 @@ import (
 	"github.com/paymanprime/rating_pqc/probe/guard"
 	"github.com/paymanprime/rating_pqc/probe/prober"
 	"github.com/paymanprime/rating_pqc/probe/ratelimit"
+	"github.com/paymanprime/rating_pqc/probe/tlsconfig"
 )
 
 type sqsQueue struct {
@@ -128,6 +129,11 @@ func run(log *slog.Logger) error {
 		if env(k) == "" {
 			return fmt.Errorf("%s is not set", k)
 		}
+	}
+	// Never probe with hellos nobody reviewed: the groups each probe sends must
+	// be in the order the golden table records.
+	if err := tlsconfig.CheckOrder(ctx); err != nil {
+		return err
 	}
 	source := env("PQR_SOURCE_ADDR")
 	if source == "" {

@@ -68,6 +68,16 @@ left open, and why.
 
 ## Probes
 
+- **Every binary pins `tlsdemote256ecc=0`, and the prober checks it.** Go
+  1.27 moves P-384 ahead of X25519 and P-256 in every hello and in every
+  server's preference, unless a binary carries `//go:debug
+  tlsdemote256ecc=0`. Stage 0 pinned it only in the golden test. Each command
+  under `cmd/` now has a `godebug_go127.go`, and so does every test package
+  that makes handshakes. `TestEveryBinaryPins` fails if one is missing. At
+  start-up the prober captures its own hellos with `tlsconfig.CheckOrder` and
+  refuses to run if their order differs from the reviewed table, and so does
+  `selfcheck`. The mutation check in CI proves `CheckOrder` catches a missing
+  pin.
 - **`ConnectionState.HelloRetryRequest`** arrived in Go 1.26 and
   `ConnectionState.CurveID` in Go 1.25; both are behind build tags, and the
   transcript parser gives the same facts independently on any release. A

@@ -38,6 +38,10 @@ func main() {
 	if *addr == "" {
 		*addr = net.JoinHostPort(*host, "443")
 	}
+	if err := tlsconfig.CheckOrder(context.Background()); err != nil {
+		fmt.Println("FAIL", err)
+		os.Exit(1)
+	}
 	if err := run(*host, *addr, *minDays); err != nil {
 		fmt.Println("FAIL", err)
 		os.Exit(1)
