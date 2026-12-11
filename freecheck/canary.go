@@ -225,3 +225,36 @@ func sameClasses(prev []byte, now map[string]string) bool {
 	}
 	return true
 }
+
+// RunCanary creates a canary check now and waits for its verdict: the deploy
+// runs it after updating the services and rolls back if it fails.
+func (d *Deps) RunCanary(ctx context.Context, poll time.Duration) (bool, string, error) {
+	if d.Canary == nil {
+		return false, "", fmt.Errorf("no canary configured")
+	}
+	id, err := d.CreateLabCheck(ctx, d.Canary.Email, d.Canary.Hosts())
+	if err != nil {
+		return false, "", err
+	}
+	for {
+		var state string
+		if err := d.DB.QueryRowContext(ctx, `SELECT state FROM free_check WHERE id = $1`, id).Scan(&state); err != nil {
+			return false, "", err
+		}
+		if state == StateDelivered || state == StateFailed || state == StateExpired {
+			var passed bool
+			var detail string
+			err := storeTx(ctx, d.DB, func(tx *sql.Tx) error {
+				var err error
+				passed, _, detail, err = d.judgeCanary(ctx, tx, id, state)
+				return err
+			})
+			return passed, fmt.Sprintf("check %s: %s", id, detail), err
+		}
+		select {
+		case <-ctx.Done():
+			return false, fmt.Sprintf("check %s still %s", id, state), ctx.Err()
+		case <-time.After(poll):
+		}
+	}
+}

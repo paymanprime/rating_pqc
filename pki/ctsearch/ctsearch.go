@@ -302,6 +302,12 @@ func (c *Client) get(ctx context.Context, u string) ([]Issuance, error) {
 		}
 		return nil, e
 	}
+	return ParseIssuances(b)
+}
+
+// ParseIssuances decodes one page of the API's answer and derives each
+// issuer's key class from its public key. The answer is untrusted input.
+func ParseIssuances(b []byte) ([]Issuance, error) {
 	var is []Issuance
 	if err := json.Unmarshal(b, &is); err != nil {
 		return nil, fmt.Errorf("certspotter: %w", err)

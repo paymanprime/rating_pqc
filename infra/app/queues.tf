@@ -1,15 +1,14 @@
-# Queues: probe jobs (from Stage 1), opt-out intake and email events. Each has
-# a dead-letter queue; all are encrypted with the app-data key.
+# Queues: opt-out intake and email events. Each has a dead-letter queue; both
+# are encrypted with the app-data key. Stage 1's probe-jobs queues (FIFO, one
+# per probe region) and the results-events queue are in freecheck.tf.
 
 locals {
   queues = {
-    "probe-jobs"    = { visibility = 300, retention = 345600 }
     "optout-intake" = { visibility = 300, retention = 1209600 }
     "ses-events"    = { visibility = 60, retention = 1209600 }
   }
 
   queue_senders = {
-    "probe-jobs"    = { principals = [local.probe_prober_role, local.probe_host_role], actions = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility"] }
     "optout-intake" = { principals = [local.probe_responder_role], actions = ["sqs:SendMessage"] }
   }
 }

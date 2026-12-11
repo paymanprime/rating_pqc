@@ -3,13 +3,14 @@
 // from its region's FIFO probe-jobs queue and writes results to the results
 // bucket. Configuration comes from the environment:
 //
-//	AWS_REGION                 the probe host's region
+//	AWS_REGION                 the probe host's region (its queue's region)
+//	PQR_APP_REGION             the application account's region, where the buckets and keys are
 //	PQR_PROBE_QUEUE_URL        this region's probe-jobs queue (application account)
 //	PQR_RESULTS_BUCKET         results bucket (application account; write-only)
 //	PQR_DENYLIST_BUCKET        bucket holding denylist/signed.json
 //	PQR_DENYLIST_KEY_ID        KMS key (ARN or alias ARN) whose public half verifies the list
 //	PQR_DENYLIST_PUBKEY        or: a PEM file with that public key
-//	PQR_SOURCE_ADDR            this host's Elastic IP, recorded with every observation
+//	PQR_SOURCE_ADDR            this host's Elastic IP (default: the instance's public IPv4 from IMDSv2)
 //	PQR_PROBE_HOST             this host's name (default: the hostname)
 //	PQR_REFUSE_PREFIXES        extra prefixes never to connect to: our VPC ranges
 //	PQR_HEALTH_ADDR            health listener (default 127.0.0.1:9100)
@@ -123,12 +124,25 @@ func publicKey(ctx context.Context, c *awsapi.Client) (*ecdsa.PublicKey, error) 
 func run(log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	for _, k := range []string{"AWS_REGION", "PQR_PROBE_QUEUE_URL", "PQR_RESULTS_BUCKET", "PQR_DENYLIST_BUCKET", "PQR_SOURCE_ADDR"} {
+	for _, k := range []string{"AWS_REGION", "PQR_PROBE_QUEUE_URL", "PQR_RESULTS_BUCKET", "PQR_DENYLIST_BUCKET"} {
 		if env(k) == "" {
 			return fmt.Errorf("%s is not set", k)
 		}
 	}
-	c := awsapi.NewClient(env("AWS_REGION"))
+	source := env("PQR_SOURCE_ADDR")
+	if source == "" {
+		ip, err := awsapi.InstanceMetadata(ctx, nil, "public-ipv4")
+		if err != nil {
+			return fmt.Errorf("PQR_SOURCE_ADDR is not set and instance metadata did not answer: %w", err)
+		}
+		source = ip
+	}
+	appRegion := env("PQR_APP_REGION")
+	if appRegion == "" {
+		appRegion = env("AWS_REGION")
+	}
+	c := awsapi.NewClient(appRegion)             // S3 and KMS, in the application account's region
+	queue := awsapi.NewClient(env("AWS_REGION")) // this region's probe-jobs queue
 	pub, err := publicKey(ctx, c)
 	if err != nil {
 		return err
@@ -161,8 +175,8 @@ func run(log *slog.Logger) error {
 	}
 	lim := ratelimit.New(ratelimit.Default)
 	p := &prober.Prober{
-		Region: env("AWS_REGION"), ProbeHost: host, SourceAddr: env("PQR_SOURCE_ADDR"),
-		Queue: sqsQueue{c, env("PQR_PROBE_QUEUE_URL")}, Store: s3Store{c, env("PQR_RESULTS_BUCKET")},
+		Region: env("AWS_REGION"), ProbeHost: host, SourceAddr: source,
+		Queue: sqsQueue{queue, env("PQR_PROBE_QUEUE_URL")}, Store: s3Store{c, env("PQR_RESULTS_BUCKET")},
 		Guard: g, Limiter: lim, Log: log,
 		Fetcher: &aia.Fetcher{
 			Resolve: func(ctx context.Context, h string) ([]netip.Addr, error) {

@@ -63,6 +63,9 @@ jobs:
           role-session-name: build-${{ github.run_id }}
           aws-region: us-east-1
 
+      - name: Typst for the worker image (pinned, checksum-verified)
+        run: scripts/fetch-typst.sh aarch64 cmd/worker/kodata/typst
+
       - name: Build, push, SBOM and sign
         env:
           REGISTRY: ${{ steps.acct.outputs.app }}.dkr.ecr.us-east-1.amazonaws.com
@@ -72,7 +75,7 @@ jobs:
           SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
           export SOURCE_DATE_EPOCH
           echo '{}' > images.json
-          for name in responder refdata denylist certrenew ctsmoke; do
+          for name in responder refdata denylist certrenew ctsmoke web worker admin prober lab; do
             ref=$(KO_DOCKER_REPO="$REGISTRY/pqr/$name" ko build --bare --tags="$GITHUB_SHA" "./cmd/$name")
             digest_ref="$REGISTRY/pqr/$name@${ref##*@}"
             cyclonedx-gomod app -json -licenses -main "cmd/$name" -output "sbom-$name.json" .

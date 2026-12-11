@@ -399,6 +399,14 @@ func Load(ctx context.Context, log *slog.Logger) (*App, error) {
 		}
 		d.Guard = DiscoveryGuard{List: a.DenyList, Extra: extra}
 	}
+	if id := Get("PQR_CERTSPOTTER_SECRET_ID"); id != "" {
+		// Stage 0's certificate-search secret: the key as a plain string.
+		k, err := c.GetSecretString(ctx, id)
+		if err != nil {
+			return nil, fmt.Errorf("certificate-search key: %w", err)
+		}
+		sec.CertSpotter = strings.TrimSpace(k)
+	}
 	if sec.CertSpotter != "" {
 		plan := Get("PQR_CT_PLAN")
 		if plan == "" {

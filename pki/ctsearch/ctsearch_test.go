@@ -161,3 +161,18 @@ func TestLimiter(t *testing.T) {
 		t.Fatalf("single-host queries have their own hourly bucket: %v", d)
 	}
 }
+
+// FuzzParseIssuances: the certificate-search answer is untrusted; parsing it
+// never panics.
+func FuzzParseIssuances(f *testing.F) {
+	f.Add([]byte(`[{"id":"1","dns_names":["a.example.com"],"issuer":{"pubkey_der":"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE"},"not_before":"2026-01-01T00:00:00Z"}]`))
+	f.Add([]byte(`[]`))
+	f.Fuzz(func(t *testing.T, b []byte) {
+		is, err := ParseIssuances(b)
+		if err == nil {
+			for _, i := range is {
+				_ = i.Issuer.KeyClass
+			}
+		}
+	})
+}

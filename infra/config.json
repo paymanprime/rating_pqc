@@ -1,5 +1,5 @@
 {
-  "_comment": "Shared settings for every stack. Replace the placeholders before the first apply: the product domain (pqr.example is reserved for documentation), the account IDs once the org stack has created the accounts, GitHub's immutable owner and repository IDs, and the people. See docs/stage0/manual-steps.md. Set security_delegated to true after the security stack's first apply; then apply org and security again (docs/stage0/manual-steps.md).",
+  "_comment": "Shared settings for every stack. Replace the placeholders before the first apply: the product domain (pqr.example is reserved for documentation), the account IDs once the org stack has created the accounts, GitHub's immutable owner and repository IDs, and the people. See docs/stage0/manual-steps.md. Set security_delegated to true after the security stack's first apply; then apply org and security again (docs/stage0/manual-steps.md). Stage 1 adds the probe VPCs' address ranges (never probe targets) and the Turnstile site key (public; the value here is Cloudflare's always-pass test key, to be replaced before launch: docs/stage1/manual-steps.md).",
   "domain": "pqr.example",
   "scanner_zone": "scan.pqr.example",
   "state_bucket": "pqr-tofu-state",
@@ -13,6 +13,10 @@
     "use1": "us-east-1",
     "usw2": "us-west-2"
   },
+  "probe_vpc_cidrs": [
+    "10.50.0.0/16",
+    "10.51.0.0/16"
+  ],
   "accounts": {
     "management": "000000000000",
     "security": "111111111111",
@@ -71,6 +75,7 @@
     ]
   },
   "budget_usd": 1500,
+  "turnstile_site_key": "1x00000000000000000000AA",
   "scan_zone_name_servers": [],
   "security_delegated": false
 }

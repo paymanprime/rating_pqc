@@ -5,8 +5,10 @@
 // records named _acme-challenge. It writes the key and chain to the
 // certificate bucket, from which every responder reloads them hourly.
 //
-// Environment: AWS_REGION, CERT_BUCKET, SCAN_ZONE_ID, CERT_NAMES (comma list),
-// ACME_CONTACT (mailto:...), ACME_DIRECTORY (default Let's Encrypt).
+// Environment: AWS_REGION, CERT_BUCKET, SCAN_ZONE_ID (the hosted zone of the
+// names), CERT_NAMES (comma list), ACME_CONTACT (mailto:...), ACME_DIRECTORY
+// (default Let's Encrypt), CERT_PREFIX (default "scanner"; Stage 1's site
+// certificate uses "site").
 package main
 
 import (
@@ -31,12 +33,24 @@ import (
 )
 
 const (
-	chainKey   = "scanner/fullchain.pem"
-	keyKey     = "scanner/privkey.pem"
 	accountKey = "acme/account-key.pem"
 	renewDays  = 30
 	txtTTL     = 60
 )
+
+// The chain and key live under CERT_PREFIX.
+var (
+	prefix   = certPrefix()
+	chainKey = prefix + "/fullchain.pem"
+	keyKey   = prefix + "/privkey.pem"
+)
+
+func certPrefix() string {
+	if p := strings.Trim(os.Getenv("CERT_PREFIX"), "/ "); p != "" {
+		return p
+	}
+	return "scanner"
+}
 
 type route53 struct {
 	c    *awsapi.Client

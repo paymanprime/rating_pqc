@@ -12,7 +12,7 @@ resource "aws_ecs_cluster" "app" {
 }
 
 resource "aws_cloudwatch_log_group" "task" {
-  for_each          = toset(["refdata", "denylist", "discovery"])
+  for_each          = toset(["refdata", "denylist", "discovery", "sitecert"])
   name              = "/pqr/${each.value}"
   retention_in_days = 400
 }
@@ -70,6 +70,22 @@ locals {
       { Effect = "Allow", Action = "secretsmanager:GetSecretValue", Resource = aws_secretsmanager_secret.certspotter.arn },
       { Effect = "Allow", Action = "kms:Decrypt", Resource = aws_kms_key.app_data.arn },
     ]
+    # Stage 1: the site certificate, renewed like the scanner's (DNS-01 in
+    # the product zone, TXT records named _acme-challenge only).
+    sitecert = [
+      {
+        Effect   = "Allow"
+        Action   = "route53:ChangeResourceRecordSets"
+        Resource = aws_route53_zone.product.arn
+        Condition = {
+          "ForAllValues:StringLike"   = { "route53:ChangeResourceRecordSetsNormalizedRecordNames" = ["_acme-challenge.*"] }
+          "ForAllValues:StringEquals" = { "route53:ChangeResourceRecordSetsRecordTypes" = ["TXT"] }
+        }
+      },
+      { Effect = "Allow", Action = "route53:GetChange", Resource = "arn:aws:route53:::change/*" },
+      { Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject"], Resource = ["${module.site_cert_bucket.arn}/site/*", "${module.site_cert_bucket.arn}/acme/*"] },
+      { Effect = "Allow", Action = ["kms:Decrypt", "kms:GenerateDataKey"], Resource = aws_kms_key.app_data.arn },
+    ]
   }
 
   tasks = {
@@ -86,6 +102,19 @@ locals {
       command  = ["publish"]
       schedule = "rate(5 minutes)"
       env      = { DENYLIST_BUCKET = module.denylist_bucket.id, OPTOUT_QUEUE_URL = aws_sqs_queue.this["optout-intake"].id, DENYLIST_KMS_KEY = "alias/denylist-signing" }
+    }
+    sitecert = {
+      image    = lookup(var.images, "certrenew", "")
+      role     = "sitecert"
+      command  = []
+      schedule = "cron(41 3 * * ? *)"
+      env = {
+        CERT_BUCKET  = module.site_cert_bucket.id
+        CERT_PREFIX  = "site"
+        SCAN_ZONE_ID = aws_route53_zone.product.zone_id
+        CERT_NAMES   = local.cfg.domain
+        ACME_CONTACT = "mailto:${local.cfg.contacts.security}"
+      }
     }
     ctsmoke = {
       image    = var.images["ctsmoke"]

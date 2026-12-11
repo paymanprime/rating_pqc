@@ -60,7 +60,11 @@ func run(log *slog.Logger, domain, aiaBase, state, tlsAddr, aiaAddr, bucket, key
 		}
 	}
 	if bucket != "" {
-		c := awsapi.NewClient(os.Getenv("AWS_REGION"))
+		region := os.Getenv("PQR_APP_REGION")
+		if region == "" {
+			region = os.Getenv("AWS_REGION")
+		}
+		c := awsapi.NewClient(region)
 		if err := c.PutObject(ctx, bucket, key, "application/x-pem-file", p.AnchorsPEM()); err != nil {
 			return err
 		}

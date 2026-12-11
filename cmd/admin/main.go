@@ -10,7 +10,10 @@
 //	admin rerun -check ID [-reclassify] -by WHO -reason WHY  re-render (and re-classify) and re-deliver
 //	admin lab-check -email E -lab-domain D [-hosts h1,h2]  a lab check of the matrix (or the hosts), verified at once
 //	admin status -check ID
+//	admin canary [-wait 45m]                               run the canary now and wait for its verdict (exit 1 on failure)
 //	admin keys                                             print a fresh application secret (token and CSRF keys)
+//	admin handcheck sheet|compare ...                      the hand-check tool (cmd/handcheck), inside the VPC
+//	admin loadtest replay|run ...                          the load-test tool (cmd/loadtest), inside the VPC
 package main
 
 import (
@@ -31,6 +34,8 @@ import (
 	"github.com/paymanprime/rating_pqc/freecheck"
 	"github.com/paymanprime/rating_pqc/internal/appenv"
 	"github.com/paymanprime/rating_pqc/internal/awsapi"
+	"github.com/paymanprime/rating_pqc/internal/tools/handcheck"
+	"github.com/paymanprime/rating_pqc/internal/tools/loadtest"
 	"github.com/paymanprime/rating_pqc/lab"
 	"github.com/paymanprime/rating_pqc/store"
 )
@@ -72,6 +77,12 @@ func open(ctx context.Context) (*sql.DB, *freecheck.Deps, error) {
 func run(cmd string, args []string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
+	switch cmd {
+	case "handcheck":
+		os.Exit(handcheck.Main(args))
+	case "loadtest":
+		os.Exit(loadtest.Main(args))
+	}
 	if cmd == "keys" {
 		k := func() []byte { b := make([]byte, 32); _, _ = rand.Read(b); return b }
 		b, _ := json.MarshalIndent(appenv.Secrets{TokenKey: k(), CSRFKey: k(), Turnstile: "SET-ME", CertSpotter: "SET-ME"}, "", "  ")
@@ -94,6 +105,7 @@ func run(cmd string, args []string) error {
 	email := fs.String("email", "", "where the lab report goes")
 	labDomain := fs.String("lab-domain", "", "the lab's domain")
 	hosts := fs.String("hosts", "", "comma-separated hosts instead of the lab matrix")
+	wait := fs.Duration("wait", 45*time.Minute, "how long the canary may take")
 	sub := ""
 	if (cmd == "flag" || cmd == "review") && len(args) > 0 {
 		sub, args = args[0], args[1:]
@@ -183,6 +195,24 @@ func run(cmd string, args []string) error {
 			return err
 		}
 		fmt.Println(id)
+		return nil
+	case "canary ":
+		dom := appenv.Get("PQR_CANARY_LAB_DOMAIN")
+		if dom == "" {
+			return errors.New("PQR_CANARY_LAB_DOMAIN is not set")
+		}
+		d.Canary = &freecheck.Canary{Email: appenv.Get("PQR_CANARY_EMAIL"), LabDomain: dom, SiteHost: appenv.Get("PQR_SITE_HOST")}
+		wctx, cancel := context.WithTimeout(context.Background(), *wait)
+		defer cancel()
+		ok, detail, err := d.RunCanary(wctx, 15*time.Second)
+		fmt.Println(detail)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return errors.New("canary failed")
+		}
+		fmt.Println("canary passed")
 		return nil
 	case "status ":
 		var state string

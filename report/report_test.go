@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/paymanprime/rating_pqc/classify"
 )
@@ -182,4 +183,32 @@ func TestEmailsNameNoSupplier(t *testing.T) {
 			t.Errorf("no link: %q", e.Text)
 		}
 	}
+}
+
+// FuzzCSV: whatever a supplier's certificates or names contain, the CSV keeps
+// its shape and no cell can run as a formula.
+func FuzzCSV(f *testing.F) {
+	f.Add("=1+1", "a\r\nb", "@SUM(A1)", "+x", "-y", "\tz")
+	f.Fuzz(func(t *testing.T, a, b, c, d, e, g string) {
+		r := &Report{Suppliers: []Supplier{{Domain: a, Endpoints: []EndpointRow{{Host: b, CAOwner: c, Headline: d, Wording: e, Group: g, Addresses: []string{a, b}}}}}}
+		out, err := CSV(r)
+		if err != nil {
+			return
+		}
+		rows, err := csv.NewReader(bytes.NewReader(out)).ReadAll()
+		if err != nil {
+			if strings.ContainsRune(a+b+c+d+e+g, '\r') || !utf8.ValidString(a+b+c+d+e+g) {
+				return // carriage returns and invalid UTF-8 are not round-tripped by encoding/csv
+			}
+			t.Fatalf("CSV does not parse: %v", err)
+		}
+		if len(rows) != 2 || len(rows[1]) != len(CSVHeader) {
+			t.Fatalf("shape changed: %d rows", len(rows))
+		}
+		for _, cell := range rows[1] {
+			if cell != "" && strings.ContainsRune("=+-@\t", rune(cell[0])) {
+				t.Fatalf("cell %q could run as a formula", cell)
+			}
+		}
+	})
 }

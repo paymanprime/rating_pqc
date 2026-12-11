@@ -28,9 +28,9 @@ jobs:
       matrix:
         include:
           - stack: app
-            images: '["refdata","denylist","ctsmoke"]'
+            images: '["refdata","denylist","ctsmoke","certrenew","web","worker","admin"]'
           - stack: probe
-            images: '["responder","certrenew"]'
+            images: '["responder","certrenew","prober","lab"]'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -128,8 +128,54 @@ jobs:
           tofu_version: ${{ env.TOFU_VERSION }}
           tofu_wrapper: false
 
+      - name: Record the running task definitions (for a rollback)
+        id: prev
+        if: matrix.stack == 'app'
+        run: |
+          for svc in web worker; do
+            td=$(aws ecs describe-services --cluster app --services "$svc" --query 'services[0].taskDefinition' --output text 2>/dev/null || echo None)
+            echo "$svc=$td" >> "$GITHUB_OUTPUT"
+          done
+
       - name: Apply the reviewed plan
         working-directory: infra/${{ matrix.stack }}
         run: |
           tofu init -input=false -backend-config=../backend.hcl
           tofu apply -input=false -lock-timeout=5m plan.tfplan
+
+      # Each new web and worker task runs the migrations first (an init
+      # container); once both services are stable the canary measures the
+      # lab and our own site end to end. A failure rolls both services back.
+      - name: Canary, and roll back if it fails
+        if: matrix.stack == 'app'
+        working-directory: infra/app
+        env:
+          PREV_WEB: ${{ steps.prev.outputs.web }}
+          PREV_WORKER: ${{ steps.prev.outputs.worker }}
+        run: |
+          td=$(tofu output -raw admin_task_definition)
+          if [ -z "$td" ]; then echo "no admin task yet; skipping the canary"; exit 0; fi
+          aws ecs wait services-stable --cluster app --services web worker
+          subnets=$(aws ec2 describe-subnets --filters 'Name=tag:Name,Values=app-private-*' --query 'Subnets[].SubnetId' --output text | tr '\t' ',')
+          sg=$(aws ec2 describe-security-groups --filters Name=group-name,Values=admin-task --query 'SecurityGroups[0].GroupId' --output text)
+          task=$(aws ecs run-task --cluster app --launch-type FARGATE --task-definition "$td" \
+            --network-configuration "awsvpcConfiguration={subnets=[$subnets],securityGroups=[$sg],assignPublicIp=DISABLED}" \
+            --overrides '{"containerOverrides":[{"name":"admin","command":["canary","-wait","45m"]}]}' \
+            --query 'tasks[0].taskArn' --output text)
+          echo "canary task $task"
+          for _ in $(seq 1 100); do
+            status=$(aws ecs describe-tasks --cluster app --tasks "$task" --query 'tasks[0].lastStatus' --output text)
+            [ "$status" = STOPPED ] && break
+            sleep 30
+          done
+          code=$(aws ecs describe-tasks --cluster app --tasks "$task" --query 'tasks[0].containers[0].exitCode' --output text)
+          if [ "$code" = 0 ]; then echo "canary passed"; exit 0; fi
+          echo "::error::canary failed (exit $code); rolling back web and worker"
+          for pair in "web:$PREV_WEB" "worker:$PREV_WORKER"; do
+            svc=${pair%%:*}; prev=${pair#*:}
+            if [ -n "$prev" ] && [ "$prev" != None ]; then
+              aws ecs update-service --cluster app --service "$svc" --task-definition "$prev" > /dev/null
+              echo "rolled $svc back to $prev"
+            fi
+          done
+          exit 1
