@@ -38,6 +38,7 @@ import (
 	"github.com/paymanprime/rating_pqc/probe/probemsg"
 	"github.com/paymanprime/rating_pqc/probe/prober"
 	"github.com/paymanprime/rating_pqc/probe/ratelimit"
+	"github.com/paymanprime/rating_pqc/probe/record"
 	"github.com/paymanprime/rating_pqc/probe/tlsprobe"
 	"github.com/paymanprime/rating_pqc/refdata"
 	"github.com/paymanprime/rating_pqc/report"
@@ -753,6 +754,39 @@ func TestEndToEndR01(t *testing.T) {
 	if n := h.results.count("records/free/"); n != records {
 		t.Errorf("%d record objects for %d records", n, records)
 	}
+	// A record whose bytes changed after it was written fails the checker and
+	// raises the metric the record-check-failed alarm watches.
+	var digest string
+	h.d.DB.QueryRow(`SELECT digest FROM record_check WHERE check_id = $1 ORDER BY digest LIMIT 1`, c.ID).Scan(&digest)
+	key := record.Key(record.KindFree, digest)
+	b, err := h.results.Get(ctx, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tampered := []byte(strings.Replace(string(b), `"to_client":"`, `"to_client":"AAAA`, 1))
+	if string(tampered) == string(b) {
+		t.Fatalf("record %s has no to_client field", key)
+	}
+	_ = h.results.Put(ctx, key, "", tampered)
+	var failedMetric float64
+	h.d.Metrics = func(_ context.Context, name string, v float64) {
+		if name == "RecordCheckFailed" {
+			failedMetric += v
+		}
+	}
+	if _, err := h.d.DB.Exec(`UPDATE record_check SET checked_at = NULL, outcome = NULL WHERE digest = $1`, digest); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := jobq.Insert(ctx, h.d.DB, KindCheckRecord, digest+"-again", recordArgs{Digest: digest}, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	h.drain(false)
+	var outcome, detail string
+	h.d.DB.QueryRow(`SELECT outcome, detail FROM record_check WHERE digest = $1`, digest).Scan(&outcome, &detail)
+	if outcome != RecordFailed || failedMetric != 1 {
+		t.Errorf("tampered record: outcome %q (%s), metric %v", outcome, detail, failedMetric)
+	}
+	h.d.Metrics = nil
 	// A new check after the roll-back runs Stage 1's probes, in version 1 groups.
 	c2 := h.create("ops@bank.example", true, "l10.lab.test")
 	if _, err := h.d.Verify(ctx, c2.VerifyToken); err != nil {

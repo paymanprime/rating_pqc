@@ -50,6 +50,7 @@ jobs:
           ./probe/tlsprobe FuzzParseServerFlight
           ./report FuzzCSV
           ./probe/hello FuzzRead
+          ./probe/record FuzzVerify
           LIST
 
   # Stage 2: the static OpenSSL the prober image carries for V1(b) still
