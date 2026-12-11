@@ -1,0 +1,37 @@
+{{template "head" .}}
+<h1>Method</h1>
+<p class="lede">What the free check measures, how it decides each endpoint's class, and how our scanners behave.</p>
+
+<h2>The rule</h2>
+<p>From 00:00 UTC on 15 March 2027, Chrome treats a certificate chain to the Chrome Root Store as untrusted if any CA certificate in it, the root included, has an ECDSA P-256 key. Microsoft Edge applies the same rule. An affected site shows a full-page warning. The rule covers CA keys only: a site's own P-256 key is not affected, though we report it separately.</p>
+
+<h2>How an endpoint is classified</h2>
+<p>We connect to each endpoint as a browser would and record every certificate it sends. We then find every path from its certificate to an anchor of the Chrome Root Store, check each path on its own with Go's certificate verifier, today and as of 15 March 2027, and apply the anchor's Chrome Root Store constraints. If no path can be built from what the server sent, we fetch at most two missing certificates from the issuer address in the certificate, as Chrome does.</p>
+<dl class="classes">
+  <dt><span class="badge cls-B">B</span></dt><dd>Every path we found includes a P-256 CA key, and the certificate is valid past 15 March 2027. Chrome and Edge are expected to warn from that date unless the certificate is replaced.</dd>
+  <dt><span class="badge cls-D">D</span></dt><dd>One path includes a P-256 CA key and another does not. Which one a browser uses depends on its path builder, so this is not a failure: ask the supplier to stop serving the path through the P-256 CA.</dd>
+  <dt><span class="badge cls-C">C</span></dt><dd>Every path includes a P-256 CA key, but the certificate expires before 15 March 2027. Its replacement must chain to a CA without a P-256 key.</dd>
+  <dt><span class="badge cls-A">A</span></dt><dd>No path we found includes a P-256 CA key.</dd>
+  <dt><span class="badge cls-E">E</span></dt><dd>No valid path to the Chrome Root Store today (untrusted root, expiry, name mismatch, incomplete chain, or a root-store constraint). The 15 March rule does not change this endpoint's status.</dd>
+</dl>
+<p>For a certificate valid past the cutoff, the class is decided on the paths that will still be valid on 15 March: a clean path through an intermediate that expires in February does not help. An endpoint whose paths cannot be enumerated within our bounds (eight certificates a path, 256 paths) is marked under review and checked by a person.</p>
+
+<h2>Key exchange</h2>
+<p>Each endpoint gets three hellos: a browser-like one offering X25519MLKEM768, X25519, P-256 and P-384; a CNSA-level one offering only SecP384r1MLKEM1024; and a classical control. Findings name hybrid post-quantum key exchange, CNSA-level support, classical-only servers, and servers that drop the larger post-quantum hello while answering the classical one.</p>
+
+<h2>How we scan</h2>
+<ul>
+  <li>Only after the requester confirms from a link sent to a work email address.</li>
+  <li>From published addresses that identify us in reverse DNS and on port 443, with a page explaining what we do and how to opt out.</li>
+  <li>At most one new connection a second to any site, ten a second to any address (fifty for published CDN ranges), and only complete TLS handshakes: no application data, no login attempts, no vulnerability tests.</li>
+  <li>Never to private or reserved addresses, and never to names or networks that have opted out.</li>
+</ul>
+
+<h2>What is not measured</h2>
+<ul>
+  <li>IPv6 addresses (recorded, not probed), ports other than 443, and names that do not resolve.</li>
+  <li>Revocation, and Chrome's own path builder (which is why class D is not a failure).</li>
+  <li>Anything a browser would not see.</li>
+</ul>
+<p class="hint">Draft for counsel's review. Classifier and report versions are named in every report.</p>
+{{template "foot" .}}

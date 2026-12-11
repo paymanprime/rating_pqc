@@ -1,0 +1,9 @@
+{{template "head" .}}
+<h1>Start your check</h1>
+<p class="lede">Press the button to confirm. We will then look up the hosts behind each name and measure them from our identified scanners.</p>
+<form method="post" action="/verify/{{.Token}}">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <button type="submit">Start the check</button>
+</form>
+<p class="hint">This page changes nothing until you press the button, so mail scanners that open links cannot start a check.</p>
+{{template "foot" .}}

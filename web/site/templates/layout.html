@@ -1,0 +1,24 @@
+{{define "head"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>{{.Title}} · Post-quantum readiness check</title>
+<link rel="stylesheet" href="/static/site.css">
+</head>
+<body>
+<header class="bar"><div class="wrap">
+  <a class="brand" href="/">Post-quantum readiness check</a>
+  <nav><a href="/method">Method</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a></nav>
+</div></header>
+<main class="wrap">
+{{end}}
+{{define "foot"}}
+</main>
+<footer class="wrap foot">
+  <p>We measure only what any browser sees: the certificates and key exchange offered on port 443. Our scanners identify themselves; <a href="{{.Cfg.ScannerInfo}}">read how we scan and how to opt out</a>.{{if .Cfg.ContactEmail}} Questions: {{.Cfg.ContactEmail}}.{{end}}</p>
+</footer>
+</body>
+</html>
+{{end}}
