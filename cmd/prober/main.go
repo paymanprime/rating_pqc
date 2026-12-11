@@ -7,7 +7,8 @@
 //	PQR_APP_REGION             the application account's region, where the buckets and keys are
 //	PQR_PROBE_QUEUE_URL        this region's probe-jobs queue (application account)
 //	PQR_RESULTS_BUCKET         results bucket (application account; write-only)
-//	PQR_RECORDS_KMS_KEY_ID     the application key that encrypts handshake records (Stage 2)
+//	PQR_RECORDS_KMS_KEY_ID     optional: the key ARN to name when writing records; by default the
+//	                           bucket's default key, the application key, which the bucket requires
 //	PQR_DENYLIST_BUCKET        bucket holding denylist/signed.json
 //	PQR_DENYLIST_KEY_ID        KMS key (ARN or alias ARN) whose public half verifies the list
 //	PQR_DENYLIST_PUBKEY        or: a PEM file with that public key
@@ -24,6 +25,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"flag"
 	"fmt"
 	"log/slog"
 	"net"
@@ -31,17 +33,21 @@ import (
 	"net/netip"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/paymanprime/rating_pqc/internal/awsapi"
+	"github.com/paymanprime/rating_pqc/internal/tools/v1b"
 	"github.com/paymanprime/rating_pqc/probe/aia"
+	"github.com/paymanprime/rating_pqc/probe/codecprobe"
 	"github.com/paymanprime/rating_pqc/probe/denylist"
 	"github.com/paymanprime/rating_pqc/probe/guard"
 	"github.com/paymanprime/rating_pqc/probe/prober"
 	"github.com/paymanprime/rating_pqc/probe/ratelimit"
 	"github.com/paymanprime/rating_pqc/probe/tlsconfig"
+	"github.com/paymanprime/rating_pqc/probe/tlsprobe"
 )
 
 type sqsQueue struct {
@@ -100,6 +106,13 @@ func (g vpcGuard) CheckAddr(a netip.Addr, now time.Time) error {
 
 func main() {
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	if len(os.Args) > 1 && os.Args[1] == "v1b" {
+		if err := runV1B(log, os.Args[2:]); err != nil {
+			log.Error("v1b stopped", "err", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(log); err != nil {
 		log.Error("prober stopped", "err", err)
 		os.Exit(1)
@@ -135,24 +148,33 @@ func publicKey(ctx context.Context, c *awsapi.Client) (*ecdsa.PublicKey, error) 
 	return awsapi.KMSSigner{C: c, KeyID: id}.PublicKey(ctx)
 }
 
-func run(log *slog.Logger) error {
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
-	for _, k := range []string{"AWS_REGION", "PQR_PROBE_QUEUE_URL", "PQR_RESULTS_BUCKET", "PQR_DENYLIST_BUCKET", "PQR_RECORDS_KMS_KEY_ID"} {
+// probeHost is what every probing mode needs: the address we probe from,
+// the deny-list guard (kept current in the background) and the limiter.
+type probeHost struct {
+	c      *awsapi.Client // S3 and KMS, in the application account's region
+	source string
+	dl     *denylist.Guard
+	g      vpcGuard
+	lim    *ratelimit.Limiter
+	name   string
+}
+
+func newProbeHost(ctx context.Context, log *slog.Logger) (*probeHost, error) {
+	for _, k := range []string{"AWS_REGION", "PQR_RESULTS_BUCKET", "PQR_DENYLIST_BUCKET"} {
 		if env(k) == "" {
-			return fmt.Errorf("%s is not set", k)
+			return nil, fmt.Errorf("%s is not set", k)
 		}
 	}
 	// Never probe with hellos nobody reviewed: the groups each probe sends must
 	// be in the order the golden table records.
 	if err := tlsconfig.CheckOrder(ctx); err != nil {
-		return err
+		return nil, err
 	}
 	source := env("PQR_SOURCE_ADDR")
 	if source == "" {
 		ip, err := awsapi.InstanceMetadata(ctx, nil, "public-ipv4")
 		if err != nil {
-			return fmt.Errorf("PQR_SOURCE_ADDR is not set and instance metadata did not answer: %w", err)
+			return nil, fmt.Errorf("PQR_SOURCE_ADDR is not set and instance metadata did not answer: %w", err)
 		}
 		source = ip
 	}
@@ -160,24 +182,22 @@ func run(log *slog.Logger) error {
 	if appRegion == "" {
 		appRegion = env("AWS_REGION")
 	}
-	c := awsapi.NewClient(appRegion)             // S3 and KMS, in the application account's region
-	queue := awsapi.NewClient(env("AWS_REGION")) // this region's probe-jobs queue
+	c := awsapi.NewClient(appRegion)
 	pub, err := publicKey(ctx, c)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var extra []netip.Prefix
 	for _, s := range strings.Split(env("PQR_REFUSE_PREFIXES"), ",") {
 		if s = strings.TrimSpace(s); s != "" {
 			p, err := netip.ParsePrefix(s)
 			if err != nil {
-				return fmt.Errorf("PQR_REFUSE_PREFIXES: %w", err)
+				return nil, fmt.Errorf("PQR_REFUSE_PREFIXES: %w", err)
 			}
 			extra = append(extra, p)
 		}
 	}
 	dl := denylist.NewGuard(pub)
-	g := vpcGuard{dl, extra}
 	fetch := func(ctx context.Context) ([]byte, error) {
 		return c.GetObject(ctx, env("PQR_DENYLIST_BUCKET"), "denylist/signed.json")
 	}
@@ -187,12 +207,25 @@ func run(log *slog.Logger) error {
 		}
 	}
 	go dl.Run(ctx, fetch, 5*time.Minute, func(s denylist.Status) { log.Warn("deny list stale: probing stopped", "status", s) })
-
-	host := env("PQR_PROBE_HOST")
-	if host == "" {
-		host, _ = os.Hostname()
+	name := env("PQR_PROBE_HOST")
+	if name == "" {
+		name, _ = os.Hostname()
 	}
-	lim := ratelimit.New(ratelimit.Default)
+	return &probeHost{c: c, source: source, dl: dl, g: vpcGuard{dl, extra}, lim: ratelimit.New(ratelimit.Default), name: name}, nil
+}
+
+func run(log *slog.Logger) error {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	if env("PQR_PROBE_QUEUE_URL") == "" {
+		return errors.New("PQR_PROBE_QUEUE_URL is not set")
+	}
+	ph, err := newProbeHost(ctx, log)
+	if err != nil {
+		return err
+	}
+	c, dl, g, lim, host, source := ph.c, ph.dl, ph.g, ph.lim, ph.name, ph.source
+	queue := awsapi.NewClient(env("AWS_REGION")) // this region's probe-jobs queue
 	p := &prober.Prober{
 		Region: env("AWS_REGION"), ProbeHost: host, SourceAddr: source,
 		Queue: sqsQueue{queue, env("PQR_PROBE_QUEUE_URL")}, Store: s3Store{c, env("PQR_RESULTS_BUCKET"), env("PQR_RECORDS_KMS_KEY_ID")},
@@ -222,4 +255,59 @@ func run(log *slog.Logger) error {
 	defer srv.Close()
 	log.Info("prober started", "region", p.Region, "host", host, "version", prober.Version)
 	return p.Run(ctx)
+}
+
+// runV1B is the field-agreement harness on a probe host (Stage 2 plan,
+// V1(b)), run as a one-off task: it reads the phase's hosts from the results
+// bucket, runs P1a and OpenSSL's s_client against each from this host's
+// address, under the same guard and limiter as the daemon, and writes the
+// results back.
+//
+//	prober v1b -run ID -phase first|rerun [-openssl PATH]
+func runV1B(log *slog.Logger, args []string) error {
+	fs := flag.NewFlagSet("v1b", flag.ExitOnError)
+	run := fs.String("run", "", "run ID")
+	phase := fs.String("phase", v1b.PhaseFirst, "first or rerun")
+	openssl := fs.String("openssl", filepath.Join(env("KO_DATA_PATH"), "openssl"), "OpenSSL 3.6 binary (the image carries a static build)")
+	_ = fs.Parse(args)
+	if *run == "" || (*phase != v1b.PhaseFirst && *phase != v1b.PhaseRerun) {
+		return errors.New("usage: prober v1b -run ID -phase first|rerun")
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	ph, err := newProbeHost(ctx, log)
+	if err != nil {
+		return err
+	}
+	b, err := ph.c.GetObject(ctx, env("PQR_RESULTS_BUCKET"), v1b.InputKey(*run, *phase))
+	if err != nil {
+		return err
+	}
+	var entries []v1b.Entry
+	if err := json.Unmarshal(b, &entries); err != nil {
+		return err
+	}
+	now := time.Now
+	dial := tlsprobe.GuardedDial(func(a netip.Addr) error { return ph.g.CheckAddr(a, now()) }, tlsprobe.DefaultConnectTimeout)
+	h := &v1b.Harness{
+		TLS: &tlsprobe.Prober{Dial: dial}, Codec: &codecprobe.Runner{Dial: dial}, OpenSSL: *openssl, Guard: ph.g, Region: env("AWS_REGION"),
+		Acquire: func(ctx context.Context, a netip.Addr, host string) (func(), error) {
+			return ph.lim.Acquire(ctx, netip.AddrPortFrom(a, 443), host, false)
+		},
+		Resolve: func(ctx context.Context, h string) ([]netip.Addr, error) {
+			return net.DefaultResolver.LookupNetIP(ctx, "ip4", h)
+		},
+	}
+	log.Info("v1b started", "run", *run, "phase", *phase, "hosts", len(entries), "source", ph.source)
+	res, err := v1b.RunAll(ctx, h, entries, func(f string, a ...any) { log.Info(fmt.Sprintf(f, a...)) })
+	out, merr := json.Marshal(res)
+	if merr != nil {
+		return merr
+	}
+	// What was measured is written even if the run stopped early.
+	if perr := ph.c.PutObject(ctx, env("PQR_RESULTS_BUCKET"), v1b.ResultKey(*run, *phase, env("AWS_REGION")), "application/json", out); perr != nil {
+		return perr
+	}
+	log.Info("v1b done", "results", len(res))
+	return err
 }

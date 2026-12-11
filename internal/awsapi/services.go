@@ -181,6 +181,41 @@ func (c *Client) PutObjectWith(ctx context.Context, bucket, key, contentType str
 	return err
 }
 
+// ListObjects returns every key under prefix (ListObjectsV2, all pages).
+func (c *Client) ListObjects(ctx context.Context, bucket, prefix string) ([]string, error) {
+	var keys []string
+	token := ""
+	for page := 0; page < 10000; page++ {
+		q := "list-type=2&prefix=" + escape(prefix, false)
+		if token != "" {
+			q += "&continuation-token=" + escape(token, false)
+		}
+		u := strings.TrimSuffix(c.s3URL(bucket, ""), "/") + "/?" + q
+		_, b, err := c.do(ctx, "s3", c.Region, http.MethodGet, u, http.Header{}, nil)
+		if err != nil {
+			return nil, err
+		}
+		var r struct {
+			Contents []struct {
+				Key string `xml:"Key"`
+			} `xml:"Contents"`
+			IsTruncated           bool   `xml:"IsTruncated"`
+			NextContinuationToken string `xml:"NextContinuationToken"`
+		}
+		if err := xml.Unmarshal(b, &r); err != nil {
+			return nil, fmt.Errorf("awsapi: ListObjectsV2: %w", err)
+		}
+		for _, o := range r.Contents {
+			keys = append(keys, o.Key)
+		}
+		if !r.IsTruncated || r.NextContinuationToken == "" {
+			return keys, nil
+		}
+		token = r.NextContinuationToken
+	}
+	return nil, errors.New("awsapi: ListObjectsV2: too many pages")
+}
+
 // DeleteObject removes an object.
 func (c *Client) DeleteObject(ctx context.Context, bucket, key string) error {
 	_, _, err := c.do(ctx, "s3", c.Region, http.MethodDelete, c.s3URL(bucket, key), http.Header{}, nil)

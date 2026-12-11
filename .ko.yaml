@@ -3,7 +3,9 @@
 # digest below is refreshed by the weekly refresh-pins workflow; the build
 # refuses the placeholder. The worker's kodata/typst (the pinned Typst for
 # PDFs, checksum-verified by scripts/fetch-typst.sh) is placed by the build
-# job and lands at /var/run/ko/typst.
+# job and lands at /var/run/ko/typst. The prober's kodata/openssl (a static
+# OpenSSL 3.6 for V1(b), built by scripts/build-openssl-static.sh) lands at
+# /var/run/ko/openssl.
 defaultBaseImage: cgr.dev/chainguard/static@sha256:0000000000000000000000000000000000000000000000000000000000000000
 defaultPlatforms:
   - linux/arm64

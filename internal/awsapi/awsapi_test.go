@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -191,5 +192,43 @@ func TestIMDSProvider(t *testing.T) {
 	c, err := IMDSProvider{Endpoint: srv.URL}.Retrieve(context.Background())
 	if err != nil || c.AccessKeyID != "ASIA1" || c.SessionToken != "t" || c.Expires.Year() != 2030 {
 		t.Fatalf("%v %+v", err, c)
+	}
+}
+
+// TestListObjects pages through ListObjectsV2, passing the continuation
+// token back unchanged even when it holds characters that need escaping.
+func TestListObjects(t *testing.T) {
+	const token = "1a+b/c=="
+	var seen []url.Values
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.Header.Get("Authorization"), "AWS4-HMAC-SHA256 Credential=AKID/") || r.URL.Path != "/bucket/" {
+			http.Error(w, "<Error><Code>AccessDenied</Code></Error>", 403)
+			return
+		}
+		q := r.URL.Query()
+		seen = append(seen, q)
+		if q.Get("list-type") != "2" || q.Get("prefix") != "results-shadow/groups/us-east-1/run 1/" {
+			http.Error(w, "<Error><Code>InvalidArgument</Code></Error>", 400)
+			return
+		}
+		switch q.Get("continuation-token") {
+		case "":
+			fmt.Fprintf(w, `<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>%s</NextContinuationToken><Contents><Key>a</Key></Contents><Contents><Key>b</Key></Contents></ListBucketResult>`, token)
+		case token:
+			w.Write([]byte(`<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>c</Key></Contents></ListBucketResult>`))
+		default:
+			http.Error(w, "<Error><Code>InvalidArgument</Code></Error>", 400)
+		}
+	}))
+	defer srv.Close()
+	c := &Client{Region: "us-east-1", Creds: static{AccessKeyID: "AKID", SecretAccessKey: "secret"},
+		HTTP: srv.Client(), Endpoint: func(string) string { return srv.URL }}
+	keys, err := c.ListObjects(context.Background(), "bucket", "results-shadow/groups/us-east-1/run 1/")
+	if err != nil || strings.Join(keys, ",") != "a,b,c" || len(seen) != 2 {
+		t.Fatalf("ListObjects = %v, %v after %d calls", keys, err, len(seen))
+	}
+	// Without an endpoint override the request goes to the bucket's virtual host.
+	if u := (&Client{Region: "us-west-2"}).s3URL("b", ""); u != "https://b.s3.us-west-2.amazonaws.com/" {
+		t.Error(u)
 	}
 }

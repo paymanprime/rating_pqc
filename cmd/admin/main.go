@@ -14,6 +14,9 @@
 //	admin keys                                             print a fresh application secret (token and CSRF keys)
 //	admin handcheck sheet|compare ...                      the hand-check tool (cmd/handcheck), inside the VPC
 //	admin loadtest replay|run ...                          the load-test tool (cmd/loadtest), inside the VPC
+//	admin panel candidates|run|collect|build|compare ...   Stage 2's regression panel (internal/tools/panel)
+//	admin v1b sample|rerun|compare|radar ...               Stage 2's field-agreement test V1(b) (internal/tools/v1b);
+//	                                                       the probe hosts run "prober v1b" as a one-off task
 package main
 
 import (
@@ -36,6 +39,8 @@ import (
 	"github.com/paymanprime/rating_pqc/internal/awsapi"
 	"github.com/paymanprime/rating_pqc/internal/tools/handcheck"
 	"github.com/paymanprime/rating_pqc/internal/tools/loadtest"
+	"github.com/paymanprime/rating_pqc/internal/tools/panel"
+	"github.com/paymanprime/rating_pqc/internal/tools/v1b"
 	"github.com/paymanprime/rating_pqc/lab"
 	"github.com/paymanprime/rating_pqc/store"
 )
@@ -82,6 +87,10 @@ func run(cmd string, args []string) error {
 		os.Exit(handcheck.Main(args))
 	case "loadtest":
 		os.Exit(loadtest.Main(args))
+	case "panel":
+		os.Exit(panel.Main(args))
+	case "v1b":
+		os.Exit(v1b.Main(args))
 	}
 	if cmd == "keys" {
 		k := func() []byte { b := make([]byte, 32); _, _ = rand.Read(b); return b }
