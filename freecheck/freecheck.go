@@ -105,6 +105,7 @@ type Deps struct {
 	TokenKey    []byte
 	BaseURL     string
 	Rule        classify.Rule
+	Canary      *Canary
 	Metrics     func(ctx context.Context, name string, value float64)
 	Log         *slog.Logger
 	Now         func() time.Time

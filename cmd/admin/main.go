@@ -1,0 +1,212 @@
+// Command admin is the operators' tool (Stage 1 plan, "Release and
+// deployment" and "Operations"). Every change it makes is recorded with who
+// made it and why.
+//
+//	admin migrate                                          apply database migrations (the deploy's one-off task)
+//	admin flag list
+//	admin flag set NAME VALUE -by WHO -reason WHY          VALUE is JSON: true, false, ["bank.example"]
+//	admin review list                                      endpoints waiting for a person
+//	admin review resolve -check ID -host H -class B -by WHO -note TEXT
+//	admin rerun -check ID [-reclassify] -by WHO -reason WHY  re-render (and re-classify) and re-deliver
+//	admin lab-check -email E -lab-domain D [-hosts h1,h2]  a lab check of the matrix (or the hosts), verified at once
+//	admin status -check ID
+//	admin keys                                             print a fresh application secret (token and CSRF keys)
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"os"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	"github.com/paymanprime/rating_pqc/classify"
+	"github.com/paymanprime/rating_pqc/freecheck"
+	"github.com/paymanprime/rating_pqc/internal/appenv"
+	"github.com/paymanprime/rating_pqc/internal/awsapi"
+	"github.com/paymanprime/rating_pqc/lab"
+	"github.com/paymanprime/rating_pqc/store"
+)
+
+func main() {
+	if len(os.Args) < 2 {
+		usage()
+	}
+	if err := run(os.Args[1], os.Args[2:]); err != nil {
+		fmt.Fprintln(os.Stderr, "admin:", err)
+		os.Exit(1)
+	}
+}
+
+func usage() {
+	fmt.Fprintln(os.Stderr, "usage: admin migrate | flag list | flag set NAME VALUE | review list | review resolve | rerun | lab-check | status | keys")
+	os.Exit(2)
+}
+
+func open(ctx context.Context) (*sql.DB, *freecheck.Deps, error) {
+	c := awsapi.NewClient(appenv.Get("AWS_REGION"))
+	dsn, err := appenv.DSN(ctx, c)
+	if err != nil {
+		return nil, nil, err
+	}
+	db, err := store.Open(ctx, dsn)
+	if err != nil {
+		return nil, nil, err
+	}
+	d := &freecheck.Deps{DB: db, BaseURL: appenv.Get("PQR_BASE_URL"), Log: slog.New(slog.NewTextHandler(os.Stderr, nil))}
+	if appenv.Get("PQR_APP_SECRET_ID") != "" || appenv.Get("PQR_APP_SECRETS") != "" {
+		if s, err := appenv.LoadSecrets(ctx, c); err == nil {
+			d.TokenKey = s.TokenKey
+		}
+	}
+	return db, d, nil
+}
+
+func run(cmd string, args []string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	if cmd == "keys" {
+		k := func() []byte { b := make([]byte, 32); _, _ = rand.Read(b); return b }
+		b, _ := json.MarshalIndent(appenv.Secrets{TokenKey: k(), CSRFKey: k(), Turnstile: "SET-ME", CertSpotter: "SET-ME"}, "", "  ")
+		fmt.Println(string(b))
+		return nil
+	}
+	db, d, err := open(ctx)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
+	by := fs.String("by", "", "who is making the change")
+	reason := fs.String("reason", "", "why")
+	check := fs.String("check", "", "check ID")
+	host := fs.String("host", "", "endpoint host")
+	class := fs.String("class", "", "class A to E")
+	note := fs.String("note", "", "review note")
+	reclassify := fs.Bool("reclassify", false, "classify again from the stored observations")
+	email := fs.String("email", "", "where the lab report goes")
+	labDomain := fs.String("lab-domain", "", "the lab's domain")
+	hosts := fs.String("hosts", "", "comma-separated hosts instead of the lab matrix")
+	sub := ""
+	if (cmd == "flag" || cmd == "review") && len(args) > 0 {
+		sub, args = args[0], args[1:]
+	}
+	var pos []string
+	for len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		pos, args = append(pos, args[0]), args[1:]
+	}
+	_ = fs.Parse(args)
+	switch cmd + " " + sub {
+	case "migrate ":
+		applied, err := store.Migrate(ctx, db)
+		fmt.Println("applied:", strings.Join(applied, ", "))
+		return err
+	case "flag list":
+		rows, err := db.QueryContext(ctx, `SELECT name, value::text, changed_by, changed_at FROM flag ORDER BY name`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+		for rows.Next() {
+			var n, v, b string
+			var at time.Time
+			_ = rows.Scan(&n, &v, &b, &at)
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", n, v, b, at.UTC().Format(time.RFC3339))
+		}
+		return w.Flush()
+	case "flag set":
+		if len(pos) != 2 {
+			return errors.New("flag set NAME VALUE -by WHO -reason WHY")
+		}
+		var v any
+		if err := json.Unmarshal([]byte(pos[1]), &v); err != nil {
+			return fmt.Errorf("value must be JSON: %w", err)
+		}
+		return freecheck.SetFlag(ctx, db, pos[0], v, *by, *reason)
+	case "review list":
+		rows, err := db.QueryContext(ctx, `SELECT e.check_id, e.host, COALESCE(e.class, ''), COALESCE(e.review_reason, ''), c.created_at
+			FROM endpoint e JOIN free_check c ON c.id = e.check_id WHERE e.status = 'review' AND e.reviewed_at IS NULL ORDER BY c.created_at`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+		for rows.Next() {
+			var id, h, cl, why string
+			var at time.Time
+			_ = rows.Scan(&id, &h, &cl, &why, &at)
+			fmt.Fprintf(w, "%s\t%s\tclassifier said %s\t%s\n", id, h, cl, why)
+		}
+		return w.Flush()
+	case "review resolve":
+		if *check == "" || *host == "" || *by == "" || *note == "" || len(*class) != 1 || !strings.Contains("ABCDE", *class) {
+			return errors.New("review resolve -check ID -host H -class A..E -by WHO -note TEXT")
+		}
+		res, err := db.ExecContext(ctx, `UPDATE endpoint SET status = 'measured', class = $3, reviewed_by = $4, reviewed_at = now(),
+			review_reason = review_reason || ' Resolved by ' || $4 || ': ' || $5 WHERE check_id = $1 AND host = $2 AND status = 'review'`,
+			*check, *host, *class, *by, *note)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n != 1 {
+			return errors.New("no endpoint under review with that check and host")
+		}
+		return d.Rerun(ctx, *check, false)
+	case "rerun ":
+		if *check == "" || *by == "" || *reason == "" {
+			return errors.New("rerun -check ID [-reclassify] -by WHO -reason WHY")
+		}
+		d.Log.Info("rerun", "check", *check, "by", *by, "reason", *reason, "reclassify", *reclassify)
+		return d.Rerun(ctx, *check, *reclassify)
+	case "lab-check ":
+		if *email == "" || (*labDomain == "" && *hosts == "") {
+			return errors.New("lab-check -email E -lab-domain D [-hosts h1,h2]")
+		}
+		var hs []string
+		if *hosts != "" {
+			hs = strings.Split(*hosts, ",")
+		} else {
+			for _, e := range lab.Matrix {
+				hs = append(hs, e.Label+"."+*labDomain)
+			}
+		}
+		id, err := d.CreateLabCheck(ctx, *email, hs)
+		if err != nil {
+			return err
+		}
+		fmt.Println(id)
+		return nil
+	case "status ":
+		var state string
+		var notes []byte
+		if err := db.QueryRowContext(ctx, `SELECT state, notes FROM free_check WHERE id = $1`, *check).Scan(&state, &notes); err != nil {
+			return err
+		}
+		fmt.Printf("%s %s\n", state, notes)
+		rows, err := db.QueryContext(ctx, `SELECT host, status, COALESCE(class, ''), COALESCE(e_reason, not_measured_reason, review_reason, '') FROM endpoint WHERE check_id = $1 ORDER BY host`, *check)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+		for rows.Next() {
+			var h, st, cl, why string
+			_ = rows.Scan(&h, &st, &cl, &why)
+			if exp, ok := lab.Expected(h, *labDomain); ok && *labDomain != "" && st == classify.StatusMeasured {
+				why = fmt.Sprintf("%s (lab %s expects %s)", why, exp.ID, exp.Want)
+			}
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", h, st, cl, why)
+		}
+		return w.Flush()
+	}
+	usage()
+	return nil
+}

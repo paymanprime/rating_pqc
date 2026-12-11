@@ -33,6 +33,7 @@ CREATE TABLE free_check (
   notes         jsonb NOT NULL DEFAULT '{}',   -- fast-path domains, page caps, outages
   manifest      jsonb,                         -- SHA-256 of each report file
   ses_message_id text,
+  revision      int NOT NULL DEFAULT 0,        -- raised by the admin command to re-render and re-deliver
   lab           boolean NOT NULL DEFAULT false -- created by the lab command; may use the lab root store
 );
 

@@ -446,6 +446,15 @@ func TestEndToEnd(t *testing.T) {
 	if id, err := h.d.ReportByToken(ctx, m[1]); err != nil || id != c.ID {
 		t.Fatalf("report link: %v", err)
 	}
+	// A rerun (after a classifier fix) delivers a corrected report under the
+	// same link.
+	if err := h.d.Rerun(ctx, c.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	h.drain(true)
+	if s := h.state(c.ID); s != StateDelivered || len(h.mail.sent) != 3 || !strings.Contains(h.mail.sent[2].e.Text, m[1]) {
+		t.Fatalf("rerun: state %s, %d emails", s, len(h.mail.sent))
+	}
 	h.clock = 8 * 24 * time.Hour
 	if _, err := h.d.ReportByToken(ctx, m[1]); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("report link after 8 days: %v", err)
@@ -538,5 +547,38 @@ func TestQuotas(t *testing.T) {
 	}
 	if got := SourceNet(netip.MustParseAddr("2001:db8:1:2:3::1")).String(); got != "2001:db8:1::/48" {
 		t.Errorf("IPv6 source net %s", got)
+	}
+}
+
+// TestCanary: the hourly canary creates a lab check, and the next hour judges
+// it against the lab matrix.
+func TestCanary(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	h.d.Canary = &Canary{Email: "canary@pqr.example", LabDomain: "lab.test"}
+	if err := h.d.ScheduleCanary(ctx); err != nil {
+		t.Fatal(err)
+	}
+	h.drain(true)
+	var id string
+	h.d.DB.QueryRow(`SELECT check_id FROM canary_run`).Scan(&id)
+	if id == "" || h.state(id) != StateDelivered {
+		t.Fatalf("canary check %q not delivered", id)
+	}
+	h.clock = time.Hour
+	if err := h.d.ScheduleCanary(ctx); err != nil {
+		t.Fatal(err)
+	}
+	h.drain(false)
+	var passed sql.NullBool
+	var detail sql.NullString
+	h.d.DB.QueryRow(`SELECT passed, detail FROM canary_run WHERE check_id = $1`, id).Scan(&passed, &detail)
+	if !passed.Valid || !passed.Bool {
+		t.Fatalf("canary judged %v: %s", passed, detail.String)
+	}
+	var runs int
+	h.d.DB.QueryRow(`SELECT count(*) FROM canary_run`).Scan(&runs)
+	if runs != 2 {
+		t.Fatalf("%d canary runs", runs)
 	}
 }

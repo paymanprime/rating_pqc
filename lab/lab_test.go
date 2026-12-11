@@ -47,7 +47,9 @@ func start(t *testing.T) (*PKI, string, *aia.Fetcher) {
 		}
 	}()
 	f := &aia.Fetcher{
-		Resolve:   func(context.Context, string) ([]netip.Addr, error) { return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil },
+		Resolve: func(context.Context, string) ([]netip.Addr, error) {
+			return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
+		},
 		CheckName: func(string) error { return nil },
 		CheckAddr: func(netip.Addr) error { return nil },
 	}
@@ -120,5 +122,27 @@ func TestAnchorsPEM(t *testing.T) {
 	}
 	if _, err := New("lab.test", "", classify.ChromeP256.Cutoff); err == nil {
 		t.Error("a clock at the cutoff was accepted")
+	}
+}
+
+func TestSaveLoad(t *testing.T) {
+	p, err := New("lab.test", "http://aia.lab.test", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := t.TempDir() + "/pki.json"
+	if err := p.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	q, err := Load(path, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(q.Cases) != 12 || string(q.Anchors[0].Raw) != string(p.Anchors[0].Raw) || q.Cases[10].Curves[0] != p.Cases[10].Curves[0] ||
+		q.Cases[11].MaxVersion != tls.VersionTLS12 || string(q.Cases[0].Chain[0].Raw) != string(p.Cases[0].Chain[0].Raw) {
+		t.Fatal("saved PKI differs")
+	}
+	if _, err := Load(path, classify.ChromeP256.Cutoff.AddDate(1, 0, 0)); err == nil {
+		t.Error("an expired lab PKI was loaded")
 	}
 }

@@ -50,6 +50,7 @@ func (d *Deps) Register(q *jobq.Queue) {
 		KindDeliver:       {Handler: d.deliver, Timeout: time.Minute, MaxAttempts: 8},
 		KindPurge:         {Handler: d.purge, Timeout: 10 * time.Minute},
 		KindApology:       {Handler: d.apology, Timeout: time.Minute},
+		KindCanary:        {Handler: d.canary, Timeout: time.Minute, MaxAttempts: 2},
 	}
 	q.OnDiscard = d.onDiscard
 }

@@ -54,7 +54,9 @@ func (q sqsQueue) Receive(ctx context.Context) ([]prober.Message, error) {
 	}
 	return out, err
 }
-func (q sqsQueue) Delete(ctx context.Context, r string) error { return q.c.DeleteMessage(ctx, q.url, r) }
+func (q sqsQueue) Delete(ctx context.Context, r string) error {
+	return q.c.DeleteMessage(ctx, q.url, r)
+}
 func (q sqsQueue) Extend(ctx context.Context, r string, d time.Duration) error {
 	return q.c.ChangeMessageVisibility(ctx, q.url, r, d)
 }

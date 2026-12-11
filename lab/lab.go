@@ -42,6 +42,47 @@ type Case struct {
 	MaxVersion   uint16        // 0: TLS 1.3
 }
 
+// Expect is what the classifier must say about one lab case.
+type Expect struct {
+	ID       string
+	Label    string // first label of the host name
+	About    string
+	Want     classify.Class
+	Findings []string // must all be present
+	Not      []string // must all be absent
+}
+
+// Matrix is the plan's lab matrix, L1 to L12.
+var Matrix = []Expect{
+	{"L1", "l1", "P-384 root, P-256 issuing CA; leaf outlives the cutoff", classify.ClassB, []string{"HYB"}, nil},
+	{"L2", "l2", "As L1; leaf expires two weeks before the cutoff", classify.ClassC, []string{"HYB"}, nil},
+	{"L3", "l3", "P-256 upper CA plus a cross-certificate from the RSA root", classify.ClassD, []string{"HYB"}, nil},
+	{"L4", "l4", "P-256 root above a P-384 issuing CA", classify.ClassB, []string{"HYB"}, nil},
+	{"L5", "l5", "P-384 chain", classify.ClassA, []string{"HYB"}, []string{"LEAF", "INC"}},
+	{"L6", "l6", "RSA chain", classify.ClassA, []string{"HYB"}, nil},
+	{"L7", "l7", "Private root, not in the store", classify.ClassE, nil, nil},
+	{"L8", "l8", "Leaf expired a month ago", classify.ClassE, nil, nil},
+	{"L9", "l9", "Leaf only; issuing CA at the leaf's issuer URL", classify.ClassA, []string{"INC"}, nil},
+	{"L10", "l10", "X25519MLKEM768 offered", classify.ClassA, []string{"HYB"}, []string{"CLS"}},
+	{"L11", "l11", "X25519 and P-256 only", classify.ClassA, []string{"CLS"}, []string{"HYB"}},
+	{"L12", "l12", "TLS 1.2 only", classify.ClassA, []string{"T12"}, []string{"HYB"}},
+}
+
+// Expected returns the expectation for a host under the lab domain.
+func Expected(host, domain string) (Expect, bool) {
+	for _, e := range Matrix {
+		if strings.EqualFold(host, e.Label+"."+domain) {
+			return e, true
+		}
+	}
+	return Expect{}, false
+}
+
+// Check compares a classification with the expectation.
+func (e Expect) Check(class classify.Class, findings []string) error {
+	return Case{ID: e.ID, About: e.About, Want: e.Want, WantFindings: e.Findings, NotFindings: e.Not}.Check(class, findings)
+}
+
 // PKI is the lab's certificates.
 type PKI struct {
 	Domain  string
@@ -177,7 +218,12 @@ func New(domain, aiaBase string, now time.Time) (*PKI, error) {
 		{"L11", "l11", "X25519 and P-256 only", i384, "p384", leafAfter, now, nil, false, classify.ClassA, []string{"CLS"}, []string{"HYB"}, []tls.CurveID{tlsconfig.X25519, tlsconfig.P256}, 0},
 		{"L12", "l12", "TLS 1.2 only", i384, "p384", leafAfter, now, nil, false, classify.ClassA, []string{"T12"}, []string{"HYB"}, nil, tls.VersionTLS12},
 	}
-	for _, s := range specs {
+	for i, s := range specs {
+		m := Matrix[i]
+		if m.ID != s.id {
+			return nil, fmt.Errorf("lab: matrix out of order at %s", s.id)
+		}
+		s.about, s.want, s.findings, s.not = m.About, m.Want, m.Findings, m.Not
 		k, err := newKey(s.leafKey)
 		if err != nil {
 			return nil, err
@@ -307,3 +353,5 @@ func (c Case) Check(class classify.Class, findings []string) error {
 	}
 	return nil
 }
+
+func tlsCurve(v uint16) tls.CurveID { return tls.CurveID(v) }

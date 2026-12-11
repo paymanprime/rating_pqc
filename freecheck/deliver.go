@@ -23,7 +23,48 @@ import (
 	"github.com/paymanprime/rating_pqc/report"
 )
 
-func renderKey() string { return report.TemplateVersion }
+// enqueueRender queues rendering for the check's current revision.
+func enqueueRender(ctx context.Context, tx *sql.Tx, id string) error {
+	var rev int
+	if err := tx.QueryRowContext(ctx, `SELECT revision FROM free_check WHERE id = $1`, id).Scan(&rev); err != nil {
+		return err
+	}
+	_, err := jobq.Insert(ctx, tx, KindRender, fmt.Sprintf("%s:%s:r%d", id, report.TemplateVersion, rev), checkArgs{id}, time.Time{})
+	return err
+}
+
+// Rerun classifies a check again from its stored observations, renders it
+// and delivers the corrected report: the severity-1 procedure after a
+// classifier fix, or after a person has resolved an endpoint under review.
+func (d *Deps) Rerun(ctx context.Context, id string, reclassify bool) error {
+	return storeTx(ctx, d.DB, func(tx *sql.Tx) error {
+		state, err := lockCheck(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if state != StateDelivered && state != StateRendering && state != StateClassifying {
+			return fmt.Errorf("check %s is %s; only a classified check can be rerun", id, state)
+		}
+		var rev int
+		if err := tx.QueryRowContext(ctx, `UPDATE free_check SET revision = revision + 1 WHERE id = $1 RETURNING revision`, id).Scan(&rev); err != nil {
+			return err
+		}
+		if reclassify {
+			if _, err := tx.ExecContext(ctx, `UPDATE endpoint SET status = 'pending', class = NULL WHERE check_id = $1 AND status <> 'not_measured' AND reviewed_at IS NULL`, id); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE free_check SET state = 'classifying', probe_deadline = LEAST(probe_deadline, now()) WHERE id = $1`, id); err != nil {
+				return err
+			}
+			_, err := jobq.Insert(ctx, tx, KindClassify, fmt.Sprintf("%s:rerun%d", id, rev), checkArgs{id}, time.Time{})
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE free_check SET state = 'rendering' WHERE id = $1`, id); err != nil {
+			return err
+		}
+		return enqueueRender(ctx, tx, id)
+	})
+}
 
 // ReportKey is a report file's key in the reports bucket.
 func ReportKey(checkID, name string) string { return "reports/" + checkID + "/" + name }
@@ -401,7 +442,11 @@ func (d *Deps) render(ctx context.Context, tx *sql.Tx, j jobq.Job) error {
 	if _, err := tx.ExecContext(ctx, `UPDATE free_check SET manifest = $2 WHERE id = $1`, a.CheckID, mj); err != nil {
 		return err
 	}
-	_, err = jobq.Insert(ctx, tx, KindDeliver, a.CheckID, checkArgs{a.CheckID}, time.Time{})
+	var rev int
+	if err := tx.QueryRowContext(ctx, `SELECT revision FROM free_check WHERE id = $1`, a.CheckID).Scan(&rev); err != nil {
+		return err
+	}
+	_, err = jobq.Insert(ctx, tx, KindDeliver, fmt.Sprintf("%s:r%d", a.CheckID, rev), checkArgs{a.CheckID}, time.Time{})
 	return err
 }
 
@@ -468,7 +513,7 @@ func (d *Deps) checkOf(ctx context.Context, j jobq.Job) string {
 // apology. A failed send or ingest of one group does not fail the check:
 // the deadline classifies whatever arrived.
 func (d *Deps) onDiscard(ctx context.Context, j jobq.Job, cause error) {
-	if j.Kind == KindSendGroup || j.Kind == KindIngest || j.Kind == KindWatchdog || j.Kind == KindPurge || j.Kind == KindApology {
+	if j.Kind == KindSendGroup || j.Kind == KindIngest || j.Kind == KindWatchdog || j.Kind == KindPurge || j.Kind == KindApology || j.Kind == KindCanary {
 		return
 	}
 	id := d.checkOf(ctx, j)

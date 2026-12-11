@@ -201,8 +201,7 @@ func (d *Deps) classify(ctx context.Context, tx *sql.Tx, j jobq.Job) error {
 		a.CheckID, now, classify.Version+" "+d.Rule.ID, snapID); err != nil {
 		return err
 	}
-	_, err = jobq.Insert(ctx, tx, KindRender, a.CheckID+":"+renderKey(), checkArgs{a.CheckID}, time.Time{})
-	return err
+	return enqueueRender(ctx, tx, a.CheckID)
 }
 
 func (d *Deps) loadEvidence(ctx context.Context, tx *sql.Tx, checkID string) ([]epRow, map[int64][]obsRow, map[string]*x509.Certificate, error) {
