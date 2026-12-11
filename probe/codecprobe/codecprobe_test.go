@@ -217,8 +217,21 @@ func TestP2Rules(t *testing.T) {
 	}
 }
 
-// TestP2AgainstGoServer: Go's server supports exactly the groups the running
-// release negotiates.
+// defaultGroups are the groups a Go server enables by default: exactly those
+// Go's default client offer lists.
+func defaultGroups(t *testing.T) map[uint16]bool {
+	h, err := tlsconfig.Capture(context.Background(), &tls.Config{ServerName: "defaults.invalid", InsecureSkipVerify: true, MinVersion: tls.VersionTLS13})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := map[uint16]bool{}
+	for _, g := range h.SupportedGroups {
+		m[g] = true
+	}
+	return m
+}
+
+// TestP2AgainstGoServer: P2 finds exactly the groups Go's server enables by default.
 func TestP2AgainstGoServer(t *testing.T) {
 	tg := tlsServer(t, &tls.Config{Certificates: []tls.Certificate{cert(t)}})
 	n := 0
@@ -229,7 +242,7 @@ func TestP2AgainstGoServer(t *testing.T) {
 	for _, r := range res {
 		g := hello.Group(r.Group)
 		want := NotSupported
-		if g != hello.FFDHE2048 && g != hello.FFDHE3072 && tlsconfig.Supported(tls.CurveID(g)) {
+		if defaultGroups(t)[uint16(g)] {
 			want = Supported
 		}
 		if r.Support != want {

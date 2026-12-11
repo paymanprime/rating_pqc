@@ -2,6 +2,7 @@ package hello
 
 import (
 	"bytes"
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -12,6 +13,7 @@ import (
 	"io"
 	"math/big"
 	"net"
+	"sync"
 	"testing"
 	"time"
 
@@ -53,9 +55,28 @@ func spec(groups, shares []Group, versions ...uint16) Spec {
 	return Spec{ServerName: "lab.test", Versions: versions, Groups: groups, Shares: shares, ALPN: []string{"h2", "http/1.1"}}
 }
 
-// goSupports reports whether the running Go release negotiates g, so the
-// expectations hold on Go 1.24 (development) and 1.27.5 (CI and production).
-func goSupports(g Group) bool { return tlsconfig.Supported(tls.CurveID(g)) }
+var (
+	defaultsOnce sync.Once
+	defaults     map[uint16]bool
+)
+
+// goSupports reports whether a Go server with default settings negotiates g,
+// so the expectations hold on Go 1.24 (development) and 1.27.5 (CI and
+// production). Go's default client offer lists exactly its default groups;
+// a group the library can be asked for (pure ML-KEM on 1.27) may not be one.
+func goSupports(g Group) bool {
+	defaultsOnce.Do(func() {
+		defaults = map[uint16]bool{}
+		h, err := tlsconfig.Capture(context.Background(), &tls.Config{ServerName: "defaults.invalid", InsecureSkipVerify: true, MinVersion: tls.VersionTLS13})
+		if err != nil {
+			panic(err)
+		}
+		for _, x := range h.SupportedGroups {
+			defaults[x] = true
+		}
+	})
+	return defaults[uint16(g)]
+}
 
 // U-01.
 func TestSharesHaveRFCSizes(t *testing.T) {
