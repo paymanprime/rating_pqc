@@ -23,7 +23,7 @@ func TestKeys(t *testing.T) {
 	if _, err := Authorize(tok, "read", now.Add(91*24*time.Hour), look); err != ErrKey {
 		t.Error("expired key accepted")
 	}
-	for i := 0; i < 200; i++ { // base64url secrets often contain "_": every one must parse
+	for i := 0; i < 10000; i++ { // W-10; base64url secrets often contain "_": every one must parse
 		tk, kk, _ := NewKey("t", []string{"read"}, time.Hour, now)
 		if _, err := Authorize(tk, "read", now, func(string) (Key, bool) { return kk, true }); err != nil {
 			t.Fatalf("token %d refused: %v", i, err)

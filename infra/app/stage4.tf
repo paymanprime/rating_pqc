@@ -406,6 +406,7 @@ locals {
     worker = merge({
       PQR_EXPORTS_BUCKET = module.exports_bucket.id
       PQR_EVIDENCE_IMAGE = local.stage4.evidence_image
+      PQR_DISPUTE_ALERTS = local.cfg.contacts.security
       }, local.packsigner_on ? {
       PQR_EXPORT_SIGNER_FUNCTION = aws_lambda_function.packsigner[0].function_name
     } : {})

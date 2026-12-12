@@ -4,8 +4,27 @@ One repository for the code, infrastructure, policies, runbooks and evidence
 scripts of the third-party post-quantum readiness rating. It is built in the
 stages of the engineering, build and deployment plan of 10 December 2026.
 
-**Status: Stage 3 (monitoring and scoring, R1) is built on Stage 2 (probe
-set R0.1), Stage 1 (the free check) and Stage 0 (foundations).** Stage 3 is
+**Status: Stage 4 (verified evidence, R2) is built on Stage 3 (monitoring
+and scoring, R1), Stage 2 (probe set R0.1), Stage 1 (the free check) and
+Stage 0 (foundations).** Stage 4 lets a supplier prove its claims instead of
+asserting them: a signed handshake from a container the supplier runs (E4),
+a CycloneDX CBOM, a server configuration or a CMVP certificate checked
+against what we observe (E3), and an extraction agent that proposes answers
+from documents for the signer to decide. Suppliers can dispute findings on
+business-day clocks. Buyers get a regulator pack signed with ML-DSA-65 (with
+verifiers in Go and Python), a REST API with keys and signed webhooks,
+single sign-on and passkeys, and method 1.0.
+
+- Stage 4: [`docs/stage4/manual-steps.md`](docs/stage4/manual-steps.md),
+  [`docs/stage4/acceptance.md`](docs/stage4/acceptance.md) (W-01 to W-15),
+  [`docs/stage4/decisions.md`](docs/stage4/decisions.md),
+  [`docs/stage4/configuration.md`](docs/stage4/configuration.md), and the
+  runbooks [`regulator-pack`](docs/runbooks/regulator-pack.md),
+  [`webhooks`](docs/runbooks/webhooks.md),
+  [`disputes`](docs/runbooks/disputes.md), [`agent`](docs/runbooks/agent.md)
+  and [`v6-day`](docs/runbooks/v6-day.md).
+
+Stage 3 is
 the product buyers pay for. A buyer imports its suppliers; we find their
 endpoints, monitor them daily from three regions (TLS, SSH, mail, DNSSEC and
 identity providers), and ask each supplier for evidence by email through a
@@ -108,7 +127,7 @@ images, and daily reference-data jobs checked against published counts.
 | `refdata` | Job runner: raw bytes stored by SHA-256, invariants, last good copy, freshness metrics |
 | `internal/awsapi`, `internal/denylistpub` | Small AWS client (SigV4); the deny-list publishing task |
 | `web/responder` | The responder's handlers, certificate reloading and our own chain rules |
-| `store/migrations` | SQL migrations: Stage 0's reference-data tables, Stage 1's free check, Stage 2's probe set, codec observations and records, Stage 3's tenancy schema and policies (0004), monitoring (0005) and ratings (0006) |
+| `store/migrations` | SQL migrations: Stage 0's reference-data tables, Stage 1's free check, Stage 2's probe set, codec observations and records, Stage 3's tenancy schema and policies (0004), monitoring (0005) and ratings (0006), Stage 4's evidence, disputes, exports, API and sign-in (0007) |
 | `tenancy` | Stage 3: principals, the per-transaction context, the audit chain, and the database isolation matrix (U-01) |
 | `web/app` | Stage 3: the buyer app (`/app/`), the supplier portal (`/portal/`), the signer's grading queue (`/staff/`), sign-in by email link, the triage list |
 | `evidence` | Stage 3: the question bank, supplier import and attribution, campaigns and reminders, upload and mail events |
@@ -118,6 +137,15 @@ images, and daily reference-data jobs checked against published counts.
 | `score` | Stage 3: the scoring engine (method 0.9), the three profiles, triage |
 | `ratings` | Stage 3: snapshots, ratings and their exact bits, re-scoring jobs, rating emails, recomputation (`admin ratings recompute`) |
 | `internal/tools/tenants`, `internal/tools/validation` | Stage 3: `admin tenant` (tenants, flags, owners); `admin v2` (attribution labelling and scoring) and `admin v4` (stability rounds and analysis) |
+| `probe/e4tls`, `cmd/pqr-evidence` | Stage 4: the supplier's signed-handshake container (TLS and SSH) and its checker |
+| `verify/e4`, `verify/e3`, `verify/cbom`, `verify/config`, `verify/cmvp` | Stage 4: E4 checks; the E3 verifiers (CBOM with its schema validator, configuration exports, CMVP certificates) against monitoring |
+| `agent`, `agent/guard`, `cmd/agent` | Stage 4: the extraction agent, its guard, and the adversarial corpus |
+| `dispute` | Stage 4: disputes, business-day clocks, re-measurement, corrections |
+| `score` (method 1.0), `buyer` | Stage 4: method 1.0; the buyer operations the app and the API share |
+| `export`, `export/manifest`, `export/sign`, `export/pack`, `cmd/packsigner`, `cmd/pqr-verify`, `tools/verify_pack.py` | Stage 4: regulator packs, the ML-DSA-65 signing service and the two verifiers |
+| `web/api`, `web/api/apiauth`, `webhook` | Stage 4: the REST API (OpenAPI 3.1), keys, rate limits, signed webhooks |
+| `web/webauthn` | Stage 4: passkeys (WebAuthn) |
+| `internal/tools/validation`, `internal/tools/ourcbom` | Stage 4: V3 (blind grading), V5, V6 (the Chrome harness), V7; our own CBOM (`admin cbom`) |
 | `infra/` | OpenTofu stacks: `bootstrap`, `org`, `security`, `app` (production, and staging as a workspace), `probe`, `sandbox`, and modules |
 | `deploy/scanner/scanner.json` | The scanner identity (description, contacts, Expires) |
 | `scripts/` | Acceptance-test and evidence scripts, expiry checks |
@@ -174,12 +202,13 @@ KMS key. Apply order and the manual steps around it are in
 
 | Workflow | Runs on | Does |
 |---|---|---|
-| `go` | every pull request and push | gofmt, vet, staticcheck, race tests with PostgreSQL 17, Poppler and the pinned Typst, golden ClientHello and mutation check on Go 1.27.5, the scoring engine under arm64 emulation, short fuzz runs on every untrusted-input parser, probing.txt expiry; an `arm64` job runs the engine natively |
+| `go` | every pull request and push | gofmt, vet, staticcheck, race tests with PostgreSQL 17, Poppler, LibreOffice, Chrome, Python's ML-DSA and the pinned Typst, golden ClientHello and mutation check on Go 1.27.5, the scoring engine under arm64 emulation, short fuzz runs on every untrusted-input parser, probing.txt expiry; an `arm64` job runs the engine natively |
 | `vuln` | every pull request; nightly | govulncheck |
 | `infra` | changes to `infra/` | `tofu fmt`, `validate`, misconfiguration scan (exceptions written in `infra/.checkov.yaml`); plans with `ci-plan` once AWS is ready |
-| `build` | push to `main` (approval) | reproducible images with ko, CycloneDX SBOM, cosign signatures with a KMS key, immutable tags |
+| `build` | push to `main` (approval) | reproducible images with ko, CycloneDX SBOM, cosign signatures with a KMS key, immutable tags; the supplier's container for arm64 and amd64 in the public registry, signed and attested |
 | `deploy` | after `build` (approval) | plans with the new digests, verifies signatures, applies exactly the reviewed plan, runs the canary and rolls back web and worker if it fails |
-| `lab` | every pull request (runs the lab when probes, classifier or lab change); push to `main`; nightly | builds the lab's images from pinned sources and runs configurations 1 to 40 against their expected files (32 to 40 gate from Stage 3) |
+| `lab` | every pull request (runs the lab when probes, classifier or lab change); push to `main`; nightly | builds the lab's images from pinned sources and runs configurations 1 to 47 against their expected files (32 to 40 gate from Stage 3; 41 to 47 and the configuration exports from Stage 4) |
+| `agent` | changes to the agent or its corpus | the adversarial corpus against the configured model (W-07) |
 | `nightly` | 02:00 UTC | drift plans, baseline check, expiry checks, ten-minute fuzz runs, 2,000 random hierarchies, the static OpenSSL cross-build and the V1(b) harness against OpenSSL 3.6 |
 | `refresh-pins` | weekly | Public Suffix List, base image digests (ko's and the lab's), AMIs, as a pull request |
 

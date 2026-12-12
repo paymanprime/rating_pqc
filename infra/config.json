@@ -90,7 +90,8 @@
     "client_id": "",
     "emails": [
       "c@pqr.example"
-    ]
+    ],
+    "v3_graders": []
   },
   "sandbox_applied": false,
   "stage4": {

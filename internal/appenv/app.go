@@ -39,6 +39,7 @@ import (
 //	PQR_WORKOS_CLIENT_ID                            buyers' single sign-on through WorkOS (the API key is the
 //	                                                secret's workos_api_key); unset turns it off
 //	PQR_REQUIRE_PASSKEYS                            "false" lets owners act without a passkey (development only)
+//	PQR_STAFF_V3_GRADERS                            V3's outside graders: they sign in like signers, to the blind view only
 func (a *App) AppServer(ctx context.Context, insecure bool) (*app.Server, error) {
 	cfg := app.Config{
 		BaseURL:          a.Deps.BaseURL,
@@ -108,6 +109,14 @@ func (a *App) AppServer(ctx context.Context, insecure bool) (*app.Server, error)
 		for _, e := range strings.Split(Get("PQR_STAFF_EMAILS"), ",") {
 			if e = strings.ToLower(strings.TrimSpace(e)); e != "" {
 				allowed[e] = true
+			}
+		}
+		// Stage 4: V3's outside graders sign in like signers and may use
+		// only the blind-grading view.
+		s.V3Graders = map[string]bool{}
+		for _, e := range strings.Split(Get("PQR_STAFF_V3_GRADERS"), ",") {
+			if e = strings.ToLower(strings.TrimSpace(e)); e != "" {
+				allowed[e], s.V3Graders[e] = true, true
 			}
 		}
 		s.Staff = &app.StaffAuth{Issuer: Get("PQR_STAFF_ISSUER"), ClientID: Get("PQR_STAFF_CLIENT_ID"),
