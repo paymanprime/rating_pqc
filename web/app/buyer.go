@@ -214,6 +214,7 @@ type supplierFile struct {
 	// disputes and corrections, and the signed-handshake challenge form.
 	Stage4        bool
 	Handshake     bool
+	Exports       bool // contract clauses
 	Verifications []verificationRow
 	Challenges    []challengeRow
 	Evidence      []evidenceRow
@@ -318,6 +319,9 @@ func (s *Server) supplierFile(c *Call) error {
 		}
 		rs.Close()
 		if err := rs.Err(); err != nil {
+			return err
+		}
+		if f.Exports, err = s.flag(c, "exports"); err != nil {
 			return err
 		}
 		if f.Stage4, err = s.flag(c, "evidence"); err != nil || !f.Stage4 {

@@ -4,6 +4,7 @@
 {{with $d.Ratings}}{{with index . 0}}
 <p class="rating"><span class="band band-{{.Band}}">{{.Band}}</span> {{f1 .Score}}, interval {{f1 .Lo}} to {{f1 .Hi}}; coverage {{pct .Coverage}}. Triage {{.Class}}{{if .Reason}}: {{.Reason}}{{end}}. <small>{{.Profile}}, method {{.Method}}, {{date .At}}.</small></p>
 {{end}}{{end}}
+{{if $d.Exports}}<p><a href="/app/suppliers/{{$d.ID}}/clauses">Contract clauses for this supplier</a></p>{{end}}
 {{if $w}}<form method="post" action="/app/suppliers/{{$d.ID}}" class="row">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <label>Tier <select name="tier"><option {{if eq $d.Tier 1}}selected{{end}}>1</option><option {{if eq $d.Tier 2}}selected{{end}}>2</option><option {{if eq $d.Tier 3}}selected{{end}}>3</option><option {{if eq $d.Tier 4}}selected{{end}}>4</option></select></label>

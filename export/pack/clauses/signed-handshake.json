@@ -1,0 +1,8 @@
+{
+ "id": "signed-handshake",
+ "version": "0.1.0",
+ "status": "draft: awaiting counsel's approval (due Friday 26 February 2027)",
+ "title": "Signed-handshake evidence for a private endpoint",
+ "variables": ["supplier", "endpoint", "fix_by", "notice_days", "retest"],
+ "text": "By {{fix_by}}, {{supplier}} shall produce E4 evidence of a hybrid post-quantum key-establishment group on {{endpoint}}, in answer to a challenge issued by the Customer's rating provider, and shall answer each further such challenge within {{notice_days}} days of its issue. The Customer may re-test {{endpoint}} at any time {{retest}}."
+}

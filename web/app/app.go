@@ -84,6 +84,7 @@ type Server struct {
 	Staff     *StaffAuth // the signer's single sign-on; nil turns the staff routes off
 	Impact    Impact     // how a grade would move buyers' bands; nil skips the check
 	Evidence  *Evidence  // signed-handshake evidence; nil turns it off
+	Exports   *Exports   // regulator packs; nil leaves packs undownloadable
 	Bank      *evidence.Bank
 	Now       func() time.Time
 	Log       *slog.Logger
@@ -195,7 +196,7 @@ func Bad(format string, a ...any) error {
 func (s *Server) Routes() []Route {
 	var rs []Route
 	for _, g := range [][]Route{s.signinRoutes(), s.buyerRoutes(), s.triageRoutes(), s.portalRoutes(), s.staffRoutes(),
-		s.evidenceRoutes(), s.disputeRoutes()} {
+		s.evidenceRoutes(), s.disputeRoutes(), s.exportRoutes()} {
 		rs = append(rs, g...)
 	}
 	return rs
@@ -509,6 +510,12 @@ var funcs = template.FuncMap{
 		return fmt.Sprintf("E%d", g)
 	},
 	"join": strings.Join,
+	"kib": func(n int64) string {
+		if n < 1<<20 {
+			return fmt.Sprintf("%d KiB", (n+1023)>>10)
+		}
+		return fmt.Sprintf("%.1f MiB", float64(n)/(1<<20))
+	},
 }
 
 // ---------------------------------------------------------------- rate limiting

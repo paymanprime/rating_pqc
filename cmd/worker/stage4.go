@@ -39,6 +39,7 @@ func stage4(app *appenv.App, q *jobq.Queue, mail e4.Mailer, log *slog.Logger) []
 		dj.Records = appenv.Bucket{C: app.AWS, Name: b}.Get
 	}
 	dj.Register(q)
+	app.ExportJobs().Register(q)
 	// The extraction agent's jobs are not registered here: cmd/agent runs
 	// them in its own task, whose only route out is to the model API.
 	return []func(context.Context) error{rc.Schedule, vj.Schedule, dj.Schedule}

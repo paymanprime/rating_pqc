@@ -50,3 +50,46 @@ func TestSignAndVerify(t *testing.T) {
 		t.Errorf("edited manifest: %v", err)
 	}
 }
+
+// W-09's six tamper cases (with Ed25519 standing in for ML-DSA here; the
+// same cases run on ML-DSA-65 in export/sign on Go 1.27), and path safety.
+func TestTamperCasesAndPaths(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	_, other, _ := ed25519.GenerateKey(rand.Reader)
+	v := func(alg, kid string, msg, sig []byte) bool {
+		return alg == "Ed25519" && kid == "test-2027-02" && ed25519.Verify(pub, msg, sig)
+	}
+	files := map[string][]byte{"method/method.pdf": []byte("%PDF-1.7"), "triage/triage.csv": []byte("a,b\n"), "triage/triage.json": []byte(`[]`)}
+	signed, err := Sign(Manifest{Tenant: "bank-a"}, files, edSigner{priv})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Verify(signed, files, "Ed25519", v); err != nil {
+		t.Fatal(err)
+	}
+	cases := TamperCases(signed, files, other)
+	if len(cases) != 6 {
+		t.Fatalf("%d cases", len(cases))
+	}
+	for _, c := range cases {
+		// The last case re-signs with another key under the right algorithm
+		// name; here the required algorithm is the one it fakes, so its key
+		// decides.
+		if _, err := Verify(c.Signed, c.Files, "Ed25519", v); err == nil {
+			t.Errorf("%s: accepted", c.Name)
+		}
+	}
+	for _, p := range []string{"../etc/passwd", "/abs", "a//b", "a/./b", "a\\\\b", "a/b/", "", "a/..", "con.", "a b"} {
+		if SafePath(p) {
+			t.Errorf("%q is safe", p)
+		}
+		if _, err := Sign(Manifest{}, map[string][]byte{p: nil}, edSigner{priv}); err == nil {
+			t.Errorf("%q signed", p)
+		}
+	}
+	for _, p := range []string{"triage/triage.csv", "evidence-index.json", "mappings/dora-rts-2024.json"} {
+		if !SafePath(p) {
+			t.Errorf("%q is not safe", p)
+		}
+	}
+}

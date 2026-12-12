@@ -64,6 +64,13 @@ jobs:
           echo "PQR_TYPST=$RUNNER_TEMP/bin/typst" >> "$GITHUB_ENV"
           sudo apt-get update -q && sudo apt-get install -y -q poppler-utils
 
+      - name: Python's cryptography with ML-DSA, for the pack verifier (W-09)
+        run: |
+          python3 -m venv "$RUNNER_TEMP/py"
+          "$RUNNER_TEMP/py/bin/pip" install -q --only-binary=:all: 'cryptography==50.0.1'
+          echo "$RUNNER_TEMP/py/bin" >> "$GITHUB_PATH"
+          echo "PQR_REQUIRE_PYTHON_MLDSA=1" >> "$GITHUB_ENV"
+
       - name: gofmt
         run: |
           out=$(gofmt -l .)

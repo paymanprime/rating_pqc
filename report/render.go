@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -159,8 +160,23 @@ var ErrNoTypst = errors.New("report: no typst binary")
 // Render compiles the PDF from the report's JSON in a fresh directory, with
 // only the vendored fonts, no system fonts, no package cache and no network.
 func (p PDFRenderer) Render(ctx context.Context, reportJSON []byte) ([]byte, error) {
+	typ, err := assets.ReadFile("assets/report.typ")
+	if err != nil {
+		return nil, err
+	}
+	return p.RenderTemplate(ctx, typ, "report.json", reportJSON, nil)
+}
+
+// RenderTemplate compiles another Typst template (such as the regulator
+// pack's) the same way: the template reads data under dataName, and inputs
+// are passed with --input. Keys and values are restricted, as they reach
+// the command line.
+func (p PDFRenderer) RenderTemplate(ctx context.Context, typ []byte, dataName string, data []byte, inputs map[string]string) ([]byte, error) {
 	if p.Typst == "" {
 		return nil, ErrNoTypst
+	}
+	if !safeName.MatchString(dataName) {
+		return nil, fmt.Errorf("report: data name %q", dataName)
 	}
 	timeout := p.Timeout
 	if timeout == 0 {
@@ -174,36 +190,42 @@ func (p PDFRenderer) Render(ctx context.Context, reportJSON []byte) ([]byte, err
 	if err := os.MkdirAll(filepath.Join(dir, "fonts"), 0o700); err != nil {
 		return nil, err
 	}
-	err = fs.WalkDir(assets, "assets", func(path string, d fs.DirEntry, err error) error {
+	err = fs.WalkDir(assets, "assets/fonts", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
-		}
-		var dst string
-		switch {
-		case strings.HasPrefix(path, "assets/fonts/"):
-			dst = filepath.Join(dir, "fonts", filepath.Base(path))
-		case path == "assets/report.typ":
-			dst = filepath.Join(dir, "report.typ")
-		default:
-			return nil
 		}
 		b, err := assets.ReadFile(path)
 		if err != nil {
 			return err
 		}
-		return os.WriteFile(dst, b, 0o600)
+		return os.WriteFile(filepath.Join(dir, "fonts", filepath.Base(path)), b, 0o600)
 	})
 	if err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(filepath.Join(dir, "report.json"), reportJSON, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "main.typ"), typ, 0o600); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(dir, dataName), data, 0o600); err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	out := filepath.Join(dir, "report.pdf")
-	cmd := exec.CommandContext(ctx, p.Typst, "compile", "--root", dir, "--font-path", filepath.Join(dir, "fonts"),
-		"--ignore-system-fonts", "--creation-timestamp", "0", filepath.Join(dir, "report.typ"), out)
+	out := filepath.Join(dir, "out.pdf")
+	args := []string{"compile", "--root", dir, "--font-path", filepath.Join(dir, "fonts"), "--ignore-system-fonts", "--creation-timestamp", "0"}
+	keys := make([]string, 0, len(inputs))
+	for k := range inputs {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		if !safeName.MatchString(k) || !safeName.MatchString(inputs[k]) {
+			return nil, fmt.Errorf("report: input %q", k)
+		}
+		args = append(args, "--input", k+"="+inputs[k])
+	}
+	args = append(args, filepath.Join(dir, "main.typ"), out)
+	cmd := exec.CommandContext(ctx, p.Typst, args...)
 	cmd.Dir = dir
 	cmd.Env = []string{"HOME=" + dir, "TYPST_PACKAGE_PATH=" + filepath.Join(dir, "none"), "TYPST_PACKAGE_CACHE_PATH=" + filepath.Join(dir, "none"),
 		"XDG_CACHE_HOME=" + dir, "XDG_DATA_HOME=" + dir}
@@ -221,6 +243,8 @@ func (p PDFRenderer) Render(ctx context.Context, reportJSON []byte) ([]byte, err
 	}
 	return os.ReadFile(out)
 }
+
+var safeName = regexp.MustCompile(`^[a-z][a-z0-9_.-]{0,40}$`)
 
 // ---------------------------------------------------------------- emails
 

@@ -122,7 +122,7 @@ func (w *world) form(group string, own bool) url.Values {
 		"reason": "a reason", "years": "3", "email": "new@example.com", "zone": "Europe/London", "date": "2030-01-02", "role": "analyst",
 		"name": "New Person", "profile": "cnsa-aligned", "z": "6", "from": "Sender", "body": "an answer", "dated": "2026-11-01",
 		"signed_by": "CISO", "filename": "doc.pdf", "type": "application/pdf", "rubric": "1", "grade": "1", "passage": "p1 l2",
-		"resolution": "claim upheld", "prefill": "confirm",
+		"resolution": "claim upheld", "prefill": "confirm", "as_of": "2026-12-01", "fix_by": "2027-06-30", "notice": "30",
 	} {
 		v.Set(k, x)
 	}

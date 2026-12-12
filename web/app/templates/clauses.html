@@ -1,0 +1,15 @@
+{{template "head" .}}
+<h1>Contract clauses for {{.Data.Name}}</h1>
+<p>The clauses are filled from this supplier's findings: a remediation clause for each endpoint in scope seen without a post-quantum group or with a dated break, and a signed-handshake clause for each declared endpoint our probes cannot reach. <a href="/app/suppliers/{{.Data.ID}}">Back to the supplier</a></p>
+<form method="get" action="/app/suppliers/{{.Data.ID}}/clauses" class="row">
+<label>Fix by <input type="date" name="fix_by" value="{{.Data.FixBy}}" required></label>
+<label>Notice period, days <input type="number" name="notice" min="1" max="365" value="{{.Data.Notice}}"></label>
+<button>Fill the clauses</button>
+</form>
+{{if .Data.Missing}}<p class="notice">{{.Data.Missing}}</p>
+{{else}}{{range .Data.Clauses}}<section class="clause">
+<h2>{{.Title}} <span class="muted">{{.Endpoint}}</span></h2>
+{{if not .Approved}}<p class="warn">Draft, version {{.Version}}: {{.Status}}. Do not put it in a contract until counsel has approved it.</p>{{end}}
+<blockquote>{{.Text}}</blockquote>
+</section>{{else}}<p>No finding on this supplier calls for a clause.</p>{{end}}{{end}}
+{{template "foot" .}}

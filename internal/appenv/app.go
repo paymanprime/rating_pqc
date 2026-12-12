@@ -77,6 +77,9 @@ func (a *App) AppServer(ctx context.Context, insecure bool) (*app.Server, error)
 		return out, err
 	}
 	s.Evidence = a.Evidence()
+	if s.Exports, err = a.Exports(); err != nil {
+		return nil, err
+	}
 	dsn, err := GraderDSN()
 	if err != nil {
 		return nil, err

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/base64"
+	"errors"
 	"strings"
 
 	"github.com/paymanprime/rating_pqc/verify/e4"
@@ -66,6 +67,18 @@ func seedStage4(w *world, x func(string, ...any), id func(string) string, see fu
 	for _, m := range []string{"ACMEPAY-DISPUTE-FINDING", "ACMEPAY-DISPUTE-REASON", "ACMEPAY-DECISION", "ACMEPAY-CORRECTION"} {
 		see(m, gSA, gA, gSt)
 	}
+
+	// Regulator packs: each buyer's own, ready or failed.
+	TB := w.tenant[gB]
+	x(`INSERT INTO pqr.export (id, tenant_id, as_of, requested_by, state, files, bytes, ready_at, error) VALUES
+		($1, $2, '2026-11-30', $3, 'ready', 17, 4096, now(), NULL), ($4, $2, '2026-11-29', $3, 'failed', NULL, NULL, NULL, 'ALPHA-EXPORT-ERROR'),
+		($5, $6, '2026-11-30', $7, 'ready', 17, 4096, now(), NULL)`, id("xA"), TA, w.ids["uAo"], id("xAf"), id("xB"), TB, w.ids["uBo"])
+	see(w.ids["xA"], gA)
+	see(w.ids["xAf"], gA)
+	see("ALPHA-EXPORT-ERROR", gA)
+	see(w.ids["xB"], gB)
+	see("ALPHA-PACK-BYTES", gA)
+	see("BETA-PACK-BYTES", gB)
 }
 
 // stage4Server gives the seeded server its Stage 4 parts.
@@ -74,4 +87,14 @@ func stage4Server(w *world, s *Server) {
 		Rescore: func(context.Context, *sql.Tx, string) error { return nil }},
 		Image: "registry.example/pqr-evidence@sha256:0000", Upload: baseURL + "/evidence/v1/records",
 		On: func(context.Context) (bool, error) { return true, nil }}
+	s.Exports = &Exports{Get: func(_ context.Context, key string) ([]byte, error) {
+		for g, m := range map[string]string{gA: "ALPHA-PACK-BYTES", gB: "BETA-PACK-BYTES"} {
+			if strings.Contains(key, "/"+w.tenant[g]+"/") {
+				return []byte("PK " + m), nil
+			}
+		}
+		return nil, errors.New("no such object")
+	}, Keys: func(context.Context) ([]byte, error) {
+		return []byte(`{"format": "pqr-export-keys/1", "keys": []}`), nil
+	}}
 }
