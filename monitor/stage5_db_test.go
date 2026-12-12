@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/paymanprime/rating_pqc/internal/jobq"
 	"github.com/paymanprime/rating_pqc/probe/probemsg"
 )
 
@@ -79,5 +80,30 @@ func TestPlanMTCAndDeferral(t *testing.T) {
 	_ = e.su.QueryRow(`SELECT count(*) FROM pqr.obs_inbox`).Scan(&left)
 	if shared != 1 || left != 0 {
 		t.Errorf("%d shared observations recorded, %d left in the inbox", shared, left)
+	}
+}
+
+// TestResidencyGuardJob: the hourly guard reports zero as built, and a
+// violation once one exists, as the service role (pqr_app) sees it.
+func TestResidencyGuardJob(t *testing.T) {
+	e := setupMonitor(t)
+	var got []float64
+	d := &Deps{DB: e.app, Metric: func(_ context.Context, name string, v float64) {
+		if name == "ResidencyViolations" {
+			got = append(got, v)
+		}
+	}}
+	ctx := context.Background()
+	if err := d.residencyGuard(ctx, nil, jobq.Job{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.su.Exec(`ALTER TABLE obs.observation ADD COLUMN contact_email text`); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.residencyGuard(ctx, nil, jobq.Job{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0] != 0 || got[1] != 1 {
+		t.Fatalf("ResidencyViolations reported %v, want [0 1]", got)
 	}
 }

@@ -15,7 +15,7 @@ locals {
   }
 
   # Our own address space: never a probe target.
-  refuse_prefixes = join(",", concat([aws_vpc.this.cidr_block], local.cfg.probe_vpc_cidrs))
+  refuse_prefixes = join(",", concat([aws_vpc.this.cidr_block, local.cfg.stage5.eu.vpc_cidr], local.cfg.probe_vpc_cidrs))
 }
 
 provider "aws" {
@@ -287,6 +287,20 @@ resource "aws_db_parameter_group" "this" {
     name  = "log_min_duration_statement"
     value = "2000"
   }
+
+  # Stage 5: logical replication of obs and directory with the EU stack.
+  # Static parameters: they take effect at the next reboot (manual steps).
+  parameter {
+    name         = "rds.logical_replication"
+    value        = "1"
+    apply_method = "pending-reboot"
+  }
+
+  parameter {
+    name         = "max_logical_replication_workers"
+    value        = "8"
+    apply_method = "pending-reboot"
+  }
 }
 
 data "aws_iam_policy_document" "rds_monitoring_trust" {
@@ -311,8 +325,9 @@ resource "aws_iam_role_policy_attachment" "rds_monitoring" {
 }
 
 # PostgreSQL 17, two zones from R1 (Stage 3) in production, encrypted with
-# the application key, seven days of point-in-time recovery. The master
-# password is managed by RDS in Secrets Manager.
+# the application key. Stage 5 (SOC-26): 14 days of point-in-time recovery,
+# copied to a second region (stage5.tf). The master password is managed by
+# RDS in Secrets Manager.
 resource "aws_db_instance" "this" {
   identifier                          = "pqr"
   engine                              = "postgres"
@@ -332,7 +347,7 @@ resource "aws_db_instance" "this" {
   parameter_group_name                = aws_db_parameter_group.this.name
   publicly_accessible                 = false
   multi_az                            = local.production # Stage 3 is R1: two zones in production
-  backup_retention_period             = 7
+  backup_retention_period             = 14
   copy_tags_to_snapshot               = true
   deletion_protection                 = true
   skip_final_snapshot                 = false
@@ -614,7 +629,7 @@ resource "aws_ecs_task_definition" "freecheck" {
       command                = ["migrate"]
       essential              = false
       readonlyRootFilesystem = true
-      environment            = [for k, v in merge(local.fc_env, local.stage3_env, local.container_db["migrate"].env) : { name = k, value = v }]
+      environment            = [for k, v in merge(local.fc_env, local.stage3_env, local.stage5_env, local.container_db["migrate"].env) : { name = k, value = v }]
       secrets                = [for k, v in local.container_db["migrate"].secrets : { name = k, valueFrom = v }]
 
       logConfiguration = {
@@ -632,7 +647,7 @@ resource "aws_ecs_task_definition" "freecheck" {
       command                = each.value.command
       essential              = true
       readonlyRootFilesystem = true
-      environment            = [for k, v in merge(local.fc_env, local.stage3_env, lookup(local.stage4_env, each.key, {}), local.container_db[each.key].env) : { name = k, value = v }]
+      environment            = [for k, v in merge(local.fc_env, local.stage3_env, lookup(local.stage4_env, each.key, {}), local.stage5_env, lookup(local.stage5_task_env, each.key, {}), local.container_db[each.key].env) : { name = k, value = v }]
       secrets                = [for k, v in local.container_db[each.key].secrets : { name = k, valueFrom = v }]
       mountPoints            = [{ sourceVolume = "tmp", containerPath = "/tmp", readOnly = false }]
       portMappings           = [for p in each.value.ports : { containerPort = p, protocol = "tcp" }]

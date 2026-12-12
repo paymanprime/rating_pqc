@@ -18,13 +18,13 @@ locals {
   sandbox            = local.production ? local.ids.sandbox : local.ids.staging
   sandbox_convert    = "arn:aws:iam::${local.sandbox}:role/convert-task"
   sandbox_events_arn = "arn:aws:sqs:${local.primary}:${local.sandbox}:convert-events"
-  db_roles           = toset(["pqr_app", "pqr_grader"])
+  db_roles           = toset(["pqr_app", "pqr_grader", "pqr_replication"]) # Stage 5: the replication role
   staff              = lookup(local.cfg, "staff_sso", { issuer = "", client_id = "", emails = [] })
   staff_on           = local.staff.issuer != ""
 }
 
 variable "db_role_password_version" {
-  description = "Bump to generate and store new pqr_app and pqr_grader passwords; the next deploy's migrate step sets them."
+  description = "Bump to generate and store new pqr_app, pqr_grader and pqr_replication passwords; the next deploy's migrate step sets them. A new pqr_replication password also needs the EU subscription altered (docs/runbooks/residency.md)."
   type        = number
   default     = 1
 }
@@ -72,11 +72,14 @@ resource "aws_iam_role_policy" "execution_secrets" {
 
 locals {
   # Per container: plain variables and injected secrets.
-  db_master_env = { PQR_DB_USER = aws_db_instance.this.username }
+  # Stage 5: the migrate step and the admin task also set this stack's
+  # identity (PQR_STACK) and the replication role's password.
+  db_master_env = { PQR_DB_USER = aws_db_instance.this.username, PQR_STACK = "us" }
   db_master_secrets = {
-    PQR_DB_PASSWORD        = "${local.db_secret_arn}:password::"
-    PQR_DB_APP_PASSWORD    = aws_secretsmanager_secret.db_role["pqr_app"].arn
-    PQR_DB_GRADER_PASSWORD = aws_secretsmanager_secret.db_role["pqr_grader"].arn
+    PQR_DB_PASSWORD             = "${local.db_secret_arn}:password::"
+    PQR_DB_APP_PASSWORD         = aws_secretsmanager_secret.db_role["pqr_app"].arn
+    PQR_DB_GRADER_PASSWORD      = aws_secretsmanager_secret.db_role["pqr_grader"].arn
+    PQR_DB_REPLICATION_PASSWORD = aws_secretsmanager_secret.db_role["pqr_replication"].arn
   }
   container_db = {
     migrate = { env = local.db_master_env, secrets = local.db_master_secrets }

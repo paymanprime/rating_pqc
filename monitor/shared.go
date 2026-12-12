@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/paymanprime/rating_pqc/internal/jobq"
+	"github.com/paymanprime/rating_pqc/residency"
 )
 
 // KindShared applies observations the other region's stack made (Stage 5
@@ -65,6 +66,28 @@ func (d *Deps) shared(ctx context.Context, _ *sql.Tx, _ jobq.Job) error {
 		if err != nil || n == 0 {
 			return err
 		}
+	}
+	return nil
+}
+
+// KindResidencyGuard runs the residency guard every hour in each stack and
+// reports the number of violations (metric ResidencyViolations, alarmed above
+// zero), between the deploys that also run it (Stage 5 plan, "The residency
+// guard"; SOC-31).
+const KindResidencyGuard = "residency_guard"
+
+func (d *Deps) residencyGuard(ctx context.Context, _ *sql.Tx, _ jobq.Job) error {
+	v, err := residency.Violations(ctx, d.DB)
+	if err != nil {
+		return err
+	}
+	for _, x := range v {
+		if d.Log != nil {
+			d.Log.Error("residency violation", "problem", x.Problem, "detail", x.Detail)
+		}
+	}
+	if d.Metric != nil {
+		d.Metric(ctx, "ResidencyViolations", float64(len(v)))
 	}
 	return nil
 }

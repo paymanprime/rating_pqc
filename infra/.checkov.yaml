@@ -54,6 +54,13 @@ skip-check:
   # Stage 1. The database is single-zone until R1, as planned; point-in-time
   # recovery (five-minute recovery point) covers launch week.
   - CKV_AWS_157
+  # Stage 5: the US stack's private route table holds both the default route
+  # (to its NAT gateway) and the route to the EU stack's VPC over the
+  # peering, because its database shares those subnets with the tasks. The
+  # peering route names only the EU VPC, and only the two databases'
+  # security groups admit the other side, on 5432 (infra/app/stage5.tf). The
+  # EU database has its own subnets and route table, without a default route.
+  - CKV2_AWS_44
   # The Network Load Balancer passes TCP through so that our own service
   # terminates TLS with the hybrid groups; NLB access logs exist only for TLS
   # listeners. Each request is logged by the web service instead.

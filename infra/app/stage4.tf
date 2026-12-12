@@ -31,7 +31,9 @@ locals {
   agent_on      = local.stage4.model.url != "" && lookup(var.images, "agent", "") != ""
   packsigner_on = lookup(var.images, "packsigner", "") != ""
 
-  export_keys = concat([{ label = local.stage4.export_key_label, key = aws_kms_key.export.arn }], local.stage4.retired_export_keys)
+  # Stage 5: the EU stack's key too, once it exists, so packs from either
+  # stack verify against either stack's /export-keys.json.
+  export_keys = concat([{ label = local.stage4.export_key_label, key = aws_kms_key.export.arn }], local.eu_export_keys, local.stage4.retired_export_keys)
 }
 
 # ---------------------------------------------------------------- the export key and packs
@@ -386,6 +388,13 @@ locals {
   stage4_policies = {
     web = [
       { Effect = "Allow", Action = "kms:GetPublicKey", Resource = concat([aws_kms_key.export.arn], [for k in local.stage4.retired_export_keys : k.key]) },
+      # Stage 5: the EU stack's export key, named by its alias.
+      {
+        Effect    = "Allow"
+        Action    = "kms:GetPublicKey"
+        Resource  = "arn:aws:kms:${local.cfg.stage5.eu.region}:${local.app}:key/*"
+        Condition = { "ForAnyValue:StringEquals" = { "kms:ResourceAliases" = "alias/${local.cfg.stage5.eu.export_key_label}" } }
+      },
       { Effect = "Allow", Action = "s3:GetObject", Resource = "${module.exports_bucket.arn}/exports/*" },
     ]
     worker = concat([

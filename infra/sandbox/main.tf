@@ -14,17 +14,25 @@
 locals {
   cfg     = jsondecode(file("${path.module}/../config.json"))
   ids     = local.cfg.accounts
-  primary = local.cfg.primary_region
   app     = local.ids.app
   sandbox = local.ids.sandbox
-  cidr    = "10.60.0.0/16"
 
-  quarantine_bucket = "pqr-quarantine-${local.app}"
-  converted_bucket  = "pqr-converted-${local.app}"
+  # Stage 5: the workspace "eu" is the EU stack's converter, in eu-central-1:
+  # EU suppliers' uploads are opened in the EU. Global names (IAM roles,
+  # buckets) carry "-eu"; the image is the EU registry's replica.
+  eu      = terraform.workspace == "eu"
+  primary = local.eu ? local.cfg.stage5.eu.region : local.cfg.primary_region
+  sfx     = local.eu ? "-eu" : ""
+  cidr    = local.eu ? "10.61.0.0/16" : "10.60.0.0/16"
+
+  quarantine_bucket = "pqr-quarantine${local.sfx}-${local.app}"
+  converted_bucket  = "pqr-converted${local.sfx}-${local.app}"
   results_queue_arn = "arn:aws:sqs:${local.primary}:${local.app}:conversion-results"
   results_queue_url = "https://sqs.${local.primary}.amazonaws.com/${local.app}/conversion-results"
   log_archive_arn   = "arn:aws:s3:::pqr-log-archive-${local.ids.security}"
+  registry_us       = "${local.app}.dkr.ecr.${local.cfg.primary_region}.amazonaws.com"
   registry          = "${local.app}.dkr.ecr.${local.primary}.amazonaws.com"
+  convert_image     = local.eu && !local.cfg.stage5.eu.applied ? "" : replace(var.images["convert"], local.registry_us, local.registry)
 }
 
 provider "aws" {
@@ -278,7 +286,7 @@ data "aws_iam_policy_document" "ecs_tasks_trust" {
 }
 
 resource "aws_iam_role" "execution" {
-  name               = "task-execution"
+  name               = "task-execution${local.sfx}"
   assume_role_policy = data.aws_iam_policy_document.ecs_tasks_trust.json
 }
 
@@ -298,7 +306,7 @@ resource "aws_iam_role_policy" "execution" {
 }
 
 resource "aws_iam_role" "convert" {
-  name               = "convert-task"
+  name               = "convert-task${local.sfx}"
   assume_role_policy = data.aws_iam_policy_document.ecs_tasks_trust.json
 }
 
@@ -357,7 +365,7 @@ locals {
 }
 
 resource "aws_ecs_task_definition" "convert" {
-  for_each                 = var.images["convert"] == "" ? {} : local.convert_tasks
+  for_each                 = local.convert_image == "" ? {} : local.convert_tasks
   family                   = each.key == "convert" ? "convert" : "convert-netcheck"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
@@ -377,7 +385,7 @@ resource "aws_ecs_task_definition" "convert" {
 
   container_definitions = jsonencode([{
     name                   = "convert"
-    image                  = var.images["convert"]
+    image                  = local.convert_image
     command                = each.value
     essential              = true
     readonlyRootFilesystem = true
@@ -402,7 +410,7 @@ resource "aws_ecs_task_definition" "convert" {
 }
 
 resource "aws_ecs_service" "convert" {
-  count           = var.images["convert"] == "" ? 0 : 1
+  count           = local.convert_image == "" ? 0 : 1
   name            = "convert"
   cluster         = aws_ecs_cluster.this.id
   task_definition = aws_ecs_task_definition.convert["convert"].arn

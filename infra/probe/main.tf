@@ -3,6 +3,10 @@
 # their addresses in two regions, the responder, and the scanner certificate.
 
 locals {
+  # Stage 5: a third prober per host (the EU stack's, prober-eu) beside the
+  # production prober, the candidate and the responder needs 4 GiB.
+  host_type = local.cfg.stage5.eu.applied ? "t4g.medium" : "t4g.small"
+
   cfg   = jsondecode(file("${path.module}/../config.json"))
   amis  = jsondecode(file("${path.module}/amis.json"))
   ids   = local.cfg.accounts
@@ -216,6 +220,7 @@ module "cert_bucket" {
 module "use1" {
   source                = "../modules/probe_region"
   short                 = "use1"
+  instance_type         = local.host_type
   cidr                  = "10.50.0.0/16"
   scan_zone_id          = aws_route53_zone.scan.zone_id
   scan_zone_name        = local.cfg.scanner_zone
@@ -231,6 +236,7 @@ module "use1" {
 module "usw2" {
   source                = "../modules/probe_region"
   short                 = "usw2"
+  instance_type         = local.host_type
   cidr                  = "10.51.0.0/16"
   scan_zone_id          = aws_route53_zone.scan.zone_id
   scan_zone_name        = local.cfg.scanner_zone
@@ -246,6 +252,7 @@ module "usw2" {
 module "euc1" {
   source                = "../modules/probe_region"
   short                 = "euc1"
+  instance_type         = local.host_type
   cidr                  = "10.52.0.0/16"
   scan_zone_id          = aws_route53_zone.scan.zone_id
   scan_zone_name        = local.cfg.scanner_zone

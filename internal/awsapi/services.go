@@ -61,8 +61,11 @@ func (s KMSSigner) PublicKey(ctx context.Context) (*ecdsa.PublicKey, error) {
 
 // ---------------------------------------------------------------- Secrets Manager
 
-// GetSecretString returns a secret's string value.
+// GetSecretString returns a secret's string value. A secret named by an ARN
+// in another region is read there (Stage 5: each stack's subscription reads
+// the other stack's replication password).
 func (c *Client) GetSecretString(ctx context.Context, id string) (string, error) {
+	c = c.In(ARNRegion(id))
 	var out struct{ SecretString string }
 	err := c.jsonCall(ctx, "secretsmanager", "1.1", "secretsmanager.GetSecretValue", map[string]any{"SecretId": id}, &out)
 	return out.SecretString, err

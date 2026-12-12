@@ -10,14 +10,31 @@ locals {
   # mode is new in Stage 2), otherwise from production's.
   v1b_on_production = lookup(var.images, "prober-candidate", "") == ""
 
-  prober_env = {
+  prober_env = merge({
     PQR_APP_REGION      = local.app_region
     PQR_RESULTS_BUCKET  = "pqr-results-${local.app}"
     PQR_DENYLIST_BUCKET = "pqr-denylist-${local.app}"
     PQR_DENYLIST_KEY_ID = "arn:aws:kms:${local.app_region}:${local.app}:alias/denylist-signing"
-    PQR_REFUSE_PREFIXES = join(",", concat(["10.40.0.0/16"], local.cfg.probe_vpc_cidrs))
+    PQR_REFUSE_PREFIXES = join(",", concat([local.cfg.stage5.us.vpc_cidr, local.cfg.stage5.eu.vpc_cidr], local.cfg.probe_vpc_cidrs))
     PQR_SCANNER_ZONE    = local.cfg.scanner_zone
-  }
+    }, local.cfg.stage5.mtc != "" ? {
+    # Stage 5: MTC detection, once the trust_anchors code point is known.
+    PQR_MTC = local.cfg.stage5.mtc
+  } : {})
+
+  # Stage 5: the EU stack's probers, beside the US ones on every probe host
+  # (so from the same addresses), from the EU stack's queues to its results
+  # bucket in eu-central-1. They read the US stack's deny list, as every
+  # prober does. They exist once the EU stack does (stage5.eu.applied).
+  eu_region  = local.cfg.stage5.eu.region
+  eu_results = "pqr-results-eu-${local.app}"
+  eu_key     = "arn:aws:kms:${local.eu_region}:${local.app}:key/*"
+  prober_eu_env = merge(local.prober_env, {
+    PQR_RESULTS_BUCKET = local.eu_results
+    PQR_RESULTS_REGION = local.eu_region
+    PQR_HEALTH_ADDR    = "127.0.0.1:9102"
+  })
+  prober_eu_image = local.cfg.stage5.eu.applied ? lookup(var.images, "prober", "") : ""
 }
 
 # ---------------------------------------------------------------- prober
@@ -48,6 +65,11 @@ resource "aws_iam_role_policy" "prober" {
       { Effect = "Allow", Action = "s3:GetObject", Resource = "arn:aws:s3:::pqr-denylist-${local.app}/denylist/signed.json" },
       { Effect = "Allow", Action = ["kms:GenerateDataKey", "kms:Decrypt"], Resource = local.app_data_key, Condition = { "ForAnyValue:StringEquals" = { "kms:ResourceAliases" = "alias/app-data" } } },
       { Effect = "Allow", Action = "kms:GetPublicKey", Resource = local.app_data_key, Condition = { "ForAnyValue:StringEquals" = { "kms:ResourceAliases" = "alias/denylist-signing" } } },
+      # Stage 5: the EU stack's queues and results bucket.
+      { Effect = "Allow", Action = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility", "sqs:GetQueueAttributes"], Resource = "arn:aws:sqs:*:${local.app}:probe-jobs-eu.fifo" },
+      { Effect = "Allow", Action = "s3:PutObject", Resource = ["arn:aws:s3:::${local.eu_results}/results/*", "arn:aws:s3:::${local.eu_results}/records/*"] },
+      { Effect = "Deny", Action = "s3:GetObject", Resource = "arn:aws:s3:::${local.eu_results}/records/*" },
+      { Effect = "Allow", Action = ["kms:GenerateDataKey", "kms:Decrypt"], Resource = local.eu_key, Condition = { "ForAnyValue:StringEquals" = { "kms:ResourceAliases" = "alias/app-data" } } },
     ]
   })
 }
@@ -88,6 +110,51 @@ module "prober_euc1" {
   task_role_arn = aws_iam_role.prober.arn
   env           = merge(local.prober_env, { PQR_PROBE_QUEUE_URL = "https://sqs.eu-central-1.amazonaws.com/${local.app}/probe-jobs.fifo", PQR_DNSSEC_RESOLVER = module.euc1.resolver })
   v1b           = local.v1b_on_production
+
+  providers = {
+    aws = aws.euc1
+  }
+}
+
+module "prober_eu_use1" {
+  source        = "../modules/prober_service"
+  short         = "use1"
+  name          = "prober-eu"
+  memory        = 512
+  cluster_arn   = module.use1.cluster_arn
+  image         = local.prober_eu_image
+  task_role_arn = aws_iam_role.prober.arn
+  env           = merge(local.prober_eu_env, { PQR_PROBE_QUEUE_URL = "https://sqs.us-east-1.amazonaws.com/${local.app}/probe-jobs-eu.fifo", PQR_DNSSEC_RESOLVER = module.use1.resolver })
+
+  providers = {
+    aws = aws.use1
+  }
+}
+
+module "prober_eu_usw2" {
+  source        = "../modules/prober_service"
+  short         = "usw2"
+  name          = "prober-eu"
+  memory        = 512
+  cluster_arn   = module.usw2.cluster_arn
+  image         = local.prober_eu_image
+  task_role_arn = aws_iam_role.prober.arn
+  env           = merge(local.prober_eu_env, { PQR_PROBE_QUEUE_URL = "https://sqs.us-west-2.amazonaws.com/${local.app}/probe-jobs-eu.fifo", PQR_DNSSEC_RESOLVER = module.usw2.resolver })
+
+  providers = {
+    aws = aws.usw2
+  }
+}
+
+module "prober_eu_euc1" {
+  source        = "../modules/prober_service"
+  short         = "euc1"
+  name          = "prober-eu"
+  memory        = 512
+  cluster_arn   = module.euc1.cluster_arn
+  image         = local.prober_eu_image
+  task_role_arn = aws_iam_role.prober.arn
+  env           = merge(local.prober_eu_env, { PQR_PROBE_QUEUE_URL = "https://sqs.eu-central-1.amazonaws.com/${local.app}/probe-jobs-eu.fifo", PQR_DNSSEC_RESOLVER = module.euc1.resolver })
 
   providers = {
     aws = aws.euc1
