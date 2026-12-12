@@ -46,6 +46,10 @@ locals {
   us_private_cidrs = [for i in [10, 11] : cidrsubnet(local.us_cidr, 8, i)]
   probe_regs       = local.cfg.probe_regions
 
+  # The US stack's export key's label (infra/app/stage4.tf).
+  stage4          = lookup(local.cfg, "stage4", {})
+  us_export_label = lookup(local.stage4, "export_key_label", "pqr-export-2027")
+
   # Roles elsewhere that the grants name (account as principal, the role
   # pinned with aws:PrincipalArn, so grants can be written before the roles).
   probe_prober_role = "arn:aws:iam::${local.probe}:role/prober-task"
