@@ -35,7 +35,7 @@ jobs:
 
       - name: tofu validate, every stack
         run: |
-          for s in bootstrap org security app probe sandbox; do
+          for s in bootstrap org security app eu probe sandbox; do
             echo "::group::$s"
             (cd "infra/$s" && tofu init -backend=false -input=false >/dev/null && tofu validate)
             echo "::endgroup::"
@@ -75,6 +75,18 @@ jobs:
             dir: app
             account: staging
             workspace: staging
+          # Stage 5: the EU stack, production and staging, and the sandbox's
+          # EU workspace.
+          - stack: eu
+            account: app
+          - stack: staging-eu
+            dir: eu
+            account: staging
+            workspace: staging
+          - stack: sandbox-eu
+            dir: sandbox
+            account: sandbox
+            workspace: eu
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -11,10 +11,12 @@ import (
 	"time"
 
 	"github.com/paymanprime/rating_pqc/evidence"
+	"github.com/paymanprime/rating_pqc/freecheck"
 	"github.com/paymanprime/rating_pqc/internal/jobq"
 	"github.com/paymanprime/rating_pqc/monitor"
 	"github.com/paymanprime/rating_pqc/report"
 	"github.com/paymanprime/rating_pqc/score"
+	"github.com/paymanprime/rating_pqc/store"
 	"github.com/paymanprime/rating_pqc/tenancy"
 	"github.com/paymanprime/rating_pqc/webhook"
 )
@@ -39,9 +41,11 @@ type Deps struct {
 	Mail    Mailer
 	BaseURL string
 	Bank    *evidence.Bank
-	Method  *score.Method // default method 0.9
-	Now     func() time.Time
-	Log     *slog.Logger
+	Method  *score.Method // tests: one method, no preview
+	// Dates overrides the global flags' method 1.1 dates (tests).
+	Dates *Schedule
+	Now   func() time.Time
+	Log   *slog.Logger
 }
 
 func (d *Deps) now() time.Time {
@@ -58,21 +62,86 @@ func (d *Deps) bank() *evidence.Bank {
 	return evidence.Default()
 }
 
-// methodFor is the method a tenant's ratings use: 1.0 once its "method10"
-// flag is on (R2), 0.9 before. A Deps.Method set in tests wins.
-func (d *Deps) methodFor(ctx context.Context, tx *sql.Tx, tenant string) (score.Method, error) {
+// Schedule is a coming method's notice period and the time it comes into
+// force (Stage 5 plan, "Notice procedure"): global settings, admin flags
+// method11_notice and method11_from. A zero time is not set.
+type Schedule struct {
+	Notice, From time.Time
+}
+
+// Previewing reports whether at falls in the notice period.
+func (s Schedule) Previewing(at time.Time) bool {
+	return !s.Notice.IsZero() && !s.From.IsZero() && !at.Before(s.Notice) && at.Before(s.From)
+}
+
+// InForce reports whether the method is in force at at.
+func (s Schedule) InForce(at time.Time) bool { return !s.From.IsZero() && !at.Before(s.From) }
+
+// ReadSchedule reads method 1.1's dates from the global flags.
+func ReadSchedule(ctx context.Context, q store.Querier) (Schedule, error) {
+	var s Schedule
+	for _, f := range []struct {
+		name string
+		t    *time.Time
+	}{{"method11_notice", &s.Notice}, {"method11_from", &s.From}} {
+		var v *time.Time
+		err := freecheck.Flag(ctx, q, f.name, &v)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return s, fmt.Errorf("ratings: flag %s: %w", f.name, err)
+		}
+		if v != nil {
+			*f.t = v.UTC()
+		}
+	}
+	if !s.Notice.IsZero() && !s.From.IsZero() && !s.Notice.Before(s.From) {
+		return Schedule{}, errors.New("ratings: method11_notice must come before method11_from")
+	}
+	return s, nil
+}
+
+func (d *Deps) schedule(ctx context.Context, q store.Querier) (Schedule, error) {
+	if d.Dates != nil {
+		return *d.Dates, nil
+	}
+	return ReadSchedule(ctx, q)
+}
+
+// methodFor is the method a tenant's ratings use at a time, and the method
+// previewed beside it, if any: 1.1 for every tenant once in force; before
+// that 1.0 once the tenant's "method10" flag is on (R2), else 0.9; during
+// 1.1's notice period, 1.1 is computed beside the method in force. A
+// Deps.Method set in tests wins and previews nothing.
+func (d *Deps) methodFor(ctx context.Context, tx *sql.Tx, tenant string, at time.Time) (score.Method, *Preview, error) {
 	if d.Method != nil {
-		return *d.Method, nil
+		return *d.Method, nil, nil
+	}
+	sch, err := d.schedule(ctx, tx)
+	if err != nil {
+		return score.Method{}, nil, err
+	}
+	if sch.InForce(at) {
+		return score.Method11(), nil, nil
 	}
 	var on bool
-	err := tx.QueryRowContext(ctx, `SELECT enabled FROM pqr.tenant_flag WHERE tenant_id = $1 AND flag = 'method10'`, tenant).Scan(&on)
+	err = tx.QueryRowContext(ctx, `SELECT enabled FROM pqr.tenant_flag WHERE tenant_id = $1 AND flag = 'method10'`, tenant).Scan(&on)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return score.Method{}, err
+		return score.Method{}, nil, err
 	}
+	m := score.Method09()
 	if on {
-		return score.Method10(), nil
+		m = score.Method10()
 	}
-	return score.Method09(), nil
+	var pv *Preview
+	if sch.Previewing(at) {
+		pv = &Preview{Method: score.Method11(), From: sch.From}
+	}
+	return m, pv, nil
+}
+
+// Preview is a coming method, computed beside the one in force.
+type Preview struct {
+	Method score.Method
+	From   time.Time
 }
 
 type pair struct {
@@ -103,6 +172,15 @@ func (d *Deps) Register(q *jobq.Queue) {
 	q.Kinds[KindRescoreDaily] = jobq.Kind{Handler: d.rescoreDaily, Timeout: 10 * time.Minute}
 	q.Kinds[KindNotify] = jobq.Kind{Handler: d.notify, Timeout: time.Minute, MaxAttempts: 6}
 	q.Kinds[KindEventPublished] = jobq.Kind{Handler: d.eventPublished, Timeout: time.Minute}
+	q.Kinds[KindMethodNotice] = jobq.Kind{Handler: d.methodNotice, Timeout: time.Minute, MaxAttempts: 6}
+	q.Kinds[KindMethodLetter] = jobq.Kind{Handler: d.methodLetter, Timeout: time.Minute, MaxAttempts: 6}
+}
+
+func (d *Deps) log() *slog.Logger {
+	if d.Log != nil {
+		return d.Log
+	}
+	return slog.Default()
 }
 
 // EventArgs names a published event.

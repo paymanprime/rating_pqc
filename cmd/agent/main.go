@@ -56,7 +56,7 @@ func run(log *slog.Logger) error {
 	defer app.Close()
 	ag := app.Agent()
 	if ag == nil {
-		return errors.New("no model configured: set PQR_MODEL_API, PQR_MODEL_URL, PQR_MODEL_NAME and PQR_MODEL_KEY")
+		return errors.New("no model configured: set PQR_MODEL_API, PQR_MODEL_URL, PQR_MODEL_NAME and PQR_MODEL_KEY (or PQR_MODEL_API=bedrock and PQR_MODEL_NAME)")
 	}
 	host, _ := os.Hostname()
 	q := &jobq.Queue{DB: app.Deps.DB, Worker: "agent-" + host, Workers: 2, Log: log}

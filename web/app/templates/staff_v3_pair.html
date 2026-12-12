@@ -1,6 +1,6 @@
 {{template "head" .}}
 {{$d := .Data}}
-<h1>Pair {{$d.Position}} of {{$d.Of}} <small>{{$d.Run}} · {{$d.Stratum}}</small></h1>
+<h1>Pair {{$d.Position}} of {{$d.Of}} <small>{{$d.Run}}{{if ne $d.Run "double"}} · {{$d.Stratum}}{{end}}</small></h1>
 <h2>{{$d.Q.ID}}: {{$d.Q.Topic}}</h2>
 <p>{{$d.Q.Question}}</p>
 <dl class="rubric"><dt>1 (meets)</dt><dd>{{$d.Q.Rubric.Meets}}</dd><dt>0.5 (partly)</dt><dd>{{$d.Q.Rubric.Partly}}</dd><dt>0 (does not)</dt><dd>{{$d.Q.Rubric.DoesNot}}</dd></dl>

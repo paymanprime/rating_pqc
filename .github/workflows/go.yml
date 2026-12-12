@@ -66,6 +66,14 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends poppler-utils libreoffice-writer-nogui libreoffice-calc-nogui
           echo "PQR_REQUIRE_SOFFICE=1" >> "$GITHUB_ENV"
 
+      - name: DNSSEC lab, BIND signing and validating real zones (Stage 5, method 1.1)
+        run: |
+          sudo apt-get install -y -q --no-install-recommends bind9 bind9-utils bind9-dnsutils
+          sudo cp /usr/sbin/named /usr/local/sbin/named-lab
+          sudo NAMED=/usr/local/sbin/named-lab sh lab/dnssec/setup.sh /tmp/dnslab
+          echo "PQR_DNSLAB=127.0.0.1:5302" >> "$GITHUB_ENV"
+          echo "PQR_REQUIRE_DNSLAB=1" >> "$GITHUB_ENV"
+
       - name: Python's cryptography with ML-DSA, for the pack verifier (W-09)
         run: |
           python3 -m venv "$RUNNER_TEMP/py"
@@ -137,6 +145,10 @@ jobs:
           ./verify/config FuzzParseExport
           ./verify/cmvp FuzzParse
           ./web/webauthn FuzzParse
+          ./probe/mtc FuzzAvailable
+          ./probe/mtc FuzzClassify
+          ./probe/samlmeta FuzzParse
+          ./probe/idpfind FuzzFromHTML
           LIST
 
       - name: probing.txt expires at least 90 days ahead
@@ -175,3 +187,43 @@ jobs:
 
       - name: Scoring engine, planner, monitoring classes and conversion checks, natively on arm64
         run: go test -count=1 ./score/ ./monitor/sched/ ./probe/probemsg/ ./evidence/
+
+  # Stage 5 (X-07): two PostgreSQL clusters stand in for the US and EU
+  # stacks; every migration is applied to both, each publishes its shared
+  # tables and subscribes to the other's with origin = none, and the test
+  # checks that observations and the directory cross, tenant rows do not,
+  # nothing loops, and the residency guard is clean.
+  residency:
+    name: residency, two regions
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+
+      - name: Two clusters with logical replication
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends postgresql-16
+          BIN=/usr/lib/postgresql/16/bin sh scripts/residency-clusters.sh start "$RUNNER_TEMP/pqr-residency" >> "$GITHUB_ENV"
+
+      - name: Replication between the regions and the guard
+        env:
+          PQR_REQUIRE_RESIDENCY: "1"
+        run: go test -count=1 -run 'TestReplication' -v ./residency
+
+      # Stage 5 (O-1, X-10): the restore drill rehearsed on PostgreSQL 16:
+      # a base backup, archived WAL, recovery to a named point after a
+      # destructive mistake, and the checksums compared.
+      - name: Restore drill, rehearsed
+        env:
+          PQR_DRILL_PGBIN: /usr/lib/postgresql/16/bin
+          PQR_REQUIRE_DRILL: "1"
+          PQR_DRILL_ROWS: "300000"
+        run: go test -count=1 -run 'TestRehearsal' -v ./internal/tools/drill

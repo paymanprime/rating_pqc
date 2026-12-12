@@ -199,6 +199,10 @@ type supplierFile struct {
 	Disputes      []disputeRow
 	E4Label       string
 	Method10      bool // the tenant rates by method 1.0
+	// Stage 5: identity providers (method 1.1) and the rating under a
+	// coming method during its notice period.
+	IdPs    []idpRow
+	Preview *previewRow
 }
 
 func (s *Server) supplierFile(c *Call) error {
@@ -283,6 +287,12 @@ func (s *Server) supplierFile(c *Call) error {
 			f.Ratings = append(f.Ratings, r)
 		}
 		rs.Close()
+		if f.IdPs, err = loadIdPs(tx, id); err != nil {
+			return err
+		}
+		if f.Preview, err = loadPreview(tx, c.P.Tenant, id, s.now()); err != nil {
+			return err
+		}
 		rs, err = tx.Query(`SELECT id::text, filename, state, coalesce(pages, 0) FROM pqr.artefact WHERE supplier_id = $1 ORDER BY created_at`, id)
 		if err != nil {
 			return err
@@ -862,6 +872,9 @@ func (s *Server) settings(c *Call) error {
 	if err != nil {
 		return err
 	}
+	if score.Superseded[p.Profile] != "" { // kept, but not offered to anyone else
+		p.Profiles = append([]string{p.Profile}, p.Profiles...)
+	}
 	return c.render("settings", "Settings", p)
 }
 
@@ -869,6 +882,17 @@ func (s *Server) settingsUpdate(c *Call) error {
 	prof := c.R.PostFormValue("profile")
 	if _, err := score.LookupProfile(prof); err != nil {
 		return Bad("Choose one of the profiles.")
+	}
+	if next := score.Superseded[prof]; next != "" {
+		var cur string
+		if err := c.Tx(func(tx *sql.Tx) error {
+			return tx.QueryRow(`SELECT profile FROM pqr.tenant WHERE id = $1`, c.P.Tenant).Scan(&cur)
+		}); err != nil {
+			return err
+		}
+		if cur != prof {
+			return Bad("That profile is superseded by %s; choose one of the profiles offered.", next)
+		}
 	}
 	z, err := strconv.ParseFloat(c.R.PostFormValue("z"), 64)
 	if err != nil || z <= 0 || z > 50 {

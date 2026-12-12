@@ -4,9 +4,33 @@ One repository for the code, infrastructure, policies, runbooks and evidence
 scripts of the third-party post-quantum readiness rating. It is built in the
 stages of the engineering, build and deployment plan of 10 December 2026.
 
-**Status: Stage 4 (verified evidence, R2) is built on Stage 3 (monitoring
-and scoring, R1), Stage 2 (probe set R0.1), Stage 1 (the free check) and
-Stage 0 (foundations).** Stage 4 lets a supplier prove its claims instead of
+**Status: Stage 5 (assurance and Europe) is built on Stage 4 (verified
+evidence, R2), Stage 3 (monitoring and scoring, R1), Stage 2 (probe set
+R0.1), Stage 1 (the free check) and Stage 0 (foundations).** Stage 5 adds
+method 1.1, which scores the keys that sign a supplier's identity tokens and
+its DNS zone, detects Merkle Tree Certificates and brings the NIST IR 8547
+profile, announced with a back-test and individual notices. It adds a
+European stack in eu-central-1 that keeps European tenants' data there and
+shares only public observations and the region directory with the US,
+guarded on every migration; requests reaching the wrong stack are redirected
+or answered 421. Buyers can push grades and actions into ServiceNow. An
+evidence analyst grades the queue, a signer re-grades a 10% blind sample
+weekly, and SOC 2's control matrix, restore drills, a disclosure policy and
+standing tests in stable Chrome round out the operations.
+
+- Stage 5: [`docs/stage5/manual-steps.md`](docs/stage5/manual-steps.md),
+  [`docs/stage5/acceptance.md`](docs/stage5/acceptance.md) (X-01 to X-11),
+  [`docs/stage5/decisions.md`](docs/stage5/decisions.md),
+  [`docs/stage5/configuration.md`](docs/stage5/configuration.md), the bug
+  bounty's scope [`docs/policy/bug-bounty.md`](docs/policy/bug-bounty.md),
+  and the runbooks [`residency`](docs/runbooks/residency.md),
+  [`eu-migration`](docs/runbooks/eu-migration.md),
+  [`restore-drill`](docs/runbooks/restore-drill.md),
+  [`connector`](docs/runbooks/connector.md),
+  [`method-notice`](docs/runbooks/method-notice.md) and
+  [`double-grading`](docs/runbooks/double-grading.md).
+
+Stage 4 lets a supplier prove its claims instead of
 asserting them: a signed handshake from a container the supplier runs (E4),
 a CycloneDX CBOM, a server configuration or a CMVP certificate checked
 against what we observe (E3), and an extraction agent that proposes answers
@@ -127,7 +151,7 @@ images, and daily reference-data jobs checked against published counts.
 | `refdata` | Job runner: raw bytes stored by SHA-256, invariants, last good copy, freshness metrics |
 | `internal/awsapi`, `internal/denylistpub` | Small AWS client (SigV4); the deny-list publishing task |
 | `web/responder` | The responder's handlers, certificate reloading and our own chain rules |
-| `store/migrations` | SQL migrations: Stage 0's reference-data tables, Stage 1's free check, Stage 2's probe set, codec observations and records, Stage 3's tenancy schema and policies (0004), monitoring (0005) and ratings (0006), Stage 4's evidence, disputes, exports, API and sign-in (0007) |
+| `store/migrations` | SQL migrations: Stage 0's reference-data tables, Stage 1's free check, Stage 2's probe set, codec observations and records, Stage 3's tenancy schema and policies (0004), monitoring (0005) and ratings (0006), Stage 4's evidence, disputes, exports, API and sign-in (0007), Stage 5's method 1.1 and residency (0008), connector (0009) and double grading (0010) |
 | `tenancy` | Stage 3: principals, the per-transaction context, the audit chain, and the database isolation matrix (U-01) |
 | `web/app` | Stage 3: the buyer app (`/app/`), the supplier portal (`/portal/`), the signer's grading queue (`/staff/`), sign-in by email link, the triage list |
 | `evidence` | Stage 3: the question bank, supplier import and attribution, campaigns and reminders, upload and mail events |
@@ -146,7 +170,12 @@ images, and daily reference-data jobs checked against published counts.
 | `web/api`, `web/api/apiauth`, `webhook` | Stage 4: the REST API (OpenAPI 3.1), keys, rate limits, signed webhooks |
 | `web/webauthn` | Stage 4: passkeys (WebAuthn) |
 | `internal/tools/validation`, `internal/tools/ourcbom` | Stage 4: V3 (blind grading), V5, V6 (the Chrome harness), V7; our own CBOM (`admin cbom`) |
-| `infra/` | OpenTofu stacks: `bootstrap`, `org`, `security`, `app` (production, and staging as a workspace), `probe`, `sandbox`, and modules |
+| `score` (method 1.1), `probe/dnskey`, `probe/samlmeta`, `probe/idpfind`, `probe/mtc` | Stage 5: method 1.1 with token-signing and DNSSEC key sets, the NIST IR 8547 profile; the DNSSEC, SAML metadata and identity-provider readers; the MTC detector |
+| `residency`, `region`, `internal/tools/tenants` (move) | Stage 5: what crosses between the stacks and its guard; region routing; moving a tenant between the stacks |
+| `connector` | Stage 5: the ServiceNow connector |
+| `grading` | Stage 5: double grading's sample and weekly agreement |
+| `internal/tools/drill`, `compliance/controls` | Stage 5: the restore drill and its rehearsal; the SOC 2 control matrix and evidence freshness |
+| `infra/` | OpenTofu stacks: `bootstrap`, `org`, `security`, `app` (production, and staging as a workspace), `eu` (Stage 5's European stack, likewise), `probe`, `sandbox` (with an `eu` workspace), and modules |
 | `deploy/scanner/scanner.json` | The scanner identity (description, contacts, Expires) |
 | `scripts/` | Acceptance-test and evidence scripts, expiry checks |
 | `docs/` | Policies, runbooks, the counsel brief, the email production-access request |
@@ -202,7 +231,7 @@ KMS key. Apply order and the manual steps around it are in
 
 | Workflow | Runs on | Does |
 |---|---|---|
-| `go` | every pull request and push | gofmt, vet, staticcheck, race tests with PostgreSQL 17, Poppler, LibreOffice, Chrome, Python's ML-DSA and the pinned Typst, golden ClientHello and mutation check on Go 1.27.5, the scoring engine under arm64 emulation, short fuzz runs on every untrusted-input parser, probing.txt expiry; an `arm64` job runs the engine natively |
+| `go` | every pull request and push | gofmt, vet, staticcheck, race tests with PostgreSQL 17, Poppler, LibreOffice, Chrome, Python's ML-DSA, the pinned Typst and BIND (the DNSSEC lab), golden ClientHello and mutation check on Go 1.27.5, the scoring engine under arm64 emulation, short fuzz runs on every untrusted-input parser, probing.txt expiry; an `arm64` job runs the engine natively; a `residency` job runs two PostgreSQL 16 clusters with logical replication and rehearses the restore drill |
 | `vuln` | every pull request; nightly | govulncheck |
 | `infra` | changes to `infra/` | `tofu fmt`, `validate`, misconfiguration scan (exceptions written in `infra/.checkov.yaml`); plans with `ci-plan` once AWS is ready |
 | `build` | push to `main` (approval) | reproducible images with ko, CycloneDX SBOM, cosign signatures with a KMS key, immutable tags; the supplier's container for arm64 and amd64 in the public registry, signed and attested |
@@ -210,6 +239,7 @@ KMS key. Apply order and the manual steps around it are in
 | `lab` | every pull request (runs the lab when probes, classifier or lab change); push to `main`; nightly | builds the lab's images from pinned sources and runs configurations 1 to 47 against their expected files (32 to 40 gate from Stage 3; 41 to 47 and the configuration exports from Stage 4) |
 | `agent` | changes to the agent or its corpus | the adversarial corpus against the configured model (W-07) |
 | `nightly` | 02:00 UTC | drift plans, baseline check, expiry checks, ten-minute fuzz runs, 2,000 random hierarchies, the static OpenSSL cross-build and the V1(b) harness against OpenSSL 3.6 |
+| `standing` | Mondays; nightly | each dated rule's lab chain in the runner's stable Chrome against the recorded expectation; the DNSSEC lab, SAML and identity-provider fixtures and the MTC detector (with live endpoints once configured) |
 | `refresh-pins` | weekly | Public Suffix List, base image digests (ko's and the lab's), AMIs, as a pull request |
 
 Jobs that need AWS run only when the repository variable `AWS_READY` is

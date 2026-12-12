@@ -1,0 +1,76 @@
+{{template "head" .}}
+{{$d := .Data}}
+<h1>Risk-platform connector</h1>
+<p>The connector writes each matched supplier's grade, triage class and open actions into your ServiceNow instance: one score record per vendor, and one issue per open action, closed when the action is done. It reads your vendor list every hour, matches a vendor to a supplier when the vendor's website is on the supplier's domain, and asks you about the rest. It only writes records it made itself (its source name marks them), and never writes the same record twice.</p>
+{{if not $d.Running}}<div class="notice"><p>Connectors are paused for every customer while we look into a problem: what you set up here is kept, and runs again when they resume.</p></div>{{end}}
+
+{{with $d.C}}
+<h2>Status</h2>
+<table class="list">
+<tr><th>Instance</th><td>{{.Base}} as <code>{{.ClientID}}</code>{{if .Disabled.Valid}} — <strong>off since {{date .Disabled}}</strong>{{end}}</td></tr>
+<tr><th>Last pass</th><td>{{if .LastRun.Valid}}{{date .LastRun}}{{if .LastError}}: <strong>{{.LastError}}</strong>{{else}}, completed{{end}}{{else}}not yet{{end}}</td></tr>
+<tr><th>Vendors read</th><td>{{.Read}} of the {{.Total}} your instance counts{{if lt .Read .Total}} (records your instance's access controls hide from the connector's user are not read){{end}}</td></tr>
+<tr><th>Matched</th><td>{{.Matched}}; written in the last pass: {{.Written}}</td></tr>
+<tr><th>Waiting for you</th><td>{{.Review}} to match{{if .Parked}}, <strong>{{.Parked}} refused by your instance</strong>{{end}}</td></tr>
+</table>
+<form method="post" action="/app/settings/connector/sync" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Run a pass now</button></form>
+<form method="post" action="/app/settings/connector/disable" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+{{if .Disabled.Valid}}<input type="hidden" name="on" value="1"><button>Turn on</button>{{else}}<button class="link">Turn off</button>{{end}}</form>
+{{end}}
+
+{{if $d.Review}}
+<h2>Vendors to match</h2>
+<p>These vendors' websites are on no supplier's domain on your list, or on more than one. Choose the supplier, or ignore the vendor.</p>
+<table class="list"><tr><th>Vendor</th><th>Website</th><th></th></tr>
+{{range $d.Review}}<tr><td>{{.Name}}</td><td>{{.Website}}</td><td>
+<form method="post" action="/app/settings/connector/vendors/{{.ID}}" class="row"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+<select name="supplier"><option value="ignore">Ignore this vendor</option>{{range $d.Suppliers}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select>
+<button>Record</button></form></td></tr>{{end}}
+</table>
+{{end}}
+
+{{if $d.Parked}}
+<h2>Refused by your instance</h2>
+<p>Your instance refused these vendors' records (for example a required field, a business rule or a permission). Fix it there, then try again.</p>
+<table class="list"><tr><th>Vendor</th><th>Supplier</th><th>What the instance said</th><th></th></tr>
+{{range $d.Parked}}<tr><td>{{.Name}}</td><td>{{.SupplierName}}</td><td>{{.Error}}</td><td>
+<form method="post" action="/app/settings/connector/vendors/{{.ID}}" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="supplier" value="retry"><button class="link">Try again</button></form></td></tr>{{end}}
+</table>
+{{end}}
+
+{{if $d.Decided}}
+<h3>Your decisions</h3>
+<table class="list"><tr><th>Vendor</th><th>Decision</th><th></th></tr>
+{{range $d.Decided}}<tr><td>{{.Name}}</td><td>{{if eq .State "ignored"}}ignored{{else}}{{.SupplierName}}{{end}}</td><td>
+<form method="post" action="/app/settings/connector/vendors/{{.ID}}" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="supplier" value="review"><button class="link">Undo</button></form></td></tr>{{end}}
+</table>
+{{end}}
+
+<h2>{{if $d.C}}Change the set-up{{else}}Set up{{end}}</h2>
+<p>Your ServiceNow administrator makes an OAuth client (client-credentials grant) whose user has a role that can read the vendor table and write the score and issue tables below, and nothing else. They can revoke it at any time. The client secret is kept encrypted in this region and never shown again.</p>
+<form method="post" action="/app/settings/connector">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>Instance address <input name="base_url" type="url" required maxlength="200" size="40" placeholder="https://acme.service-now.com" value="{{with $d.C}}{{.Base}}{{end}}"></label>
+<label>OAuth client ID <input name="client_id" required maxlength="200" size="40" value="{{with $d.C}}{{.ClientID}}{{end}}"></label>
+<label>OAuth client secret <input name="client_secret" type="password" maxlength="1024" size="40" autocomplete="new-password" {{if not $d.C}}required{{else}}placeholder="unchanged"{{end}}></label>
+<label>Source name on our records <input name="source" maxlength="40" value="{{with $d.C}}{{.Source}}{{else}}pqr{{end}}"></label>
+<h3>Tables and fields</h3>
+<p>The defaults are ServiceNow Third-party Risk Management's; confirm each on your instance.</p>
+{{$m := $d.Mapping}}
+<label>Vendor table <input name="vendor_table" value="{{$m.VendorTable}}" maxlength="80"></label>
+<label>Vendor query <input name="vendor_query" value="{{$m.VendorQuery}}" maxlength="500" size="40"></label>
+<label>Score table <input name="score_table" value="{{$m.ScoreTable}}" maxlength="80" size="36"></label>
+<label>Issue table <input name="issue_table" value="{{$m.IssueTable}}" maxlength="80" size="36"></label>
+<label>Field naming the vendor <input name="vendor_ref" value="{{$m.VendorRef}}" maxlength="80"></label>
+<label>Field naming our source <input name="source_field" value="{{$m.SourceField}}" maxlength="80"></label>
+{{range $d.Fields}}<label>Score field: {{.}} <input name="score_{{.}}" value="{{index $m.ScoreFields .}}" maxlength="80"></label>{{end}}
+<label>Issue key field <input name="issue_key_field" value="{{$m.IssueKeyField}}" maxlength="80"></label>
+<label>Issue title field <input name="issue_title_field" value="{{$m.IssueTitleField}}" maxlength="80"></label>
+<label>Issue state field <input name="issue_state_field" value="{{$m.IssueStateField}}" maxlength="80"></label>
+<label>Open state value <input name="issue_open_value" value="{{$m.IssueOpenValue}}" maxlength="40" size="8"></label>
+<label>Closed state value <input name="issue_closed_value" value="{{$m.IssueClosedValue}}" maxlength="40" size="8"></label>
+<p><button>Save</button></p>
+</form>
+{{template "foot" .}}

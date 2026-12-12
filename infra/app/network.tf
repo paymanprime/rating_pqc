@@ -70,6 +70,17 @@ resource "aws_route_table" "private" {
     cidr_block     = "0.0.0.0/0"
     nat_gateway_id = aws_nat_gateway.this.id
   }
+
+  # Stage 5: the EU stack's VPC over the peering connection it made, once
+  # that connection is active (stage5.tf), for the databases' replication.
+  dynamic "route" {
+    for_each = local.eu_peering == null ? [] : [local.eu_peering]
+
+    content {
+      cidr_block                = local.cfg.stage5.eu.vpc_cidr
+      vpc_peering_connection_id = route.value
+    }
+  }
 }
 
 resource "aws_route_table_association" "public" {

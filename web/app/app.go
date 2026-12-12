@@ -32,6 +32,7 @@ import (
 
 	"github.com/paymanprime/rating_pqc/evidence"
 	"github.com/paymanprime/rating_pqc/internal/awsapi"
+	"github.com/paymanprime/rating_pqc/region"
 	"github.com/paymanprime/rating_pqc/report"
 	"github.com/paymanprime/rating_pqc/tenancy"
 )
@@ -91,9 +92,24 @@ type Server struct {
 	// V3Graders are staff who may use only the blind-grading view (V3's
 	// outside grader).
 	V3Graders map[string]bool
-	Bank      *evidence.Bank
-	Now       func() time.Time
-	Log       *slog.Logger
+	// Analysts are staff who grade the queue (Stage 5, the evidence
+	// analyst): a grade of theirs that would move a band waits for a
+	// signer; they may not confirm verified grades, resolve
+	// contradictions or act on disputes.
+	Analysts map[string]bool
+	// SampleKey picks the analysts' grades a signer grades again, blind
+	// (grading.Selected); nil turns double grading off.
+	SampleKey []byte
+	// Region is this stack's region and the others' addresses (Stage 5): a
+	// tenant that lives elsewhere is redirected there, never served.
+	Region region.Config
+	// ConnectorKey seals the risk-platform connector's client secrets; by
+	// default derived from the token key (the worker opens them with the
+	// same key).
+	ConnectorKey []byte
+	Bank         *evidence.Bank
+	Now          func() time.Time
+	Log          *slog.Logger
 
 	tmpl    *template.Template
 	limiter *limiter
@@ -202,7 +218,8 @@ func Bad(format string, a ...any) error {
 func (s *Server) Routes() []Route {
 	var rs []Route
 	for _, g := range [][]Route{s.signinRoutes(), s.buyerRoutes(), s.triageRoutes(), s.portalRoutes(), s.staffRoutes(),
-		s.evidenceRoutes(), s.disputeRoutes(), s.exportRoutes(), s.apiRoutes(), s.passkeyRoutes(), s.ssoRoutes(), s.v3Routes()} {
+		s.evidenceRoutes(), s.disputeRoutes(), s.exportRoutes(), s.apiRoutes(), s.passkeyRoutes(), s.ssoRoutes(), s.v3Routes(),
+		s.idpRoutes(), s.connectorRoutes()} {
 		rs = append(rs, g...)
 	}
 	return rs
@@ -274,6 +291,10 @@ func (s *Server) serve(rt Route, w http.ResponseWriter, r *http.Request) {
 			s.v3Refuse(w, r, c)
 			return
 		}
+		if s.analystBarred(c, rt) {
+			s.analystRefuse(w, r, c)
+			return
+		}
 	} else if rt.Who != Public {
 		if !s.loadSession(c) {
 			if r.Method == http.MethodGet {
@@ -281,6 +302,9 @@ func (s *Server) serve(rt Route, w http.ResponseWriter, r *http.Request) {
 			} else {
 				s.page(w, http.StatusUnauthorized, "error", view{Title: "Signed out", Error: "Your session has ended. Sign in again."})
 			}
+			return
+		}
+		if c.P.Tenant != "" && !s.inRegion(c) {
 			return
 		}
 		if !rt.Who.allows(c.P.Role) {
@@ -314,6 +338,31 @@ func (s *Server) serve(rt Route, w http.ResponseWriter, r *http.Request) {
 	if err := rt.H(c); err != nil {
 		s.fail(c, err)
 	}
+}
+
+// inRegion reports whether the caller's tenant lives in this stack's
+// region. If not, a GET is redirected to the same page in its region, any
+// other request is answered 421 with a link; the tenant's rows here (kept
+// for seven days after a move) are never served.
+func (s *Server) inRegion(c *Call) bool {
+	r, base, err := s.Region.Elsewhere(c.R.Context(), s.DB, c.P.Tenant)
+	if err != nil {
+		s.fail(c, err)
+		return false
+	}
+	if r == "" {
+		return true
+	}
+	if base != "" && c.R.Method == http.MethodGet {
+		http.Redirect(c.W, c.R, base+c.R.URL.RequestURI(), http.StatusTemporaryRedirect)
+		return false
+	}
+	msg := "Your organisation's data is held in another region."
+	if base != "" {
+		msg += " Continue at " + base + "/app/."
+	}
+	s.page(c.W, http.StatusMisdirectedRequest, "error", view{Title: "Another region", Error: msg})
+	return false
 }
 
 func (s *Server) fail(c *Call, err error) {

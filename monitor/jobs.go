@@ -49,6 +49,8 @@ func (d *Deps) Register(q *jobq.Queue) {
 	q.Kinds[KindPlan] = jobq.Kind{Handler: d.plan, Timeout: 10 * time.Minute, MaxAttempts: 5}
 	q.Kinds[KindDispatch] = jobq.Kind{Handler: d.dispatch, Timeout: 2 * time.Minute, MaxAttempts: 1}
 	q.Kinds[KindIngest] = jobq.Kind{Handler: d.ingest, Timeout: 2 * time.Minute}
+	q.Kinds[KindShared] = jobq.Kind{Handler: d.shared, Timeout: 2 * time.Minute, MaxAttempts: 1}
+	q.Kinds[KindResidencyGuard] = jobq.Kind{Handler: d.residencyGuard, Timeout: time.Minute, MaxAttempts: 1}
 }
 
 // Schedule queues this minute's dispatch, today's plan (once: the plan of a
@@ -56,6 +58,12 @@ func (d *Deps) Register(q *jobq.Queue) {
 func (d *Deps) Schedule(ctx context.Context) error {
 	now := d.now().UTC()
 	if _, err := jobq.Insert(ctx, d.DB, KindDispatch, now.Truncate(time.Minute).Format(time.RFC3339), struct{}{}, time.Time{}); err != nil {
+		return err
+	}
+	if _, err := jobq.Insert(ctx, d.DB, KindShared, now.Truncate(time.Minute).Format(time.RFC3339), struct{}{}, time.Time{}); err != nil {
+		return err
+	}
+	if _, err := jobq.Insert(ctx, d.DB, KindResidencyGuard, now.Truncate(time.Hour).Format(time.RFC3339), struct{}{}, time.Time{}); err != nil {
 		return err
 	}
 	days := []time.Time{now}

@@ -151,6 +151,13 @@ func Prove(addr, name string, challenge [32]byte, timeout time.Duration) (*Recor
 
 // ProveConn runs the evidence handshake over an open connection.
 func ProveConn(c net.Conn, name string, challenge [32]byte) (*Record, error) {
+	return ProveConnExt(c, name, challenge, nil)
+}
+
+// ProveConnExt is ProveConn with extra ClientHello extensions. The Merkle
+// Tree Certificate detector uses it to send trust_anchors and then reads the
+// flight with record.Inspect; evidence never carries extra extensions.
+func ProveConnExt(c net.Conn, name string, challenge [32]byte, extra []hello.Extension) (*Record, error) {
 	t := &tap{c: c}
 	keys := map[hello.Group]*hello.KeyPair{}
 	for _, g := range Offer[:2] {
@@ -163,7 +170,7 @@ func ProveConn(c net.Conn, name string, challenge [32]byte) (*Record, error) {
 	var sid [32]byte
 	rand.Read(sid[:])
 	spec := hello.Spec{ServerName: name, Versions: []uint16{hello.VersionTLS13}, Groups: Offer, Shares: Offer[:2],
-		Random: &challenge, Keys: keys, SessionID: &sid, CipherSuites: []uint16{0x1301, 0x1302}}
+		Random: &challenge, Keys: keys, SessionID: &sid, CipherSuites: []uint16{0x1301, 0x1302}, Extra: extra}
 	ch1, err := hello.Build(spec)
 	if err != nil {
 		return nil, err

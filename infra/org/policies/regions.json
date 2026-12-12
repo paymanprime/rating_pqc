@@ -2,7 +2,7 @@
   "Version": "2012-10-17",
   "Statement": [
     {
-      "Sid": "OnlyThreeRegions",
+      "Sid": "OnlyFourRegions",
       "Effect": "Deny",
       "NotAction": [
         "iam:*",
@@ -27,7 +27,9 @@
         "billing:*",
         "payments:*",
         "tax:*",
-        "s3:ListAllMyBuckets"
+        "s3:ListAllMyBuckets",
+        "bedrock:InvokeModel",
+        "bedrock:InvokeModelWithResponseStream"
       ],
       "Resource": "*",
       "Condition": {
@@ -35,8 +37,31 @@
           "aws:RequestedRegion": [
             "us-east-1",
             "us-west-2",
-            "eu-central-1"
+            "eu-central-1",
+            "eu-west-1"
           ]
+        }
+      }
+    },
+    {
+      "Sid": "ModelsElsewhereOnlyThroughTheEUProfile",
+      "Effect": "Deny",
+      "Action": [
+        "bedrock:InvokeModel",
+        "bedrock:InvokeModelWithResponseStream"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "StringNotEquals": {
+          "aws:RequestedRegion": [
+            "us-east-1",
+            "us-west-2",
+            "eu-central-1",
+            "eu-west-1"
+          ]
+        },
+        "ArnNotLike": {
+          "bedrock:InferenceProfileArn": "arn:aws:bedrock:eu-central-1:*:inference-profile/eu.*"
         }
       }
     }

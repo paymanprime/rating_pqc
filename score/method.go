@@ -29,7 +29,22 @@ type Method struct {
 	RhoContra float64    // reliability of other claims on a contradicted artefact
 	// DiscoveredOmega caps the role weight of an endpoint discovery found
 	// until a buyer confirms its role (method 1.0); 0 means no cap (0.9).
+	// From 1.1 it caps an authentication asset the buyer has not declared.
 	DiscoveredOmega float64
+
+	// Assets: token-signing and DNSSEC key sets join dimension 2 (method
+	// 1.1). Earlier methods ignore them and say so (ASSETSUNSCORED).
+	Assets bool
+	// From method 1.1, a DNSSEC zone counts in dimension 2 only if its level
+	// is at most DNSSECPenaltyMax (an algorithm already disallowed) or at
+	// least DNSSECCreditMin (post-quantum). Between the two it is reported
+	// (DNSSECNEUTRAL) and left out, so that signing a zone with today's
+	// algorithms never lowers a score against leaving it unsigned.
+	DNSSECPenaltyMax, DNSSECCreditMin float64
+	// MTCFinding: an endpoint that offers a Merkle Tree Certificate is
+	// reported (MTCAVAILABLE), with no credit while browsers rely on the
+	// X.509 fallback (method 1.1).
+	MTCFinding bool
 }
 
 type BandEdge struct {
@@ -80,10 +95,25 @@ func Method10() Method {
 	return m
 }
 
+// Method11 is version 1.1 (Stage 5 plan, "Method 1.1"): 1.0 with the keys
+// that sign a supplier's identity tokens and its DNS zone in dimension 2,
+// Merkle Tree Certificates reported, and the NIST IR 8547 profile.
+func Method11() Method {
+	m := Method10()
+	m.Version = "1.1.0"
+	m.Assets = true
+	m.DNSSECPenaltyMax, m.DNSSECCreditMin = 0, 0.85
+	m.MTCFinding = true
+	return m
+}
+
+// Methods lists every method this build can compute, oldest first.
+func Methods() []Method { return []Method{Method09(), Method10(), Method11()} }
+
 // LookupMethod returns a method by the version a rating names, so a stored
 // rating recomputes under the method it was made with.
 func LookupMethod(version string) (Method, error) {
-	for _, m := range []Method{Method09(), Method10()} {
+	for _, m := range Methods() {
 		if m.Version == version {
 			return m, nil
 		}

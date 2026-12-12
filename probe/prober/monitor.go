@@ -12,15 +12,19 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/paymanprime/rating_pqc/probe/codecprobe"
 	"github.com/paymanprime/rating_pqc/probe/denylist"
 	"github.com/paymanprime/rating_pqc/probe/dnskey"
+	"github.com/paymanprime/rating_pqc/probe/idpfind"
 	"github.com/paymanprime/rating_pqc/probe/mailprobe"
+	"github.com/paymanprime/rating_pqc/probe/mtc"
 	"github.com/paymanprime/rating_pqc/probe/oidcprobe"
 	"github.com/paymanprime/rating_pqc/probe/probemsg"
 	"github.com/paymanprime/rating_pqc/probe/record"
+	"github.com/paymanprime/rating_pqc/probe/samlmeta"
 	"github.com/paymanprime/rating_pqc/probe/sshprobe"
 	"github.com/paymanprime/rating_pqc/probe/tlsconfig"
 	"github.com/paymanprime/rating_pqc/probe/tlsprobe"
@@ -33,6 +37,10 @@ type Monitor struct {
 	Helo       string        // EHLO name; default mailprobe.Helo
 	SSHVersion string        // SSH version string; default sshprobe.ClientVersion
 	Timeout    time.Duration // per SSH, mail, DNS or HTTP exchange; default 15 s
+	// MTC is the Merkle Tree Certificate detector's configuration (Stage 5,
+	// PQR_MTC): the trust_anchors code point and the MTC CAs. Unset, MTC
+	// jobs report "not_configured".
+	MTC mtc.Config
 
 	// For tests: Dial replaces the guarded dialer for SSH, mail and the
 	// identity provider's HTTPS; RootCAs replaces the system's roots there.
@@ -203,12 +211,54 @@ func (p *Prober) runMonitor(ctx context.Context, g probemsg.Group, r *probemsg.R
 				fail(probemsg.OutcomeProtocol, err)
 			}
 		case probemsg.ProbeOIDC:
-			res, err := oidcprobe.Probe(ctx, p.oidcClient(dial), "https://"+m.Host, m.Domains)
+			res, err := oidcprobe.Probe(ctx, p.oidcClient(dial), m.URL(), m.Domains)
 			o.OIDC = res
 			if err != nil {
 				out := probemsg.OutcomeProtocol
 				if strings.Contains(err.Error(), "404") || strings.Contains(err.Error(), "discovery") {
 					out = probemsg.OutcomeNoDiscovery
+				}
+				fail(out, err)
+				// Stage 5: a sign-in host that is not itself a provider may
+				// lead to one. Read its sign-in page once (the host's root).
+				if out == probemsg.OutcomeNoDiscovery && m.Path == "" {
+					if found, ferr := idpfind.Find(ctx, p.oidcClient(dial), "https://"+m.Host+"/"); len(found.Candidates) > 0 || ferr == nil {
+						o.IDP = found
+					}
+				}
+			}
+		case probemsg.ProbeSAML:
+			res, err := samlmeta.Fetch(ctx, p.oidcClient(dial), m.URL(), m.Domains, m.Entity)
+			o.SAML = res
+			if err != nil {
+				fail(probemsg.OutcomeProtocol, err)
+			}
+		case probemsg.ProbeMTC:
+			if !p.Monitor.MTC.Configured() {
+				fail(probemsg.OutcomeNotSet, errors.New("no trust_anchors code point or MTC CAs configured on this probe host"))
+				break
+			}
+			// Each of the (at most two) handshakes holds the limiter's grant
+			// until its connection closes.
+			conn := func(ctx context.Context) (net.Conn, error) {
+				release, err := acquire(ctx)
+				if err != nil {
+					return nil, err
+				}
+				c, err := dial(ctx, "tcp", ap.String())
+				if err != nil {
+					release()
+					return nil, err
+				}
+				return &releasingConn{Conn: c, release: release}, nil
+			}
+			res, err := mtc.Detect(p.Monitor.MTC, mtc.ConnDialer(ctx, conn, m.Host, p.Monitor.MTC, p.Monitor.timeout()))
+			o.MTC = res
+			if err != nil {
+				out := probemsg.OutcomeProtocol
+				var ne net.Error
+				if errors.As(err, &ne) {
+					out = connOutcome(err)
 				}
 				fail(out, err)
 			}
@@ -337,4 +387,17 @@ func truncate(s string, n int) string {
 		return s[:n]
 	}
 	return s
+}
+
+// releasingConn gives back a limiter grant when the connection closes.
+type releasingConn struct {
+	net.Conn
+	once    sync.Once
+	release func()
+}
+
+func (c *releasingConn) Close() error {
+	err := c.Conn.Close()
+	c.once.Do(c.release)
+	return err
 }

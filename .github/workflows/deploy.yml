@@ -3,6 +3,14 @@
 # than the author in the production environment, verify every signature
 # against the KMS public key and apply exactly the plans the reviewer saw. A
 # stale plan fails the apply.
+#
+# Stage 5: the EU stack (infra/eu) and the sandbox's EU workspace too. Deploys
+# run region by region, US first, staging first: staging US, staging EU, the
+# sandboxes, production US, production EU, the probe hosts. Each new web and
+# worker task's migrate step runs the residency guard and stops on a
+# violation; after each app stack's apply the guard is run once more in that
+# stack, so a migration reaches production only if the guard is clean in
+# staging in both regions (plan, "Deployment").
 name: deploy
 
 on:
@@ -39,6 +47,21 @@ jobs:
           - stack: probe
             images: '["responder","certrenew","prober","lab"]'
           - stack: sandbox
+            images: '["convert"]'
+          # Stage 5: the EU stack, in production and staging, and the
+          # sandbox's EU converter; the images are the EU registry's replicas.
+          - stack: eu
+            account: app
+            images: '["certrenew","web","worker","admin","agent","packsigner"]'
+          - stack: staging-eu
+            dir: eu
+            account: staging
+            workspace: staging
+            images: '["certrenew","web","worker","admin","agent","packsigner"]'
+          - stack: sandbox-eu
+            dir: sandbox
+            account: sandbox
+            workspace: eu
             images: '["convert"]'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -117,15 +140,34 @@ jobs:
     strategy:
       max-parallel: 1
       matrix:
-        # Staging first, as the rehearsal; then the sandbox, whose queue the
-        # app stack's quarantine events name; then production.
+        # Staging first, as the rehearsal, US then EU; then the sandboxes,
+        # whose queues the app stacks' quarantine events name; then
+        # production, US then EU; then the probe hosts.
         include:
           - stack: staging
             dir: app
             account: staging
             workspace: staging
+            admin: admin
+          - stack: staging-eu
+            dir: eu
+            account: staging
+            workspace: staging
+            admin: admin-eu
+            region: eu-central-1
           - stack: sandbox
+          - stack: sandbox-eu
+            dir: sandbox
+            account: sandbox
+            workspace: eu
+            region: eu-central-1
           - stack: app
+            admin: admin
+          - stack: eu
+            dir: eu
+            account: app
+            admin: admin-eu
+            region: eu-central-1
           - stack: probe
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -155,10 +197,24 @@ jobs:
           cosign-release: v3.1.6
 
       - name: Only images signed by our key
+        env:
+          REGION: ${{ matrix.region || 'us-east-1' }}
         run: |
           key="awskms:///arn:aws:kms:us-east-1:${{ steps.acct.outputs.app }}:alias/image-signing"
+          us="${{ steps.acct.outputs.app }}.dkr.ecr.us-east-1.amazonaws.com"
+          here="${{ steps.acct.outputs.app }}.dkr.ecr.$REGION.amazonaws.com"
+          if [ "$REGION" != us-east-1 ] && [ "$(jq -r .stage5.eu.applied infra/config.json)" != true ]; then
+            echo "the EU stack is built without images until stage5.eu.applied"; exit 0
+          fi
           for ref in $(jq -r '.images[]' "infra/${{ matrix.dir || matrix.stack }}/deploy.tfvars.json"); do
-            cosign verify --key "$key" --insecure-ignore-tlog=true "$ref" > /dev/null
+            # Stage 5: an EU stack runs the EU registry's replica, signature
+            # included; replication takes seconds to minutes after the push.
+            ref=${ref/#"$us"/"$here"}
+            for i in $(seq 1 20); do
+              if cosign verify --key "$key" --insecure-ignore-tlog=true "$ref" > /dev/null; then break; fi
+              [ "$i" = 20 ] && { echo "::error::$ref is not verified (not replicated yet? docs/stage5/manual-steps.md)"; exit 1; }
+              sleep 30
+            done
             echo "verified $ref"
           done
 
@@ -169,7 +225,10 @@ jobs:
 
       - name: Record the running task definitions (for a rollback)
         id: prev
-        if: matrix.stack == 'app'
+        if: matrix.stack == 'app' || matrix.stack == 'eu'
+        env:
+          AWS_REGION: ${{ matrix.region || 'us-east-1' }}
+          AWS_DEFAULT_REGION: ${{ matrix.region || 'us-east-1' }}
         run: |
           for svc in web worker; do
             td=$(aws ecs describe-services --cluster app --services "$svc" --query 'services[0].taskDefinition' --output text 2>/dev/null || echo None)
@@ -185,20 +244,37 @@ jobs:
           tofu workspace select -or-create "$WORKSPACE"
           tofu apply -input=false -lock-timeout=5m plan.tfplan
 
+      # Stage 5: the residency guard, once the new tasks are running (their
+      # migrate step has run it already, and stops them on a violation).
+      - name: Residency guard
+        if: matrix.admin != ''
+        env:
+          AWS_REGION: ${{ matrix.region || 'us-east-1' }}
+          AWS_DEFAULT_REGION: ${{ matrix.region || 'us-east-1' }}
+        run: |
+          if ! aws ecs describe-task-definition --task-definition admin > /dev/null 2>&1; then
+            echo "no admin task yet; nothing to check"; exit 0
+          fi
+          aws ecs wait services-stable --cluster app --services web worker
+          sh scripts/run-task.sh "${{ matrix.admin }}" residency check
+
       # Each new web and worker task runs the migrations first (an init
       # container); once both services are stable the canary measures the
       # lab and our own site end to end. A failure rolls both services back.
       - name: Canary, and roll back if it fails
-        if: matrix.stack == 'app'
-        working-directory: infra/app
+        if: matrix.stack == 'app' || matrix.stack == 'eu'
+        working-directory: infra/${{ matrix.dir || matrix.stack }}
         env:
           PREV_WEB: ${{ steps.prev.outputs.web }}
           PREV_WORKER: ${{ steps.prev.outputs.worker }}
+          AWS_REGION: ${{ matrix.region || 'us-east-1' }}
+          AWS_DEFAULT_REGION: ${{ matrix.region || 'us-east-1' }}
+          SUBNETS: ${{ matrix.stack == 'eu' && 'app-eu-private-*' || 'app-private-*' }}
         run: |
           td=$(tofu output -raw admin_task_definition)
           if [ -z "$td" ]; then echo "no admin task yet; skipping the canary"; exit 0; fi
           aws ecs wait services-stable --cluster app --services web worker
-          subnets=$(aws ec2 describe-subnets --filters 'Name=tag:Name,Values=app-private-*' --query 'Subnets[].SubnetId' --output text | tr '\t' ',')
+          subnets=$(aws ec2 describe-subnets --filters "Name=tag:Name,Values=$SUBNETS" --query 'Subnets[].SubnetId' --output text | tr '\t' ',')
           sg=$(aws ec2 describe-security-groups --filters Name=group-name,Values=admin-task --query 'SecurityGroups[0].GroupId' --output text)
           task=$(aws ecs run-task --cluster app --launch-type FARGATE --task-definition "$td" \
             --network-configuration "awsvpcConfiguration={subnets=[$subnets],securityGroups=[$sg],assignPublicIp=DISABLED}" \

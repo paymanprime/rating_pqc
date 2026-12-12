@@ -26,7 +26,7 @@ const (
 // classProbe is the probe whose observations set a target's state.
 var classProbe = map[string]string{
 	probemsg.ProtoTLS: "P1a", probemsg.ProtoSMTP: probemsg.ProbeMX, probemsg.ProtoSSH: probemsg.ProbeSSH,
-	probemsg.ProtoDNSSEC: probemsg.ProbeDNSKEY, probemsg.ProtoOIDC: probemsg.ProbeOIDC,
+	probemsg.ProtoDNSSEC: probemsg.ProbeDNSKEY, probemsg.ProtoOIDC: probemsg.ProbeOIDC, probemsg.ProtoSAML: probemsg.ProbeSAML,
 }
 
 func service(ctx context.Context, db *sql.DB, f func(*sql.Tx) error) error {
@@ -55,13 +55,30 @@ func PlanTarget(id int64, protocol string, day time.Time) []sched.Job {
 		return sched.Plan(sched.Endpoint{ID: sid, Kind: sched.SSH}, day)
 	case probemsg.ProtoSMTP:
 		return sched.Plan(sched.Endpoint{ID: sid, Kind: sched.Mail}, day)
-	case probemsg.ProtoDNSSEC, probemsg.ProtoOIDC:
+	case probemsg.ProtoDNSSEC, probemsg.ProtoOIDC, probemsg.ProtoSAML:
 		d := day.UTC().Truncate(24 * time.Hour)
 		h := hash(sid, protocol, d.Format("2006-01-02"))
 		return []sched.Job{{Endpoint: sid, Probe: classProbe[protocol], Region: sched.Regions[h%uint64(len(sched.Regions))],
 			At: d.Add(time.Duration(h%86000) * time.Second), Conns: 0}}
 	}
 	return nil
+}
+
+// PlanMTC is a browser-facing TLS target's weekly Merkle Tree Certificate
+// detection (Stage 5 plan, "Growth": about 1,100 extra handshakes a day at
+// 6,600 endpoints): on one hashed day of each ISO week, from a rotating
+// region, at a hashed time, at most two connections on top of the day's plan,
+// as P4 is.
+func PlanMTC(id int64, day time.Time) []sched.Job {
+	d := day.UTC().Truncate(24 * time.Hour)
+	y, w := d.ISOWeek()
+	sid := fmt.Sprint(id)
+	h := hash(sid, "mtc", fmt.Sprintf("%d-W%02d", y, w))
+	if int(h%7) != (int(d.Weekday())+6)%7 { // Monday is 0
+		return nil
+	}
+	return []sched.Job{{Endpoint: sid, Probe: probemsg.ProbeMTC, Region: sched.Regions[(h>>8)%uint64(len(sched.Regions))],
+		At: d.Add(time.Duration((h>>16)%86000) * time.Second), Conns: 2}}
 }
 
 // A target in V4 gets its rounds' jobs instead of the daily plan's jobs of
@@ -73,6 +90,22 @@ func PlanTarget(id int64, protocol string, day time.Time) []sched.Job {
 type Planner struct {
 	DB  *sql.DB
 	Now func() time.Time
+	// MTC plans the weekly Merkle Tree Certificate detection on browser-
+	// facing TLS targets (Stage 5); off until the probe hosts are configured.
+	MTC bool
+	// DeferTo names the other region's stack whose probes this stack relies
+	// on (Stage 5): a target that stack observed within DeferWindow is not
+	// planned here, and its observations arrive by replication. The US
+	// stack defers to the EU stack, so each host is probed once.
+	DeferTo     string
+	DeferWindow time.Duration
+}
+
+func (p *Planner) at() time.Time {
+	if p.Now != nil {
+		return p.Now()
+	}
+	return time.Now()
 }
 
 // PlanDay syncs the wanted targets and writes the day's jobs. Writing the
@@ -88,7 +121,15 @@ func (p *Planner) PlanDay(ctx context.Context, day time.Time) (int, error) {
 		}
 		// Wanted at the sync just run, or within two days (a target briefly
 		// unwanted, say while an endpoint is re-declared, keeps its plan).
-		rs, err := tx.QueryContext(ctx, `SELECT id, protocol FROM pqr.target WHERE last_wanted > now() - interval '2 days' ORDER BY id`)
+		win := p.DeferWindow
+		if win == 0 {
+			win = 36 * time.Hour
+		}
+		rs, err := tx.QueryContext(ctx, `SELECT t.id, t.protocol, t.protocol = 'tls' AND EXISTS (SELECT 1 FROM pqr.endpoint e
+			WHERE e.host = t.host AND e.port = t.port AND e.protocol = 'tls' AND e.browser_facing AND e.removed_at IS NULL)
+			FROM pqr.target t WHERE t.last_wanted > now() - interval '2 days'
+			  AND ($1 = '' OR NOT pqr.obs_probed_by($1, t.host, t.port, t.protocol, t.path, t.entity, $2))
+			ORDER BY t.id`, p.DeferTo, p.at().Add(-win))
 		if err != nil {
 			return err
 		}
@@ -96,13 +137,14 @@ func (p *Planner) PlanDay(ctx context.Context, day time.Time) (int, error) {
 		var probes, regions, args []string
 		var ats []string
 		type tp struct {
-			id    int64
-			proto string
+			id      int64
+			proto   string
+			browser bool
 		}
 		var targets []tp
 		for rs.Next() {
 			var x tp
-			if err := rs.Scan(&x.id, &x.proto); err != nil {
+			if err := rs.Scan(&x.id, &x.proto, &x.browser); err != nil {
 				rs.Close()
 				return err
 			}
@@ -110,7 +152,11 @@ func (p *Planner) PlanDay(ctx context.Context, day time.Time) (int, error) {
 		}
 		rs.Close()
 		for _, t := range targets {
-			for _, j := range PlanTarget(t.id, t.proto, day) {
+			plan := PlanTarget(t.id, t.proto, day)
+			if p.MTC && t.browser {
+				plan = append(plan, PlanMTC(t.id, day)...)
+			}
+			for _, j := range plan {
 				tids, probes, regions, args, ats, conns = append(tids, t.id), append(probes, j.Probe), append(regions, j.Region),
 					append(args, j.Arg), append(ats, j.At.UTC().Format(time.RFC3339Nano)), append(conns, int64(j.Conns))
 			}

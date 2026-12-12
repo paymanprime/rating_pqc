@@ -9,6 +9,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"math/big"
@@ -24,6 +25,7 @@ import (
 	"time"
 
 	"github.com/paymanprime/rating_pqc/probe/codecprobe"
+	"github.com/paymanprime/rating_pqc/probe/mtc"
 	"github.com/paymanprime/rating_pqc/probe/probemsg"
 	"github.com/paymanprime/rating_pqc/probe/record"
 	"github.com/paymanprime/rating_pqc/probe/tlsconfig"
@@ -319,4 +321,96 @@ func caSigned(t *testing.T, names ...string) (tls.Certificate, *x509.CertPool) {
 	pool := x509.NewCertPool()
 	pool.AddCert(caCert)
 	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: k}, pool
+}
+
+// Stage 5: SAML metadata on the supplier's domain is read; off it, refused.
+func TestMonitorSAML(t *testing.T) {
+	p, st, _ := newProber(t)
+	k, _ := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	tpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "saml signing"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
+	der, _ := x509.CreateCertificate(rand.Reader, tpl, tpl, &k.PublicKey, k)
+	md := fmt.Sprintf(`<md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" xmlns:ds="http://www.w3.org/2000/09/xmldsig#" entityID="https://idp.probe.test">
+<md:IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"><md:KeyDescriptor use="signing"><ds:KeyInfo><ds:X509Data><ds:X509Certificate>%s</ds:X509Certificate></ds:X509Data></ds:KeyInfo></md:KeyDescriptor></md:IDPSSODescriptor></md:EntityDescriptor>`,
+		base64.StdEncoding.EncodeToString(der))
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/saml/metadata" && r.URL.RawQuery == "app=pqr" {
+			fmt.Fprint(w, md)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	leaf, roots := caSigned(t, "idp.probe.test")
+	srv.TLS = &tls.Config{Certificates: []tls.Certificate{leaf}}
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	p.Monitor.Dial, p.Monitor.RootCAs = route(map[int]string{443: srv.Listener.Addr().String()}), roots
+	job := func(domains []string) probemsg.MonObs {
+		return monitorResult(t, p, st, monitorGroup(probemsg.MonTarget{TargetID: 11, Protocol: probemsg.ProtoSAML, Host: "idp.probe.test", Port: 443,
+			Path: "/saml/metadata?app=pqr", Domains: domains, Jobs: []probemsg.MonJob{{ID: 1, Probe: probemsg.ProbeSAML}}})).Monitor[0]
+	}
+	o := job([]string{"probe.test"})
+	if o.Outcome != probemsg.OutcomeOK || o.SAML == nil || len(o.SAML.Keys) != 1 || o.SAML.Keys[0].Key.Param != "P-384" {
+		t.Fatalf("SAML: %+v %+v", o, o.SAML)
+	}
+	if o := job([]string{"supplier.example"}); o.Outcome == probemsg.OutcomeOK || !strings.Contains(o.Error, "not on the supplier's domains") {
+		t.Fatalf("metadata off the supplier's domains read: %+v", o)
+	}
+}
+
+// Stage 5: a sign-in host with no discovery document leads, through its
+// sign-in page, to the identity provider; the candidates are reported.
+func TestMonitorFindsIdentityProvider(t *testing.T) {
+	p, st, _ := newProber(t)
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			http.Redirect(w, r, "https://login.probe.test/oauth2/default/v1/authorize?client_id=app&response_type=code", http.StatusFound)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	leaf, roots := caSigned(t, "app.probe.test", "login.probe.test")
+	srv.TLS = &tls.Config{Certificates: []tls.Certificate{leaf}}
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	p.Monitor.Dial, p.Monitor.RootCAs = route(map[int]string{443: srv.Listener.Addr().String()}), roots
+	o := monitorResult(t, p, st, monitorGroup(probemsg.MonTarget{TargetID: 12, Protocol: probemsg.ProtoOIDC, Host: "app.probe.test", Port: 443,
+		Domains: []string{"probe.test"}, Jobs: []probemsg.MonJob{{ID: 1, Probe: probemsg.ProbeOIDC}}})).Monitor[0]
+	if o.Outcome != probemsg.OutcomeNoDiscovery || o.IDP == nil || len(o.IDP.Candidates) != 1 ||
+		o.IDP.Candidates[0].URL != "https://login.probe.test/oauth2/default" {
+		t.Fatalf("%+v %+v", o, o.IDP)
+	}
+}
+
+// Stage 5: MTC detection runs only where it is configured; against a server
+// that knows nothing of trust_anchors it completes and finds nothing.
+func TestMonitorMTC(t *testing.T) {
+	p, st, _ := newProber(t)
+	group := monitorGroup(probemsg.MonTarget{TargetID: 13, Protocol: probemsg.ProtoTLS, Host: "a.probe.test", Port: 8443,
+		Addr: "198.51.100.30", Jobs: []probemsg.MonJob{{ID: 1, Probe: probemsg.ProbeMTC}}})
+	if o := monitorResult(t, p, st, group).Monitor[0]; o.Outcome != probemsg.OutcomeNotSet || o.MTC != nil {
+		t.Fatalf("unconfigured: %+v", o)
+	}
+	leaf, _ := caSigned(t, "a.probe.test")
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: []tls.Certificate{leaf}, MinVersion: tls.VersionTLS13})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() { _ = c.(*tls.Conn).Handshake(); _ = c.Close() }()
+		}
+	}()
+	p.Monitor.Dial = route(map[int]string{8443: ln.Addr().String()})
+	p.Monitor.MTC = mtc.Config{ExtType: 0xFFCE, MTCCAs: []string{"32473.100"}}
+	o := monitorResult(t, p, st, group).Monitor[0]
+	if o.Outcome != probemsg.OutcomeOK || o.MTC == nil || !o.MTC.Asked || o.MTC.Found() || len(o.MTC.Available) != 0 {
+		t.Fatalf("configured: %+v %+v", o, o.MTC)
+	}
 }

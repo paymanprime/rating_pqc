@@ -13,6 +13,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/paymanprime/rating_pqc/score"
 )
 
 func enc(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
@@ -53,6 +55,15 @@ func TestKeySet(t *testing.T) {
 		t.Fatalf("keys %+v skipped %v", r.Keys, r.Skipped)
 	}
 	t.Logf("keys %+v; skipped %v", r.Keys, r.Skipped)
+
+	// The step to a method 1.1 asset: every signing key, the weakest deciding.
+	a, notes := Asset(r, "oidc:"+srv.URL, 0.6, true)
+	if a == nil || len(a.Keys) != 4 || a.Kind != score.AssetTokenSigning || len(notes) != 2 {
+		t.Fatalf("asset %+v notes %v", a, notes)
+	}
+	if a, notes := Asset(&Result{Skipped: []string{"x: encryption key"}}, "oidc:none", 0.6, false); a != nil || len(notes) != 2 {
+		t.Errorf("no signing key: %+v %v", a, notes)
+	}
 }
 
 func TestJWKSMustStayOnSite(t *testing.T) {

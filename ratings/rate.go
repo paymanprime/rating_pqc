@@ -38,7 +38,7 @@ func Rate(ctx context.Context, tx *sql.Tx, d *Deps, tenant, supplier string, asO
 	if err != nil {
 		return nil, err
 	}
-	m, err := d.methodFor(ctx, tx, tenant)
+	m, pv, err := d.methodFor(ctx, tx, tenant, asOf)
 	if err != nil {
 		return nil, err
 	}
@@ -88,6 +88,11 @@ func Rate(ctx context.Context, tx *sql.Tx, d *Deps, tenant, supplier string, asO
 	if err != nil {
 		return nil, err
 	}
+	if pv != nil {
+		if err := storePreview(ctx, tx, tenant, supplier, in, pv); err != nil {
+			return nil, err
+		}
+	}
 	if prev.Valid && prev.String != pl.Class {
 		if _, err := jobq.Insert(ctx, tx, KindNotify, res.ID, notifyArgs{Tenant: tenant, Supplier: supplier, Rating: res.ID,
 			Name: in.Name, From: prev.String, To: pl.Class, Reason: pl.Reason, Band: r.Band, Score: r.Score}, time.Time{}); err != nil {
@@ -114,6 +119,30 @@ func Rate(ctx context.Context, tx *sql.Tx, d *Deps, tenant, supplier string, asO
 		}
 	}
 	return res, nil
+}
+
+// storePreview scores the stored snapshot again under the coming method and
+// keeps the result beside the rating, labelled with the date it comes into
+// force (Stage 5 plan: "1 to 30 June. Ratings are shown under both 1.0 and
+// 1.1, labelled.").
+func storePreview(ctx context.Context, tx *sql.Tx, tenant, supplier string, in *Input, pv *Preview) error {
+	r, err := score.Score(in.Snapshot, in.Profile, pv.Method)
+	if err != nil {
+		return err
+	}
+	findings, _ := json.Marshal(r.Findings)
+	if findings == nil || string(findings) == "null" {
+		findings = []byte("[]")
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO pqr.rating_preview (tenant_id, supplier_id, method, score, lo, hi, band, observed_part, attested_part,
+		findings, bits, profile, profile_hash, snapshot, in_force_from, computed_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, now())
+		ON CONFLICT (tenant_id, supplier_id, method) DO UPDATE SET score = EXCLUDED.score, lo = EXCLUDED.lo, hi = EXCLUDED.hi,
+		  band = EXCLUDED.band, observed_part = EXCLUDED.observed_part, attested_part = EXCLUDED.attested_part, findings = EXCLUDED.findings,
+		  bits = EXCLUDED.bits, profile = EXCLUDED.profile, profile_hash = EXCLUDED.profile_hash, snapshot = EXCLUDED.snapshot,
+		  in_force_from = EXCLUDED.in_force_from, computed_at = now()`,
+		tenant, supplier, r.Method, r.Score, r.Lo, r.Hi, r.Band, r.Observed, r.Attested, findings, Bits(r), r.Profile, r.ProfileHash, r.Snapshot, pv.From)
+	return err
 }
 
 // RatingEvent is rating.changed's data.

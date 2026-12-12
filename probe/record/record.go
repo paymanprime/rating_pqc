@@ -237,7 +237,25 @@ func Verify(toServer, toClient []byte, keylog string) (res *Result, err error) {
 	return verify(toServer, toClient, keylog)
 }
 
-func verify(toServer, toClient []byte, keylog string) (*Result, error) {
+// opened is a server flight decrypted up to its Finished, before any check.
+type opened struct {
+	res        *Result
+	transcript [][]byte // the hellos, as hashed
+	msgs       [][]byte // the encrypted handshake messages, Finished last
+	newHash    func() hash.Hash
+	secret     []byte // the server handshake traffic secret
+}
+
+func (o *opened) hashOf(msgs ...[]byte) []byte {
+	h := o.newHash()
+	for _, m := range msgs {
+		h.Write(m)
+	}
+	return h.Sum(nil)
+}
+
+// open reads the hellos and decrypts the server's flight to its Finished.
+func open(toServer, toClient []byte, keylog string) (*opened, error) {
 	// Client side: one or two ClientHellos in plaintext records.
 	cr, err := records(toServer)
 	if err != nil {
@@ -405,9 +423,21 @@ func verify(toServer, toClient []byte, keylog string) (*Result, error) {
 			break
 		}
 	}
-	if !done || len(msgs) < 4 {
+	if !done {
 		return nil, errors.New("record: incomplete server flight")
 	}
+	return &opened{res: res, transcript: transcript, msgs: msgs, newHash: newHash, secret: secret}, nil
+}
+
+func verify(toServer, toClient []byte, keylog string) (*Result, error) {
+	o, err := open(toServer, toClient, keylog)
+	if err != nil {
+		return nil, err
+	}
+	if len(o.msgs) < 4 {
+		return nil, errors.New("record: incomplete server flight")
+	}
+	res, transcript, msgs, newHash, secret, hashOf := o.res, o.transcript, o.msgs, o.newHash, o.secret, o.hashOf
 	var certMsg, cvMsg, finMsg []byte
 	for _, m := range msgs {
 		switch m[0] {
@@ -483,4 +513,45 @@ func verify(toServer, toClient []byte, keylog string) (*Result, error) {
 		return nil, errors.New("record: server Finished does not match")
 	}
 	return res, nil
+}
+
+// Inspect decrypts the server's flight and returns its EncryptedExtensions
+// message and the certificates as sent, without checking any signature or
+// parsing any certificate (Stage 5 plan, "Merkle Tree Certificates"). It is
+// for detection only, such as reading which trust anchors a server lists;
+// nothing it returns is evidence.
+func Inspect(toServer, toClient []byte, keylog string) (ee []byte, certs [][]byte, err error) {
+	defer func() {
+		if p := recover(); p != nil { // a backstop: every read below is bounds-checked
+			ee, certs, err = nil, nil, fmt.Errorf("record: malformed: %v", p)
+		}
+	}()
+	o, err := open(toServer, toClient, keylog)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, m := range o.msgs {
+		switch m[0] {
+		case 8:
+			ee = m
+		case 11:
+			cc := &cur{b: m[4:]}
+			cc.take(cc.u8())
+			list := &cur{b: cc.take(cc.u24())}
+			for len(list.b) > 0 && !list.bad {
+				der := list.take(list.u24())
+				list.take(list.u16())
+				if !list.bad {
+					certs = append(certs, append([]byte(nil), der...))
+				}
+			}
+			if cc.bad || list.bad {
+				return nil, nil, errors.New("record: malformed certificate list")
+			}
+		}
+	}
+	if ee == nil {
+		return nil, nil, errors.New("record: no EncryptedExtensions")
+	}
+	return ee, certs, nil
 }

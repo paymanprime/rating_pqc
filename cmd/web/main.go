@@ -59,7 +59,8 @@ func run(log *slog.Logger, dev string) error {
 		return errors.New("PQR_BASE_URL is not a URL")
 	}
 	s, err := site.New(site.Config{BaseURL: app.Deps.BaseURL, SiteKey: appenv.Get("PQR_TURNSTILE_SITE_KEY"), CSRFKey: app.Secrets.CSRFKey,
-		Insecure: dev != "", ScannerInfo: appenv.Get("PQR_SCANNER_INFO_URL"), ContactEmail: appenv.Get("PQR_CONTACT_EMAIL")},
+		Insecure: dev != "", ScannerInfo: appenv.Get("PQR_SCANNER_INFO_URL"), ContactEmail: appenv.Get("PQR_CONTACT_EMAIL"),
+		SecurityContact: appenv.Get("PQR_SECURITY_CONTACT")},
 		app.Deps, &site.Turnstile{Secret: app.Secrets.Turnstile, Hostname: base.Hostname()},
 		site.EmailChecker{LookupMX: net.DefaultResolver.LookupMX, LookupHost: net.DefaultResolver.LookupHost}, log)
 	if err != nil {
@@ -69,11 +70,15 @@ func run(log *slog.Logger, dev string) error {
 	if err != nil {
 		return err
 	}
+	apiServer, err := app.API()
+	if err != nil {
+		return err
+	}
 	mux := http.NewServeMux()
 	ah := a.Handler()
 	mux.Handle("/evidence/v1/records", a.EvidenceHandler())
 	mux.Handle("GET /export-keys.json", a.ExportKeysHandler())
-	mux.Handle("/api/", app.API().Handler())
+	mux.Handle("/api/", apiServer.Handler())
 	for _, p := range []string{"/app/", "/portal/", "/staff/"} {
 		mux.Handle(p, ah)
 	}

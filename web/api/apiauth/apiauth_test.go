@@ -8,7 +8,7 @@ import (
 
 func TestKeys(t *testing.T) {
 	now := time.Date(2027, 2, 22, 9, 0, 0, 0, time.UTC)
-	tok, k, err := NewKey("tenantA", []string{"read"}, 90*24*time.Hour, now)
+	tok, k, err := NewKey("us", "tenantA", []string{"read"}, 90*24*time.Hour, now)
 	if err != nil || !strings.HasPrefix(tok, "pqr_") || strings.Contains(tok, string(k.Hash[:])) {
 		t.Fatal("bad token")
 	}
@@ -24,7 +24,7 @@ func TestKeys(t *testing.T) {
 		t.Error("expired key accepted")
 	}
 	for i := 0; i < 10000; i++ { // W-10; base64url secrets often contain "_": every one must parse
-		tk, kk, _ := NewKey("t", []string{"read"}, time.Hour, now)
+		tk, kk, _ := NewKey("eu", "t", []string{"read"}, time.Hour, now)
 		if _, err := Authorize(tk, "read", now, func(string) (Key, bool) { return kk, true }); err != nil {
 			t.Fatalf("token %d refused: %v", i, err)
 		}

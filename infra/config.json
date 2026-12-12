@@ -7,7 +7,8 @@
   "allowed_regions": [
     "us-east-1",
     "us-west-2",
-    "eu-central-1"
+    "eu-central-1",
+    "eu-west-1"
   ],
   "probe_regions": {
     "use1": "us-east-1",
@@ -91,7 +92,8 @@
     "emails": [
       "c@pqr.example"
     ],
-    "v3_graders": []
+    "v3_graders": [],
+    "analysts": []
   },
   "sandbox_applied": false,
   "stage4": {
@@ -112,5 +114,29 @@
     "export_key_label": "pqr-export-2027",
     "retired_export_keys": [],
     "evidence_image": ""
+  },
+  "_comment_stage5": "Stage 5: the EU stack (infra/eu) in eu-central-1 with backups in eu-west-1, and the US stack's backups in us-west-2. Set eu.applied after the EU stack's first apply (the probe stack's EU probers, the sandbox's EU workspace events); set eu.live when European tenants may sign up there (both stacks list it at sign-in). The EU agent's model is a Bedrock EU geographic inference profile (model.name, such as eu.anthropic....). mtc holds the prober's MTC setting once the trust_anchors code point is known (ext=0x...;cas=...), and mtc_plan turns on the weekly MTC probes. defer_to_eu lets the US skip a target the EU probed in the last 36 hours.",
+  "stage5": {
+    "eu": {
+      "region": "eu-central-1",
+      "backup_region": "eu-west-1",
+      "vpc_cidr": "10.70.0.0/16",
+      "applied": false,
+      "live": false,
+      "model": {
+        "api": "bedrock",
+        "name": ""
+      },
+      "export_key_label": "pqr-export-eu-2027",
+      "staff_client_id": "",
+      "workos_client_id": ""
+    },
+    "us": {
+      "backup_region": "us-west-2",
+      "vpc_cidr": "10.40.0.0/16"
+    },
+    "defer_to_eu": false,
+    "mtc": "",
+    "mtc_plan": false
   }
 }

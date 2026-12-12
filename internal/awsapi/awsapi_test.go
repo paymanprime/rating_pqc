@@ -283,3 +283,55 @@ func TestPresignPost(t *testing.T) {
 		t.Fatal("an unbounded policy was signed")
 	}
 }
+
+// TestOtherRegions: a bucket in another region answers with its region and
+// the request is repeated there, signed for that region; a KMS key named by
+// an ARN is called in its own region.
+func TestOtherRegions(t *testing.T) {
+	var scopes []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		a := r.Header.Get("Authorization")
+		i := strings.Index(a, "Credential=")
+		scope := strings.Split(a[i:], "/")[2] // Credential=AKID/date/REGION/service/aws4_request
+		scopes = append(scopes, scope)
+		if strings.HasPrefix(r.URL.Path, "/us-bucket/") && scope != "us-east-1" {
+			w.Header().Set("X-Amz-Bucket-Region", "us-east-1")
+			w.WriteHeader(http.StatusMovedPermanently)
+			_, _ = io.WriteString(w, `<Error><Code>PermanentRedirect</Code><Message>wrong endpoint</Message></Error>`)
+			return
+		}
+		if r.Header.Get("X-Amz-Target") == "TrentService.GetPublicKey" {
+			_, _ = io.WriteString(w, `{"PublicKey":"AQID","KeySpec":"ML_DSA_65"}`)
+			return
+		}
+		_, _ = io.WriteString(w, "contents")
+	}))
+	defer srv.Close()
+	c := &Client{Region: "eu-central-1", Creds: static{AccessKeyID: "AKID", SecretAccessKey: "secret"},
+		HTTP: srv.Client(), Endpoint: func(string) string { return srv.URL }}
+	ctx := context.Background()
+	b, err := c.GetObject(ctx, "us-bucket", "refdata/x.json")
+	if err != nil || string(b) != "contents" || strings.Join(scopes, ",") != "eu-central-1,us-east-1" {
+		t.Fatalf("redirected read: %q %v %v", b, err, scopes)
+	}
+	scopes = nil
+	if _, err := c.GetObject(ctx, "eu-bucket", "k"); err != nil || strings.Join(scopes, ",") != "eu-central-1" {
+		t.Fatalf("own region: %v %v", err, scopes)
+	}
+	scopes = nil
+	if _, _, err := c.KMSPublicKey(ctx, "arn:aws:kms:us-east-1:222222222222:key/abc"); err != nil || strings.Join(scopes, ",") != "us-east-1" {
+		t.Fatalf("key by ARN: %v %v", err, scopes)
+	}
+	scopes = nil
+	if _, _, err := c.KMSPublicKey(ctx, "alias/pqr-export-eu-2027"); err != nil || strings.Join(scopes, ",") != "eu-central-1" {
+		t.Fatalf("key by alias: %v %v", err, scopes)
+	}
+	if c.Region != "eu-central-1" || c.In("") != c || c.In("eu-central-1") != c {
+		t.Error("In changed the client")
+	}
+	for arn, want := range map[string]string{"arn:aws:kms:eu-central-1:1:key/x": "eu-central-1", "arn:aws:iam::1:role/x": "", "alias/x": "", "1234": ""} {
+		if got := ARNRegion(arn); got != want {
+			t.Errorf("ARNRegion(%s) = %q", arn, got)
+		}
+	}
+}

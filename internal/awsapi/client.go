@@ -38,6 +38,27 @@ func NewClient(region string) *Client {
 	return &Client{Region: region, Creds: DefaultProvider(), HTTP: &http.Client{Timeout: 30 * time.Second}}
 }
 
+// In returns a client for another region with the same credentials, or c
+// itself for "" or c's own region.
+func (c *Client) In(region string) *Client {
+	if region == "" || region == c.Region {
+		return c
+	}
+	o := *c
+	o.Region = region
+	return &o
+}
+
+// ARNRegion is an ARN's region: "" for a bare ID, an alias name, or an ARN of
+// a global service.
+func ARNRegion(arn string) string {
+	p := strings.SplitN(arn, ":", 6)
+	if len(p) == 6 && p[0] == "arn" {
+		return p[3]
+	}
+	return ""
+}
+
 // APIError is an error response from an AWS service.
 type APIError struct {
 	Service string

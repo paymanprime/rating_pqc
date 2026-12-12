@@ -26,6 +26,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/paymanprime/rating_pqc/evidence"
+	"github.com/paymanprime/rating_pqc/grading"
 	"github.com/paymanprime/rating_pqc/internal/jobq"
 	"github.com/paymanprime/rating_pqc/verify/pqcmm"
 )
@@ -466,13 +467,14 @@ func (s *Server) staffSignout(c *Call) error {
 
 type queueRow struct {
 	ID, Question, Supplier, Source, Verifier string
+	HeldBy                                   string // an analyst's grade held for a signer
 	Queued                                   time.Time
 	Pages                                    int
 }
 
 func (s *Server) queueRows(c *Call, where string) ([]queueRow, error) {
 	rs, err := s.Grader.QueryContext(c.R.Context(), `SELECT q.id::text, q.question_id, q.supplier_id::text, q.source, coalesce(q.verifier, ''),
-		q.queued_at, coalesce(a.pages, 0)
+		q.queued_at, coalesce(a.pages, 0), coalesce(q.held_by, '')
 		FROM pqr.grade_queue q LEFT JOIN pqr.artefact a ON a.id = q.artefact_id WHERE `+where+` ORDER BY q.queued_at`)
 	if err != nil {
 		return nil, err
@@ -481,7 +483,7 @@ func (s *Server) queueRows(c *Call, where string) ([]queueRow, error) {
 	var rows []queueRow
 	for rs.Next() {
 		var r queueRow
-		if err := rs.Scan(&r.ID, &r.Question, &r.Supplier, &r.Source, &r.Verifier, &r.Queued, &r.Pages); err != nil {
+		if err := rs.Scan(&r.ID, &r.Question, &r.Supplier, &r.Source, &r.Verifier, &r.Queued, &r.Pages, &r.HeldBy); err != nil {
 			return nil, err
 		}
 		r.Supplier = r.Supplier[:8]
@@ -494,7 +496,11 @@ func (s *Server) queueRows(c *Call, where string) ([]queueRow, error) {
 // grades that would move a band (Stage 4), and the 10% sample of applied
 // verified grades to review.
 func (s *Server) staffQueue(c *Call) error {
-	rows, err := s.queueRows(c, `q.state = 'queued'`)
+	rows, err := s.queueRows(c, `q.state = 'queued' AND q.held_at IS NULL`)
+	if err != nil {
+		return err
+	}
+	held, err := s.queueRows(c, `q.state = 'queued' AND q.held_at IS NOT NULL`)
 	if err != nil {
 		return err
 	}
@@ -506,7 +512,8 @@ func (s *Server) staffQueue(c *Call) error {
 	if err := s.Grader.QueryRowContext(c.R.Context(), `SELECT count(*) FROM pqr.contradiction WHERE resolved_at IS NULL`).Scan(&open); err != nil {
 		return err
 	}
-	return c.staffRender("staff_queue", "Grading queue", map[string]any{"Rows": rows, "Sample": sample, "Contradictions": open})
+	return c.staffRender("staff_queue", "Grading queue", map[string]any{"Rows": rows, "Sample": sample, "Contradictions": open, "Held": held,
+		"Analyst": s.Analysts[c.staff.Email]})
 }
 
 type gradeItem struct {
@@ -531,6 +538,16 @@ type gradeItem struct {
 	// and the one the signer started from.
 	Proposals []proposalView
 	From      string
+	// Stage 5: an analyst's grade held for a signer (it moves a band), and
+	// whether the caller is an analyst.
+	Held    *heldGrade
+	Analyst bool
+}
+
+type heldGrade struct {
+	Rubric, Passage, Reason, By string
+	Grade                       int
+	At                          time.Time
 }
 
 type proposalView struct {
@@ -562,17 +579,28 @@ func (s *Server) loadGradeItem(c *Call, id string) (*gradeItem, error) {
 	var vsum sql.NullString
 	var vpassed sql.NullBool
 	var vfind []byte
+	var hRubric sql.NullFloat64
+	var hGrade sql.NullInt64
+	var hPassage, hReason, hBy string
+	var hAt sql.NullTime
 	err := s.Grader.QueryRowContext(c.R.Context(), `SELECT q.question_id, q.supplier_id::text, q.state, a.body, a.not_applicable, a.na_reason, a.no_action,
 		a.dated_at, a.signed_by, a.prefill_confirmed, q.artefact_id::text, coalesce(f.filename, ''), coalesce(f.pages, 0),
 		q.source, coalesce(q.verifier, ''), coalesce(q.assessor, ''), q.grade, q.rubric::float8, q.review_sample, q.reviewed_at IS NOT NULL,
-		v.summary, v.passed, v.findings
+		v.summary, v.passed, v.findings, q.held_rubric::float8, q.held_grade, coalesce(q.held_passage, ''), coalesce(q.held_reason, ''),
+		coalesce(q.held_by, ''), q.held_at
 		FROM pqr.grade_queue q JOIN pqr.answer a ON a.id = q.answer_id LEFT JOIN pqr.artefact f ON f.id = q.artefact_id AND f.state = 'converted'
 		LEFT JOIN pqr.verification v ON v.id = q.verification_id
 		WHERE q.id = $1`, id).Scan(&qid, &g.Supplier, &g.State, &g.Body, &g.NA, &g.NAReason, &g.NoAction, &g.Dated, &g.SignedBy, &g.Confirmed, &art, &g.Filename, &pages,
-		&g.Source, &g.Verifier, &g.Assessor, &g.Proposed, &g.ProposedRubric, &g.Sample, &g.Reviewed, &vsum, &vpassed, &vfind)
+		&g.Source, &g.Verifier, &g.Assessor, &g.Proposed, &g.ProposedRubric, &g.Sample, &g.Reviewed, &vsum, &vpassed, &vfind,
+		&hRubric, &hGrade, &hPassage, &hReason, &hBy, &hAt)
 	if err != nil {
 		return nil, err
 	}
+	if hAt.Valid && g.State == "queued" {
+		g.Held = &heldGrade{Rubric: strconv.FormatFloat(hRubric.Float64, 'g', -1, 64), Grade: int(hGrade.Int64), Passage: hPassage,
+			Reason: hReason, By: hBy, At: hAt.Time}
+	}
+	g.Analyst = c.staff != nil && s.Analysts[c.staff.Email]
 	if vsum.Valid {
 		g.Verification = &verificationView{Summary: vsum.String, Passed: vpassed.Bool}
 		var fs []findingView
@@ -650,11 +678,20 @@ func (s *Server) staffGrade(c *Call) error {
 		return err
 	}
 	f := c.R.PostFormValue
+	analyst := s.Analysts[c.staff.Email]
+	switch f("action") {
+	case "confirm", "decline", "reviewed", "assess", "approve", "return":
+		if analyst {
+			return &userError{http.StatusForbidden, "A signer decides this; you grade the queue."}
+		}
+	}
 	switch f("action") {
 	case "confirm", "decline", "reviewed":
 		return s.staffDecide(c, g, f("action"))
 	case "assess":
 		return s.staffAssess(c, g)
+	case "approve", "return":
+		return s.staffHeld(c, g, f("action"))
 	case "reject_proposal":
 		p := g.proposal(f("proposal"))
 		if p == nil {
@@ -672,6 +709,9 @@ func (s *Server) staffGrade(c *Call) error {
 	if g.Verified() {
 		return Bad("A verified grade is confirmed or declined, not graded by hand.")
 	}
+	if g.Held != nil {
+		return Bad("An analyst's grade of this item waits for a signer, who approves it or returns it.")
+	}
 	g.Rubric, g.Grade, g.Passage, g.Reason = f("rubric"), f("grade"), strings.TrimSpace(f("passage")), strings.TrimSpace(f("reason"))
 	rubric, err1 := strconv.ParseFloat(g.Rubric, 64)
 	grade, err2 := strconv.Atoi(g.Grade)
@@ -681,10 +721,14 @@ func (s *Server) staffGrade(c *Call) error {
 	if g.Reason == "" || len(g.Reason) > 300 || (grade > 0 && g.Passage == "") || len(g.Passage) > 200 {
 		return Bad("Give the passage relied on (page and line) and a one-line reason.")
 	}
-	if s.Impact != nil && f("confirm") != "1" {
+	if s.Impact != nil && (analyst || f("confirm") != "1") {
 		changes, err := s.Impact(c.R.Context(), id, rubric, grade)
 		if err != nil {
 			return err
+		}
+		if len(changes) > 0 && analyst {
+			// Stage 5: a signer approves every analyst's grade that moves a band.
+			return s.hold(c, g, rubric, grade)
 		}
 		if len(changes) > 0 {
 			g.Changes = changes
@@ -694,13 +738,16 @@ func (s *Server) staffGrade(c *Call) error {
 			return c.staffRender("staff_confirm", "Confirm a band change", g)
 		}
 	}
-	confirmed := f("confirm") == "1"
+	confirmed := f("confirm") == "1" && !analyst
 	from := g.proposal(f("proposal"))
 	tx, err := s.Grader.BeginTx(c.R.Context(), nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback() //nolint:errcheck
+	if _, err := tx.ExecContext(c.R.Context(), `SELECT set_config('app.actor', $1, true)`, c.actor()); err != nil {
+		return err
+	}
 	if from != nil {
 		// The proposal the signer started from: accepted as proposed, or edited.
 		state := "edited"
@@ -724,10 +771,19 @@ func (s *Server) staffGrade(c *Call) error {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return Bad("This item has been graded already.")
 	}
+	who := "signer:"
+	if analyst {
+		who = "analyst:"
+	}
 	if _, err := tx.ExecContext(c.R.Context(), `INSERT INTO pqr.audit_log (supplier_id, actor, action, object, detail, prev, hash)
-		VALUES ($1, $2, 'grade', $3, $4, '', '')`, g.Supplier, "signer:"+c.staff.Email, "question:"+g.Q.ID,
+		VALUES ($1, $2, 'grade', $3, $4, '', '')`, g.Supplier, who+c.staff.Email, "question:"+g.Q.ID,
 		fmt.Sprintf("rubric %g, E%d, %s; %s; band change confirmed %v", rubric, grade, g.Passage, g.Reason, confirmed)); err != nil {
 		return err
+	}
+	if analyst {
+		if err := s.sample(c, tx, id); err != nil {
+			return err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return err
@@ -737,6 +793,126 @@ func (s *Server) staffGrade(c *Call) error {
 		return err
 	}
 	return c.redirect("/staff/", "Graded "+g.Q.ID+".")
+}
+
+// hold keeps an analyst's grade that would move a band for a signer.
+func (s *Server) hold(c *Call, g *gradeItem, rubric float64, grade int) error {
+	tx, err := s.Grader.BeginTx(c.R.Context(), nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() //nolint:errcheck
+	res, err := tx.ExecContext(c.R.Context(), `UPDATE pqr.grade_queue SET held_rubric = $2, held_grade = $3, held_passage = $4, held_reason = $5,
+		held_by = $6, held_at = now() WHERE id = $1 AND state = 'queued' AND held_at IS NULL`, g.ID, rubric, grade, g.Passage, g.Reason, c.staff.Email)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return Bad("This item has been graded already.")
+	}
+	if _, err := tx.ExecContext(c.R.Context(), `INSERT INTO pqr.audit_log (supplier_id, actor, action, object, detail, prev, hash)
+		VALUES ($1, $2, 'grade.hold', $3, $4, '', '')`, g.Supplier, "analyst:"+c.staff.Email, "question:"+g.Q.ID,
+		fmt.Sprintf("rubric %g, E%d, %s; %s; moves a band: held for a signer", rubric, grade, g.Passage, g.Reason)); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	return c.redirect("/staff/", "Held for a signer: the grade would move a buyer's band.")
+}
+
+// staffHeld is a signer's decision on an analyst's held grade: approve it
+// (the grade is the analyst's, the band change the signer's) or return it to
+// be graded again, with a reason.
+func (s *Server) staffHeld(c *Call, g *gradeItem, action string) error {
+	if g.Held == nil {
+		return Bad("No analyst's grade of this item is waiting.")
+	}
+	if g.Held.By == c.staff.Email {
+		return Bad("Another signer decides your own held grade.")
+	}
+	reason := strings.TrimSpace(c.R.PostFormValue("reason"))
+	if len(reason) > 300 || (action == "return" && reason == "") {
+		return Bad("Give a one-line reason for returning it.")
+	}
+	tx, err := s.Grader.BeginTx(c.R.Context(), nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() //nolint:errcheck
+	if _, err := tx.ExecContext(c.R.Context(), `SELECT set_config('app.actor', $1, true)`, c.actor()); err != nil {
+		return err
+	}
+	var q string
+	if action == "approve" {
+		q = `UPDATE pqr.grade_queue SET rubric = held_rubric, grade = held_grade, passage = held_passage, reason = held_reason, graded_by = held_by,
+			graded_at = now(), state = 'graded', band_change_confirmed = true, approved_by = $2, held_rubric = NULL, held_grade = NULL,
+			held_passage = NULL, held_reason = NULL, held_by = NULL, held_at = NULL WHERE id = $1 AND state = 'queued' AND held_at IS NOT NULL`
+	} else {
+		q = `UPDATE pqr.grade_queue SET held_rubric = NULL, held_grade = NULL, held_passage = NULL, held_reason = NULL, held_by = NULL, held_at = NULL
+			WHERE id = $1 AND state = 'queued' AND held_at IS NOT NULL AND $2 <> ''`
+	}
+	res, err := tx.ExecContext(c.R.Context(), q, g.ID, c.staff.Email)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return Bad("Someone has decided it already.")
+	}
+	detail := fmt.Sprintf("%s's rubric %s, E%d", g.Held.By, g.Held.Rubric, g.Held.Grade)
+	if reason != "" {
+		detail += "; " + reason
+	}
+	if _, err := tx.ExecContext(c.R.Context(), `INSERT INTO pqr.audit_log (supplier_id, actor, action, object, detail, prev, hash)
+		VALUES ($1, $2, $3, $4, $5, '', '')`, g.Supplier, "signer:"+c.staff.Email, "grade."+action, "question:"+g.Q.ID, detail); err != nil {
+		return err
+	}
+	if action == "approve" && s.Analysts[g.Held.By] {
+		if err := s.sample(c, tx, g.ID); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if action == "return" {
+		return c.redirect("/staff/", "Returned: it is in the queue to be graded again.")
+	}
+	if _, err := jobq.Insert(c.R.Context(), s.DB, KindRescoreSupplier, g.Supplier+":"+g.ID, map[string]string{"supplier": g.Supplier}, time.Time{}); err != nil {
+		return err
+	}
+	return c.redirect("/staff/", "Approved "+g.Q.ID+".")
+}
+
+// sample puts an analyst's grade in the double-graded sample if the keyed
+// hash picks it (grading.Selected): a signer then grades it again, blind,
+// in V3's view (run "double").
+func (s *Server) sample(c *Call, tx *sql.Tx, id string) error {
+	if len(s.SampleKey) == 0 || !grading.Selected(s.SampleKey, id, grading.Rate) {
+		return nil
+	}
+	var added bool
+	return tx.QueryRowContext(c.R.Context(), `SELECT pqr.double_grade_add($1)`, id).Scan(&added)
+}
+
+// analystBarred reports an analyst outside the queue.
+func (s *Server) analystBarred(c *Call, rt Route) bool {
+	if c.staff == nil || !s.Analysts[c.staff.Email] {
+		return false
+	}
+	switch rt.Path {
+	case "/staff/{$}", "/staff/items/{id}", "/staff/items/{id}/pages/{n}", "/staff/signout":
+		return false
+	}
+	return true
+}
+
+func (s *Server) analystRefuse(w http.ResponseWriter, r *http.Request, c *Call) {
+	if r.Method == http.MethodGet {
+		http.Redirect(w, r, "/staff/", http.StatusSeeOther)
+		return
+	}
+	s.page(w, http.StatusForbidden, "error", c.view("Not allowed", "An analyst grades the queue; a signer does the rest."))
 }
 
 // staffDecide records the signer's decision on a verifier's or assessor's

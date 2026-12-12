@@ -5,21 +5,23 @@
 #   run-task.sh admin ARG...             in the application account: the admin
 #                                        task definition in the "app" cluster,
 #                                        private subnets, admin-task security group
+#   run-task.sh admin-eu ARG...          the same in the EU stack (eu-central-1)
 #   run-task.sh v1b REGION ARG...        in the probe account: "prober v1b" on a
 #                                        probe host in REGION (us-east-1 or us-west-2)
 #
 # Run it with credentials for the right account. It exits with the task's
 # exit code; 0 for "admin panel compare" is a pass, 1 blocked, 3 borderline.
 set -eu
-[ $# -ge 2 ] || { sed -n '2,13p' "$0" >&2; exit 2; }
+[ $# -ge 2 ] || { sed -n '2,14p' "$0" >&2; exit 2; }
 what=$1; shift
 case "$what" in
-  admin)
-    region=us-east-1 cluster=app family=admin container=admin
-    subnets=$(aws ec2 describe-subnets --region "$region" --filters 'Name=tag:Name,Values=app-private-*' --query 'Subnets[].SubnetId' --output text | tr '\t' ',')
+  admin|admin-eu)
+    if [ "$what" = admin ]; then region=us-east-1 tag='app-private-*'; else region=eu-central-1 tag='app-eu-private-*'; fi
+    cluster=app family=admin container=admin
+    subnets=$(aws ec2 describe-subnets --region "$region" --filters "Name=tag:Name,Values=$tag" --query 'Subnets[].SubnetId' --output text | tr '\t' ',')
     sg=$(aws ec2 describe-security-groups --region "$region" --filters 'Name=group-name,Values=admin-task' --query 'SecurityGroups[0].GroupId' --output text)
     if [ -z "$subnets" ] || [ "$sg" = None ]; then
-      echo "run-task: no app-private subnets or admin-task group in $region" >&2; exit 1
+      echo "run-task: no $tag subnets or admin-task group in $region" >&2; exit 1
     fi
     launch="--launch-type FARGATE --network-configuration awsvpcConfiguration={subnets=[$subnets],securityGroups=[$sg],assignPublicIp=DISABLED}"
     ;;
@@ -30,7 +32,7 @@ case "$what" in
     set -- v1b "$@"
     launch="--launch-type EC2"
     ;;
-  *) sed -n '2,13p' "$0" >&2; exit 2 ;;
+  *) sed -n '2,14p' "$0" >&2; exit 2 ;;
 esac
 # NUL-separated, so arguments starting with "-" or holding JSON pass unchanged.
 overrides=$(printf '%s\0' "$@" | jq -cRs --arg c "$container" '{containerOverrides: [{name: $c, command: (split("\u0000") | .[:-1])}]}')

@@ -5,11 +5,15 @@ import (
 	"fmt"
 	"net/netip"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/paymanprime/rating_pqc/probe/codecprobe"
 	"github.com/paymanprime/rating_pqc/probe/dnskey"
+	"github.com/paymanprime/rating_pqc/probe/idpfind"
+	"github.com/paymanprime/rating_pqc/probe/mtc"
 	"github.com/paymanprime/rating_pqc/probe/oidcprobe"
+	"github.com/paymanprime/rating_pqc/probe/samlmeta"
 	"github.com/paymanprime/rating_pqc/probe/sshprobe"
 )
 
@@ -29,6 +33,7 @@ const (
 	ProtoSMTP   = "smtp"
 	ProtoDNSSEC = "dnssec"
 	ProtoOIDC   = "oidc"
+	ProtoSAML   = "saml" // Stage 5: a SAML identity provider's metadata
 )
 
 // Monitoring probes beyond the TLS and codec ones.
@@ -37,6 +42,8 @@ const (
 	ProbeMX     = "MX"
 	ProbeDNSKEY = "DNSKEY"
 	ProbeOIDC   = "OIDC"
+	ProbeSAML   = "SAML" // Stage 5: SAML metadata's signing keys
+	ProbeMTC    = "MTC"  // Stage 5: Merkle Tree Certificate detection, weekly on browser-facing TLS
 )
 
 // ArgRecord asks P1a to keep its handshake record (Stage 4: a dispute's
@@ -54,9 +61,14 @@ type MonTarget struct {
 	Port     int      `json:"port,omitempty"`    // not for dnssec
 	Addr     string   `json:"addr,omitempty"`    // resolved at dispatch; not for dnssec or oidc
 	CDN      bool     `json:"cdn,omitempty"`     // the address is a CDN's
-	Domains  []string `json:"domains,omitempty"` // oidc: where the key set may live
+	Domains  []string `json:"domains,omitempty"` // oidc: where the key set may live; saml: where metadata may be read
+	Path     string   `json:"path,omitempty"`    // oidc: the issuer's path; saml: the metadata URL's path and query
+	Entity   string   `json:"entity,omitempty"`  // saml: the entity to read in a federation file
 	Jobs     []MonJob `json:"jobs"`
 }
+
+// URL is an identity-provider target's URL: the issuer, or the metadata.
+func (m *MonTarget) URL() string { return "https://" + m.Host + m.Path }
 
 // MonJob is one planned job (pqr.mon_job).
 type MonJob struct {
@@ -83,6 +95,9 @@ type MonObs struct {
 	Mail   *MailInfo                 `json:"mail,omitempty"`
 	DNSKEY *dnskey.Result            `json:"dnskey,omitempty"`
 	OIDC   *oidcprobe.Result         `json:"oidc,omitempty"`
+	IDP    *idpfind.Result           `json:"idp,omitempty"`  // OIDC with no discovery at the host: where its sign-in page leads (Stage 5)
+	SAML   *samlmeta.Result          `json:"saml,omitempty"` // Stage 5
+	MTC    *mtc.Result               `json:"mtc,omitempty"`  // Stage 5
 }
 
 // MailInfo is what the SMTP conversation showed before TLS.
@@ -100,16 +115,20 @@ const (
 	OutcomeInjection   = "injection" // bytes after STARTTLS's 220, before the handshake
 	OutcomeProtocol    = "protocol_error"
 	OutcomeUnreachable = "unreachable"
-	OutcomeNoDiscovery = "no_discovery" // no OpenID Connect discovery document
+	OutcomeNoDiscovery = "no_discovery"   // no OpenID Connect discovery document
+	OutcomeNotSet      = "not_configured" // the probe host has no configuration for this probe (MTC)
 )
 
 var monProbes = map[string][]string{
-	ProtoTLS:    {"P1a", "P1b", "P1c", codecprobe.JobP4, codecprobe.JobP2, "P6"},
+	ProtoTLS:    {"P1a", "P1b", "P1c", codecprobe.JobP4, codecprobe.JobP2, "P6", ProbeMTC},
 	ProtoSSH:    {ProbeSSH},
 	ProtoSMTP:   {ProbeMX},
 	ProtoDNSSEC: {ProbeDNSKEY},
 	ProtoOIDC:   {ProbeOIDC},
+	ProtoSAML:   {ProbeSAML},
 }
+
+var pathRE = regexp.MustCompile(`^/[!-~]{0,511}$`)
 
 // MonitorProbeKnown reports whether a protocol's targets run a probe.
 func MonitorProbeKnown(protocol, probe string) bool {
@@ -141,7 +160,7 @@ func (g Group) validateMonitor() error {
 		if m.Port != 25 {
 			return fmt.Errorf("probemsg: mail on port %d", m.Port)
 		}
-	case ProtoOIDC:
+	case ProtoOIDC, ProtoSAML:
 		if m.Port != 443 {
 			return fmt.Errorf("probemsg: identity provider on port %d", m.Port)
 		}
@@ -162,6 +181,15 @@ func (g Group) validateMonitor() error {
 		if !hostRE.MatchString(d) {
 			return fmt.Errorf("probemsg: domain %q", d)
 		}
+	}
+	if m.Path != "" && (!pathRE.MatchString(m.Path) || (m.Protocol != ProtoOIDC && m.Protocol != ProtoSAML)) {
+		return fmt.Errorf("probemsg: path %q for %s", m.Path, m.Protocol)
+	}
+	if m.Protocol == ProtoSAML && m.Path == "" {
+		return errors.New("probemsg: a SAML target names its metadata's path")
+	}
+	if m.Entity != "" && (m.Protocol != ProtoSAML || len(m.Entity) > 1024 || strings.ContainsFunc(m.Entity, func(r rune) bool { return r < 0x20 || r == 0x7f })) {
+		return fmt.Errorf("probemsg: entity for %s", m.Protocol)
 	}
 	for _, j := range m.Jobs {
 		if j.ID <= 0 || !MonitorProbeKnown(m.Protocol, j.Probe) {

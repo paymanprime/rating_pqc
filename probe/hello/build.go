@@ -36,9 +36,22 @@ type Spec struct {
 	Cookie       []byte             // echoed from a HelloRetryRequest (RFC 9846, 4.2.2)
 	CipherSuites []uint16           // TLS 1.3 suites to offer; nil means all three
 
+	// Extra extensions are appended as given (Stage 5: trust_anchors for
+	// Merkle Tree Certificate detection). None may repeat one Build writes.
+	Extra []Extension
+
 	// shareOverride replaces generated shares; tests use it to send bad keys.
 	shareOverride map[Group][]byte
 }
+
+// Extension is one extension, by code point and body.
+type Extension struct {
+	Type uint16
+	Data []byte
+}
+
+// builtIn lists the extensions Build writes itself.
+var builtIn = map[uint16]bool{0: true, 10: true, 11: true, 13: true, 16: true, 21: true, 23: true, 43: true, 44: true, 45: true, 51: true, 0xff01: true}
 
 // Suites returns the cipher suites a hello built from s offers, in order:
 // the TLS 1.3 suites if TLS 1.3 is offered, then the TLS 1.2 suites if TLS 1.2 is.
@@ -178,6 +191,15 @@ func Build(s Spec) (*Hello, error) {
 		ex.ext(11, []byte{1, 0})  // ec_point_formats: uncompressed
 		ex.ext(23, nil)           // extended_master_secret
 		ex.ext(0xff01, []byte{0}) // renegotiation_info, empty
+	}
+
+	seenExtra := map[uint16]bool{}
+	for _, e := range s.Extra {
+		if builtIn[e.Type] || seenExtra[e.Type] || len(e.Data) > 1<<12 {
+			return nil, fmt.Errorf("hello: extra extension %d repeats one already sent or is too long", e.Type)
+		}
+		seenExtra[e.Type] = true
+		ex.ext(e.Type, e.Data)
 	}
 
 	if s.PadTo > 0 { // body so far: 2+32+1+32 + 2+len(cs) + 2 + 2+len(ext); record adds 5+4

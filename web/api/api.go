@@ -29,6 +29,8 @@ import (
 	"github.com/paymanprime/rating_pqc/buyer"
 	"github.com/paymanprime/rating_pqc/evidence"
 	"github.com/paymanprime/rating_pqc/export"
+	"github.com/paymanprime/rating_pqc/region"
+	"github.com/paymanprime/rating_pqc/residency"
 	"github.com/paymanprime/rating_pqc/tenancy"
 	"github.com/paymanprime/rating_pqc/web/api/apiauth"
 )
@@ -41,8 +43,11 @@ type Server struct {
 	DB    *sql.DB // as pqr_app
 	Bank  *evidence.Bank
 	Packs func(ctx context.Context, key string) ([]byte, error) // the exports bucket; nil: packs are not served
-	Now   func() time.Time
-	Log   *slog.Logger
+	// Region is this stack's region and the others' base URLs (Stage 5): a
+	// key for a tenant that lives elsewhere is answered 421, never served.
+	Region region.Config
+	Now    func() time.Time
+	Log    *slog.Logger
 }
 
 // Bucket is a token bucket: Rate tokens a second, at most Burst.
@@ -84,7 +89,17 @@ type Error struct {
 	Status  int    `json:"-"`
 	Code    string `json:"code"`
 	Message string `json:"message"`
-	Retry   int    `json:"-"` // seconds, for 429
+	BaseURL string `json:"base_url,omitempty"` // 421: where this key's organisation is served
+	Retry   int    `json:"-"`                  // seconds, for 429
+}
+
+// misdirected is the answer for a tenant served in another region.
+func misdirected(region, base string) *Error {
+	e := fail(http.StatusMisdirectedRequest, "misdirected", "This organisation's data is held in the %s region. Send requests to its base URL.", region)
+	if base != "" {
+		e.BaseURL = base + "/api/v1"
+	}
+	return e
 }
 
 func (e *Error) Error() string { return e.Message }
@@ -233,12 +248,29 @@ func (s *Server) authorize(c *Call, rt Route) error {
 	if err != nil {
 		return err
 	}
+	local := s.Region.Local
+	if local == "" {
+		local = residency.US
+	}
+	if key.ID == "" {
+		// Not a key this stack holds: if its identifier names another
+		// region, say where to send it.
+		if r := region.KeyRegion(id); r != local {
+			return misdirected(r, s.Region.URLs[r])
+		}
+	}
 	k, err := apiauth.Authorize(tok, rt.Scope, now, func(string) (apiauth.Key, bool) { return key, key.ID == id })
 	switch {
 	case errors.Is(err, apiauth.ErrKey) || (err == nil && !creatorOK):
 		return fail(http.StatusUnauthorized, "unauthorized", "The API key is not valid, has expired or has been revoked.")
 	case err != nil:
 		return fail(http.StatusForbidden, "forbidden", "This key may not %s; it needs the %s scope.", rt.Scope, rt.Scope)
+	}
+	// A key this stack holds for a tenant that has moved: the directory decides.
+	if r, base, err := s.Region.Elsewhere(c.R.Context(), s.DB, k.Tenant); err != nil {
+		return err
+	} else if r != "" {
+		return misdirected(r, base)
 	}
 	// The limits: per key and per tenant, and bulk import's own.
 	keys := []string{"api:key:" + id, "api:tenant:" + k.Tenant}

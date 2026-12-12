@@ -87,6 +87,7 @@ func run(log *slog.Logger) error {
 	rt := &ratings.Deps{DB: d.DB, Mail: ev.Mail, BaseURL: d.BaseURL, Log: log}
 	rt.Register(q)
 	more := stage4(app, q, ev.Mail, log)
+	more = append(more, stage5(app, q, ev.Mail, log)...)
 
 	go schedule(ctx, d, ev, mon, rt, log, more...)
 	go consumeEvents(ctx, app, mon, log)
@@ -262,8 +263,13 @@ func monitoring(app *appenv.App, log *slog.Logger) *monitor.Deps {
 			return cached != nil && cached.Lookup(a) != ""
 		}
 	}
-	m := &monitor.Deps{DB: d.DB, Planner: &monitor.Planner{DB: d.DB}, Dispatcher: disp,
-		Ingester: &monitor.Ingester{DB: d.DB, Get: d.Results.Get}, Log: log}
+	// Stage 5: the weekly MTC detection is planned once the probe hosts are
+	// configured for it (PQR_MTC on the probe hosts; PQR_MTC_PLAN here).
+	// The US stack defers to the EU stack's probes once replication runs
+	// (PQR_DEFER_TO=eu): each host is probed by one stack.
+	m := &monitor.Deps{DB: d.DB, Planner: &monitor.Planner{DB: d.DB, MTC: appenv.Get("PQR_MTC_PLAN") == "true", DeferTo: appenv.Get("PQR_DEFER_TO")},
+		Dispatcher: disp,
+		Ingester:   &monitor.Ingester{DB: d.DB, Get: d.Results.Get}, Log: log}
 	if d.Metrics != nil {
 		m.Metric = d.Metrics
 	}

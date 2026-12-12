@@ -4,6 +4,7 @@
 {{with $d.Ratings}}{{with index . 0}}
 <p class="rating"><span class="band band-{{.Band}}">{{.Band}}</span> {{f1 .Score}}, interval {{f1 .Lo}} to {{f1 .Hi}}; coverage {{pct .Coverage}}. Triage {{.Class}}{{if .Reason}}: {{.Reason}}{{end}}. <small>{{.Profile}}, method {{.Method}}, {{date .At}}.</small></p>
 {{end}}{{end}}
+{{with $d.Preview}}<p class="rating preview">Under method {{.Method}}, in force from {{date .From}}: <span class="band band-{{.Band}}">{{.Band}}</span> {{f1 .Score}}, interval {{f1 .Lo}} to {{f1 .Hi}}. <small>Shown during the notice period, from the same evidence; the method paper explains the change.</small></p>{{end}}
 {{if $d.Exports}}<p><a href="/app/suppliers/{{$d.ID}}/clauses">Contract clauses for this supplier</a></p>{{end}}
 {{if $w}}<form method="post" action="/app/suppliers/{{$d.ID}}" class="row">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -26,6 +27,18 @@
 </table>
 {{if $w}}<form method="post" action="/app/suppliers/{{$d.ID}}/endpoints" class="row"><input type="hidden" name="csrf" value="{{.CSRF}}">
 <label>Declare an endpoint your systems send data to <input name="endpoint" placeholder="api.example.com or sftp.example.com:22/ssh" size="40"></label><button>Declare</button></form>{{end}}
+
+<h2>Identity providers</h2>
+<p><small>From method 1.1 the keys that sign a supplier's sign-in tokens count with its certificates. A provider you declare counts in full; one we found counts at most as a portal.</small></p>
+{{with $d.IdPs}}<table><tr><th>Provider</th><th>Source</th><th>Signing keys</th><th>Observed</th><th></th></tr>
+{{range .}}<tr><td>{{if eq .Kind "saml"}}SAML{{else}}OpenID{{end}} {{.URL}}{{if .Entity}} <small>entity {{.Entity}}</small>{{end}}</td><td>{{if .Declared}}declared by you{{else}}found from the sign-in page{{end}}</td>
+<td>{{.Summary}}</td><td>{{if .ObservedAt.Valid}}{{date .ObservedAt.Time}}{{end}}</td>
+<td>{{if and $w .Declared}}<form method="post" action="/app/idps/{{.ID}}/remove" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="link">Remove</button></form>{{end}}</td></tr>{{end}}
+</table>{{else}}<p>None known.</p>{{end}}
+{{if $w}}<form method="post" action="/app/suppliers/{{$d.ID}}/idps" class="row"><input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>Kind <select name="kind"><option value="oidc">OpenID Connect issuer</option><option value="saml">SAML metadata</option></select></label>
+<label>Address <input name="url" placeholder="https://login.example.com" size="40"></label>
+<label>Entity ID <input name="entity" placeholder="SAML federation file only" size="24"></label><button>Declare a provider your staff use</button></form>{{end}}
 
 {{with $d.Findings}}<h2>Findings</h2><ul>{{range .}}<li><b>{{.Code}}</b> {{.Ref}}{{if .Detail}}: {{.Detail}}{{end}}{{if not .Date.IsZero}} ({{date .Date}}){{end}}</li>{{end}}</ul>{{end}}
 

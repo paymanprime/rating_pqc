@@ -200,3 +200,35 @@ func TestV6Freeze(t *testing.T) {
 		t.Error("the freeze does not reproduce")
 	}
 }
+
+// TestDated is Stage 5's weekly check, run on the lab: the control chain
+// loads (the lab's roots are trusted), the affected chain's outcome is
+// recorded, and an expectation it does not meet is a change.
+func TestDated(t *testing.T) {
+	path := chromePath(t)
+	if _, err := exec.LookPath("certutil"); err != nil {
+		if os.Getenv("PQR_REQUIRE_CHROME") != "" {
+			t.Fatal("certutil (libnss3-tools) not found")
+		}
+		t.Skip("certutil not installed")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	now := time.Now()
+	rs, err := RunDated(ctx, path, nil, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rs) != 1 || rs[0].Rule != "chrome-p256-ca" || rs[0].Control != "loads" || rs[0].Affected == "" || rs[0].Changed {
+		t.Fatalf("%+v", rs)
+	}
+	t.Logf("%s, %s its date: control %s; affected chain %s (%s)", rs[0].Chrome, rs[0].Phase, rs[0].Control, rs[0].Affected, rs[0].AffectErr)
+	other := DatedOutcome("refused")
+	if rs[0].Affected == "refused" {
+		other = "loads"
+	}
+	rs, err = RunDated(ctx, path, DatedExpect{"chrome-p256-ca": {rs[0].Phase: other}}, now)
+	if err != nil || !rs[0].Changed {
+		t.Errorf("a different outcome was not a change: %+v %v", rs, err)
+	}
+}

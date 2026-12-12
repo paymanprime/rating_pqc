@@ -56,17 +56,28 @@ var devtoolsRE = regexp.MustCompile(`DevTools listening on (ws://\S+)`)
 // StartChrome starts Chrome with a fresh profile directory. noSandbox is
 // for running as root in tests only.
 func StartChrome(ctx context.Context, path string, noSandbox bool) (*Chrome, error) {
+	return StartChromeWith(ctx, path, noSandbox, nil, nil)
+}
+
+// StartChromeWith starts Chrome with extra flags and environment (Stage 5's
+// dated-rule check: a host-resolver rule for the lab's names, and a HOME
+// whose NSS database trusts the lab's roots).
+func StartChromeWith(ctx context.Context, path string, noSandbox bool, flags, env []string) (*Chrome, error) {
 	dir, err := os.MkdirTemp("", "pqr-v6-chrome-")
 	if err != nil {
 		return nil, err
 	}
-	args := []string{"--headless=new", "--no-first-run", "--no-default-browser-check", "--disable-gpu", "--disable-extensions",
+	args := append([]string{"--headless=new", "--no-first-run", "--no-default-browser-check", "--disable-gpu", "--disable-extensions",
 		"--disable-background-networking", "--disable-sync", "--disable-component-update", "--remote-debugging-port=0",
-		"--user-data-dir=" + dir, "about:blank"}
+		"--user-data-dir=" + dir}, flags...)
+	args = append(args, "about:blank")
 	if noSandbox {
 		args = append([]string{"--no-sandbox"}, args...)
 	}
 	cmd := exec.Command(path, args...)
+	if env != nil {
+		cmd.Env = append(os.Environ(), env...)
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	stderr, err := cmd.StderrPipe()
 	if err != nil {

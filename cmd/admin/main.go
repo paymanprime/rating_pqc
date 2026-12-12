@@ -19,6 +19,7 @@
 //	admin v5 [-synthetic]                                  Stage 4's sensitivity of the ordering to the weights
 //	admin v7 -snapshot FILE                                Stage 4's gaming pre-run on a snapshot
 //	admin v6 hosts|freeze|run|analyse ...                  Stage 4's 15 March test (headless Chrome)
+//	admin v6 dated -chrome PATH -expect FILE               Stage 5's weekly check of each dated rule in stable Chrome
 //	admin event publish ID -title T -announced T -scope S -source URL -by WHO
 //	                                                        add a dated rule to the watch feed; re-score; tell webhooks
 //	admin handcheck sheet|compare ...                      the hand-check tool (cmd/handcheck), inside the VPC
@@ -26,6 +27,15 @@
 //	admin panel candidates|run|collect|build|compare ...   Stage 2's regression panel (internal/tools/panel)
 //	admin v1b sample|rerun|compare|radar ...               Stage 2's field-agreement test V1(b) (internal/tools/v1b);
 //	                                                       the probe hosts run "prober v1b" as a one-off task
+//	admin backtest ...                                     Stage 5's back-test of method 1.1
+//	admin method11 notify -in FILE -by WHO                 Stage 5's notices of method 1.1
+//	admin residency setup|publish|subscribe|check ...      Stage 5's residency (the migrate step runs check)
+//	admin tenant move copy|switch|purge ...                Stage 5's move of a tenant between the stacks; copy takes
+//	                                                       -to-host H -to-secret ARN (the other stack's master secret)
+//	admin grading review -week D | check -since D -analysts A,B
+//	                                                       Stage 5's double grading: a week's review; the sample reproduced
+//	admin drill point|compare|rehearse ...                 Stage 5's restore drill (internal/tools/drill)
+//	admin controls check | stale -as-of D -evidence FILE   Stage 5's SOC 2 control matrix and its evidence's freshness
 package main
 
 import (
@@ -54,6 +64,7 @@ import (
 	"github.com/paymanprime/rating_pqc/internal/tools/validation"
 	"github.com/paymanprime/rating_pqc/lab"
 	"github.com/paymanprime/rating_pqc/ratings"
+	"github.com/paymanprime/rating_pqc/residency"
 	"github.com/paymanprime/rating_pqc/store"
 )
 
@@ -68,7 +79,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: admin migrate | flag list | flag set NAME VALUE | review list | review resolve | rerun | lab-check | status | keys | tenant ... | ratings recompute ... | event publish ... | cbom ... | v2 ... | v3 ... | v4 ... | v5 | v6 ... | v7 ...")
+	fmt.Fprintln(os.Stderr, "usage: admin migrate | flag list | flag set NAME VALUE | review list | review resolve | rerun | lab-check | status | keys | tenant ... | ratings recompute ... | event publish ... | cbom ... | backtest ... | method11 notify ... | residency ... | tenant move ... | grading review|check ... | drill point|compare|rehearse ... | controls check|stale ... | v2 ... | v3 ... | v4 ... | v5 | v6 ... | v7 ...")
 	os.Exit(2)
 }
 
@@ -111,6 +122,8 @@ func run(cmd string, args []string) error {
 		os.Exit(validation.MainV357(cmd, args))
 	case "v6":
 		os.Exit(validation.MainV6(args))
+	case "backtest":
+		os.Exit(validation.MainBacktest(args))
 	}
 	if cmd == "cbom" {
 		return cbomCmd(ctx, args)
@@ -121,19 +134,38 @@ func run(cmd string, args []string) error {
 		fmt.Println(string(b))
 		return nil
 	}
+	if cmd == "drill" {
+		return drillCmd(ctx, args)
+	}
+	if cmd == "controls" {
+		return controlsCmd(args)
+	}
 	db, d, err := open(ctx)
 	if err != nil {
 		return err
 	}
 	defer db.Close()
 	if cmd == "tenant" {
-		return tenants.Run(ctx, db, args, os.Stdout)
+		a, err := moveArgs(ctx, args)
+		if err != nil {
+			return err
+		}
+		return tenants.Run(ctx, db, a, os.Stdout)
 	}
 	if cmd == "ratings" {
 		return ratingsCmd(ctx, db, args)
 	}
 	if cmd == "event" {
 		return eventCmd(ctx, db, args)
+	}
+	if cmd == "method11" {
+		return methodCmd(ctx, db, args)
+	}
+	if cmd == "residency" {
+		return residencyCmd(ctx, db, args)
+	}
+	if cmd == "grading" {
+		return gradingCmd(ctx, db, d.TokenKey, args)
 	}
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 	by := fs.String("by", "", "who is making the change")
@@ -170,7 +202,32 @@ func run(cmd string, args []string) error {
 		if os.Getenv("PQR_DB_APP_PASSWORD") != "" {
 			fmt.Println("pqr_app and pqr_grader passwords set from their secrets")
 		}
-		return nil
+		// Stage 5: the stack this database is, once (PQR_STACK), and the
+		// residency guard after every migration: a violation stops the
+		// service's start, so a migration ships only where it is clean.
+		if st := os.Getenv("PQR_STACK"); st != "" {
+			if cur, err := residency.Stack(ctx, db); err != nil {
+				return err
+			} else if cur != st {
+				var tenants int
+				if err := db.QueryRowContext(ctx, `SELECT count(*) FROM pqr.tenant`).Scan(&tenants); err != nil {
+					return err
+				}
+				if tenants > 0 {
+					return fmt.Errorf("residency: this database is the %s stack and holds tenants; PQR_STACK says %s", cur, st)
+				}
+				if err := residency.Setup(ctx, db, st); err != nil {
+					return err
+				}
+			}
+		}
+		if pw := os.Getenv("PQR_DB_REPLICATION_PASSWORD"); pw != "" {
+			if err := residency.Role(ctx, db, pw); err != nil {
+				return err
+			}
+			fmt.Println("pqr_replication set from its secret")
+		}
+		return residencyCmd(ctx, db, []string{"check"})
 	case "flag list":
 		rows, err := db.QueryContext(ctx, `SELECT name, value::text, changed_by, changed_at FROM flag ORDER BY name`)
 		if err != nil {

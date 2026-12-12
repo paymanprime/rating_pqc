@@ -19,6 +19,7 @@ type Key struct {
 	Flags     uint16 // 257: key-signing key (SEP bit set); 256: zone-signing key
 	Algorithm uint8  // 8 RSA/SHA-256, 13 ECDSA P-256, 14 ECDSA P-384, 15 Ed25519, 16 Ed448
 	KeyBytes  int
+	Public    []byte `json:",omitempty"` // the public key field (Stage 5: RSA modulus sizes; fixed-size checks)
 }
 
 type Result struct {
@@ -106,7 +107,8 @@ func Parse(m []byte, id uint16) (*Result, error) {
 			if rdl < 4 || m[off+2] != 3 { // protocol must be 3 (RFC 4034)
 				return nil, ErrFormat
 			}
-			r.Keys = append(r.Keys, Key{Flags: binary.BigEndian.Uint16(m[off:]), Algorithm: m[off+3], KeyBytes: rdl - 4})
+			r.Keys = append(r.Keys, Key{Flags: binary.BigEndian.Uint16(m[off:]), Algorithm: m[off+3], KeyBytes: rdl - 4,
+				Public: append([]byte(nil), m[off+4:off+rdl]...)})
 		}
 		off += rdl
 	}

@@ -14,8 +14,10 @@ import (
 	"time"
 
 	"github.com/paymanprime/rating_pqc/agent"
+	"github.com/paymanprime/rating_pqc/connector"
 	"github.com/paymanprime/rating_pqc/evidence"
 	"github.com/paymanprime/rating_pqc/freecheck"
+	"github.com/paymanprime/rating_pqc/grading"
 	"github.com/paymanprime/rating_pqc/internal/jobq"
 	"github.com/paymanprime/rating_pqc/ratings"
 	"github.com/paymanprime/rating_pqc/store"
@@ -40,6 +42,8 @@ import (
 //	                                                secret's workos_api_key); unset turns it off
 //	PQR_REQUIRE_PASSKEYS                            "false" lets owners act without a passkey (development only)
 //	PQR_STAFF_V3_GRADERS                            V3's outside graders: they sign in like signers, to the blind view only
+//	PQR_STAFF_ANALYSTS                              the evidence analysts (Stage 5): they grade the queue; a signer
+//	                                                approves their band-moving grades and grades a 10% sample again
 func (a *App) AppServer(ctx context.Context, insecure bool) (*app.Server, error) {
 	cfg := app.Config{
 		BaseURL:          a.Deps.BaseURL,
@@ -61,6 +65,10 @@ func (a *App) AppServer(ctx context.Context, insecure bool) (*app.Server, error)
 	if err != nil {
 		return nil, err
 	}
+	if s.Region, err = Region(); err != nil {
+		return nil, err
+	}
+	s.ConnectorKey = a.ConnectorKey()
 	if from := Get("PQR_CAMPAIGN_FROM"); from != "" {
 		s.Mail = Mail{C: a.AWS, From: from, ConfigSet: Get("PQR_CAMPAIGN_CONFIG_SET")}
 	} else if a.Deps.Mail != nil {
@@ -119,6 +127,15 @@ func (a *App) AppServer(ctx context.Context, insecure bool) (*app.Server, error)
 				allowed[e], s.V3Graders[e] = true, true
 			}
 		}
+		// Stage 5: the evidence analysts grade the queue; a keyed hash
+		// picks 10% of their grades for a signer to grade again, blind.
+		s.Analysts = map[string]bool{}
+		for _, e := range strings.Split(Get("PQR_STAFF_ANALYSTS"), ",") {
+			if e = strings.ToLower(strings.TrimSpace(e)); e != "" {
+				allowed[e], s.Analysts[e] = true, true
+			}
+		}
+		s.SampleKey = a.SampleKey()
 		s.Staff = &app.StaffAuth{Issuer: Get("PQR_STAFF_ISSUER"), ClientID: Get("PQR_STAFF_CLIENT_ID"),
 			ClientSecret: os.Getenv("PQR_STAFF_CLIENT_SECRET"), RedirectURL: cfg.BaseURL + "/staff/callback",
 			Allowed: allowed, Key: derive(a.Secrets.CSRFKey, "staff-session"), Insecure: insecure}
@@ -182,18 +199,25 @@ func (a *App) Verifiers() *e3.Service {
 // Agent is the extraction agent (Stage 4), or nil until a model is
 // configured: the bake-off chooses it, under zero-data-retention terms.
 //
-//	PQR_MODEL_API     messages or chat (the API's wire format)
-//	PQR_MODEL_URL     the model API's https address
-//	PQR_MODEL_NAME    the model
-//	PQR_MODEL_KEY     its key (from Secrets Manager)
+//	PQR_MODEL_API     messages, chat or bedrock (the API's wire format)
+//	PQR_MODEL_URL     the model API's https address (not for bedrock)
+//	PQR_MODEL_NAME    the model; for bedrock, the inference profile, such as eu.anthropic.claude-...
+//	PQR_MODEL_KEY     its key (from Secrets Manager; not for bedrock, which uses the task's role)
 func (a *App) Agent() *agent.Service {
 	api, url, name, key := Get("PQR_MODEL_API"), Get("PQR_MODEL_URL"), Get("PQR_MODEL_NAME"), os.Getenv("PQR_MODEL_KEY")
-	if api == "" || url == "" || name == "" || key == "" {
+	var model agent.Model
+	switch {
+	case api == agent.Bedrock && name != "":
+		// Stage 5: the EU stack's agent, through a geographic inference
+		// profile in its own region.
+		model = &agent.BedrockModel{Profile: name, Invoke: a.AWS.BedrockInvoke}
+	case api != "" && url != "" && name != "" && key != "":
+		model = &agent.HTTPModel{API: api, URL: url, Model: name, Key: key}
+	default:
 		return nil
 	}
-	svc := &agent.Service{DB: a.Deps.DB, Log: a.Log, Bank: evidence.Default(),
-		Model: &agent.HTTPModel{API: api, URL: url, Model: name, Key: key},
-		On:    func(ctx context.Context) (bool, error) { return freecheck.BoolFlag(ctx, a.Deps.DB, "agent") }}
+	svc := &agent.Service{DB: a.Deps.DB, Log: a.Log, Bank: evidence.Default(), Model: model,
+		On: func(ctx context.Context) (bool, error) { return freecheck.BoolFlag(ctx, a.Deps.DB, "agent") }}
 	if b := Get("PQR_CONVERTED_BUCKET"); b != "" {
 		svc.Get = Bucket{a.AWS, b}.Get
 	} else {
@@ -210,6 +234,15 @@ func derive(key []byte, use string) []byte {
 	m.Write([]byte("pqr/" + use))
 	return m.Sum(nil)
 }
+
+// SampleKey picks the analysts' grades that are graded twice (Stage 5,
+// double grading): the graders do not hold it; the auditor's check
+// (admin grading check) uses it to reproduce the choice.
+func (a *App) SampleKey() []byte { return grading.SampleKey(a.Secrets.TokenKey) }
+
+// ConnectorKey seals and opens the risk-platform connector's client secrets
+// (Stage 5): the web service seals, the worker opens.
+func (a *App) ConnectorKey() []byte { return connector.SealKey(a.Secrets.TokenKey) }
 
 // CampaignTokenKey is the key campaign links are signed with: the worker
 // mails them, the web service checks them.

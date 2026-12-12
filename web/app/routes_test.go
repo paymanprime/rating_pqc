@@ -51,6 +51,7 @@ func (w *world) fill(pattern string) []string {
 	sort.Strings(kids)
 	expand("kid", append(kids, "c3c3c3c3c3c3c3c3c3c3c3c3", "not-a-key"))
 	expand("qid", []string{"L1", "T3", "A5", "X1", "ZZ9"})
+	expand("vid", []string{"v0001", "v0002", "v9999", "v0001^x"}) // Stage 5: the connector's vendors
 	expand("n", []string{"1", "3"})
 	var toks []string
 	for _, k := range []string{"cAX", "cAS", "cBX", "cBS"} {
@@ -131,7 +132,7 @@ func (w *world) form(group string, own bool) url.Values {
 		"name": "New Person", "profile": "cnsa-aligned", "z": "6", "from": "Sender", "body": "an answer", "dated": "2026-11-01",
 		"signed_by": "CISO", "filename": "doc.pdf", "type": "application/pdf", "rubric": "1", "grade": "1", "passage": "p1 l2",
 		"resolution": "claim upheld", "prefill": "confirm", "as_of": "2026-12-01", "fix_by": "2027-06-30", "notice": "30", "days": "90", "scope": "write",
-		"url": "https://hooks.new-pqr-test.com/in", "event_rating_changed": "on",
+		"url": "https://hooks.new-pqr-test.com/in", "event_rating_changed": "on", "kind": "oidc",
 	} {
 		v.Set(k, x)
 	}
@@ -167,6 +168,9 @@ func (w *world) digest(group string) string {
 		UNION ALL SELECT 'ak' || row(k.id, k.name, k.revoked_at, k.expires_at)::text FROM pqr.api_key k WHERE tenant_id IS DISTINCT FROM $1::uuid
 		UNION ALL SELECT 'wh' || row(h.id, h.url, h.events, h.secret, h.disabled_at)::text FROM pqr.webhook h WHERE tenant_id IS DISTINCT FROM $1::uuid
 		UNION ALL SELECT 'xp' || row(x.id, x.state)::text FROM pqr.export x WHERE tenant_id IS DISTINCT FROM $1::uuid
+		UNION ALL SELECT 'i' || row(i.*)::text FROM pqr.idp i WHERE tenant_id IS DISTINCT FROM $1::uuid AND tenant_id IS NOT NULL
+		UNION ALL SELECT 'cn' || row(x.id, x.base_url, x.client_id, x.secret, x.mapping, x.source, x.disabled_at)::text FROM pqr.connector x WHERE tenant_id IS DISTINCT FROM $1::uuid
+		UNION ALL SELECT 'cv' || row(x.*)::text FROM pqr.connector_vendor x WHERE tenant_id IS DISTINCT FROM $1::uuid
 		UNION ALL SELECT 'a' || row(a.*)::text FROM pqr.artefact a WHERE supplier_id IS DISTINCT FROM $2::uuid
 		UNION ALL SELECT 'an' || row(a.*)::text FROM pqr.answer a WHERE supplier_id IS DISTINCT FROM $2::uuid
 		UNION ALL SELECT 'g' || row(g.*)::text FROM pqr.release_grant g WHERE supplier_id IS DISTINCT FROM $2::uuid

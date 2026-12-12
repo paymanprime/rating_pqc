@@ -463,7 +463,13 @@ func Load(ctx context.Context, log *slog.Logger) (*App, error) {
 		}
 	}
 	if b := Get("PQR_REFDATA_BUCKET"); b != "" {
-		d.Ref = &Ref{Store: refStore{c, b}, Results: results, LabAnchorsKey: Get("PQR_LAB_ANCHORS_KEY")}
+		// Stage 5: the lab publishes its roots to the US stack's results
+		// bucket; the EU stack reads them there (PQR_LAB_ANCHORS_BUCKET).
+		anchors := results
+		if ab := Get("PQR_LAB_ANCHORS_BUCKET"); ab != "" {
+			anchors = Bucket{c, ab}
+		}
+		d.Ref = &Ref{Store: refStore{c, b}, Results: anchors, LabAnchorsKey: Get("PQR_LAB_ANCHORS_KEY")}
 	}
 	if Get("PQR_DENYLIST_BUCKET") != "" {
 		pub, err := denyListKey(ctx, c)

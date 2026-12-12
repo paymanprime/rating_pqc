@@ -3,6 +3,7 @@ package tenants
 import (
 	"bytes"
 	"context"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -65,5 +66,28 @@ func TestTenantCommands(t *testing.T) {
 	var bad *int64
 	if err := db.QueryRow(`SELECT pqr.audit_verify()`).Scan(&bad); err != nil || bad != nil {
 		t.Fatalf("audit chain: %v %v", err, bad)
+	}
+}
+
+// TestFlagsMatchTheDatabase: the command offers exactly the tenant flags the
+// database allows, so a flag a stage adds can be turned on from the tool.
+func TestFlagsMatchTheDatabase(t *testing.T) {
+	db := storetest.New(t)
+	var def string
+	if err := db.QueryRow(`SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'tenant_flag_flag'`).Scan(&def); err != nil {
+		t.Fatal(err)
+	}
+	allowed := map[string]bool{}
+	for _, m := range regexp.MustCompile(`'([a-z0-9_]+)'`).FindAllStringSubmatch(def, -1) {
+		allowed[m[1]] = true
+	}
+	for _, f := range Flags {
+		if !allowed[f] {
+			t.Errorf("the command offers %q, which the database refuses", f)
+		}
+		delete(allowed, f)
+	}
+	for f := range allowed {
+		t.Errorf("the database allows %q, which the command does not offer", f)
 	}
 }

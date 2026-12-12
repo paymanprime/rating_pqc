@@ -53,3 +53,23 @@ func TestHTTPModel(t *testing.T) {
 		t.Error("an oversized reply was read")
 	}
 }
+
+func TestBedrockModel(t *testing.T) {
+	var got map[string]any
+	var id string
+	m := &BedrockModel{Profile: "eu.anthropic.claude-test-v1:0", Invoke: func(_ context.Context, modelID string, body []byte) ([]byte, error) {
+		id = modelID
+		_ = json.Unmarshal(body, &got)
+		return []byte(`{"content":[{"type":"text","text":"{\"answers\": []}"}],"usage":{"input_tokens":12,"output_tokens":5}}`), nil
+	}}
+	r, err := m.Complete(context.Background(), "sys", "doc")
+	if err != nil || r.Text != `{"answers": []}` || r.InputTokens != 12 || id != "eu.anthropic.claude-test-v1:0" {
+		t.Fatalf("%+v %v %s", r, err, id)
+	}
+	if got["anthropic_version"] != "bedrock-2023-05-31" || got["system"] != "sys" || got["temperature"] != float64(0) {
+		t.Errorf("body %v", got)
+	}
+	if m.Name() != "bedrock:eu.anthropic.claude-test-v1:0" {
+		t.Error(m.Name())
+	}
+}

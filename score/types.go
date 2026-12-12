@@ -1,4 +1,4 @@
-// Package score implements rating methods 0.9 and 1.0: six dimensions, policy profiles
+// Package score implements rating methods 0.9, 1.0 and 1.1: six dimensions, policy profiles
 // as data, evidence grades, freshness and event invalidation, a seeded
 // bootstrap interval, bands from the lower bound, and triage.
 //
@@ -49,6 +49,17 @@ type Endpoint struct {
 	BrowserFacing bool      `json:"browser_facing,omitempty"`
 	KEX           *KEX      `json:"kex,omitempty"` // nil: no successful observation
 	Chain         []Key     `json:"chain,omitempty"`
+	// MTC: the endpoint served a Merkle Tree Certificate when asked for one
+	// (method 1.1 reports it; it earns no credit yet).
+	MTC *MTC `json:"mtc,omitempty"`
+}
+
+// MTC is what the detector saw: the trust anchor the server listed and the
+// leaf's position in its log.
+type MTC struct {
+	TrustAnchor string `json:"trust_anchor"`
+	LogNumber   uint64 `json:"log_number"`
+	Index       uint64 `json:"index"`
 }
 
 // Item is one question or added item in dimensions 3 to 6.
@@ -87,6 +98,24 @@ type Response struct {
 	FirstClean *time.Time `json:"first_clean,omitempty"`
 }
 
+// Asset is an authentication key set outside the endpoints' own certificate
+// chains, scored in dimension 2 from method 1.1: the keys a supplier's
+// identity provider signs tokens with, or the keys that sign its DNS zone.
+type Asset struct {
+	ID         string    `json:"id"`
+	Kind       string    `json:"kind"`  // AssetTokenSigning or AssetDNSSEC
+	Omega      float64   `json:"omega"` // role weight
+	Declared   bool      `json:"declared,omitempty"`
+	ObservedAt time.Time `json:"observed_at"`
+	Keys       []Key     `json:"keys"` // every key that can sign; the weakest decides
+}
+
+// Asset kinds.
+const (
+	AssetTokenSigning = "token-signing"
+	AssetDNSSEC       = "dnssec"
+)
+
 // Snapshot is everything known about one supplier service at one time.
 type Snapshot struct {
 	ID        string     `json:"id"`
@@ -95,6 +124,7 @@ type Snapshot struct {
 	Items     []Item     `json:"items"`
 	Events    []Event    `json:"events,omitempty"`
 	Responses []Response `json:"responses,omitempty"`
+	Assets    []Asset    `json:"assets,omitempty"` // read from method 1.1
 }
 
 // Finding is a named observation the rating carries alongside the number.

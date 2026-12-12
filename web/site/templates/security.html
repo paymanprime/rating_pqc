@@ -1,0 +1,26 @@
+{{template "head" .}}
+<h1>Reporting a vulnerability</h1>
+<p class="notice">Draft for counsel's review before it is published.</p>
+<p>If you think you have found a security problem in our service, tell us{{with .Cfg.SecurityEmail}} at <a href="mailto:{{.}}">{{.}}</a>{{end}}. We reply within two business days, keep you informed while we fix it, and credit you if you wish.</p>
+<h2>In scope</h2>
+<ul>
+  <li>This site and the free check.</li>
+  <li>The customer portal and the API, in the United States and in the European Union.</li>
+  <li>The supplier portal, including evidence uploads.</li>
+  <li>Webhooks we send, and how we store the credentials customers give us for their risk platforms.</li>
+</ul>
+<h2>Out of scope</h2>
+<ul>
+  <li>Our scanners' outbound connections. They measure public endpoints, identify themselves and honour opt-outs; <a href="{{.Cfg.ScannerInfo}}">read how we scan</a>.</li>
+  <li>Any system that belongs to a customer or a supplier, including the endpoints we rate. Do not test them through us.</li>
+  <li>Denial of service, load testing, spam, social engineering of our staff, and physical attacks.</li>
+  <li>Reports from automated scanners without a demonstrated impact, missing headers that have no exploit, and issues in third-party services we use, which belong with their owners.</li>
+</ul>
+<h2>How to test</h2>
+<ul>
+  <li>Use only accounts you created or were given for testing, and never read, change or delete another organisation's data. If you reach it, stop and tell us.</li>
+  <li>Keep automated requests to a few a second.</li>
+  <li>Give us reasonable time to fix a problem before you disclose it; we aim for 90 days at most.</li>
+</ul>
+<p>We will not pursue or support legal action against research that follows this policy in good faith.</p>
+{{template "foot" .}}

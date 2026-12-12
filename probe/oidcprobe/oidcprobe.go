@@ -14,6 +14,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/paymanprime/rating_pqc/score"
 )
 
 const maxDoc = 256 << 10 // bytes read from either document
@@ -171,4 +173,19 @@ func classify(k jwk) (Key, error) {
 		return out, fmt.Errorf("key type %q", k.Kty)
 	}
 	return out, nil
+}
+
+// Asset turns a key set into a method 1.1 token-signing asset (Stage 5 plan,
+// "Token-signing keys"). Every signing key in the set can sign a token a
+// relying party accepts, so all are listed and the weakest decides. A set
+// with no key the profile can score yields no asset.
+func Asset(r *Result, id string, omega float64, declared bool) (*score.Asset, []string) {
+	a := &score.Asset{ID: id, Kind: score.AssetTokenSigning, Omega: omega, Declared: declared}
+	for _, k := range r.Keys {
+		a.Keys = append(a.Keys, score.Key{Alg: k.ProfAlg, Param: k.Param, Bits: k.Bits})
+	}
+	if len(a.Keys) == 0 {
+		return nil, append(append([]string(nil), r.Skipped...), "no signing key the profile can score")
+	}
+	return a, r.Skipped
 }
