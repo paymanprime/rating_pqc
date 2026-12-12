@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/paymanprime/rating_pqc/export/manifest"
@@ -61,8 +62,10 @@ func TestSPKI(t *testing.T) {
 	if _, err := ParseSPKI(bad); err == nil {
 		t.Error("another algorithm's key was accepted")
 	}
-	if KeyID("pqr-export-2027", pk) != KeyID("pqr-export-2027", pk) || len(KeyID("x", pk)) != 18 {
-		t.Error("key id")
+	other := append([]byte(nil), pk...)
+	other[0] ^= 1
+	if id := KeyID("pqr-export-2027", pk); !strings.HasPrefix(id, "pqr-export-2027:") || len(KeyID("x", pk)) != 18 || id == KeyID("pqr-export-2027", other) {
+		t.Errorf("key id %s", id)
 	}
 }
 
