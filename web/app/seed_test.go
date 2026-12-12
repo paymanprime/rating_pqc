@@ -308,6 +308,7 @@ func newWorld(t *testing.T) *world {
 	see("beta-reason-ledgerline-finding", gB)
 
 	seedStage4(w, x, id, see)
+	seedStage5(w, x, id, see)
 
 	cfg := Config{BaseURL: baseURL, CSRFKey: []byte(strings.Repeat("c", 32)), TokenKey: []byte(strings.Repeat("t", 32)), Insecure: true,
 		QuarantineBucket: "pqr-quarantine-test", QuarantineKey: "arn:aws:kms:us-east-1:000000000000:key/test"}

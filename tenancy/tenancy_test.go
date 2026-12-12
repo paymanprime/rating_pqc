@@ -47,7 +47,9 @@ var tables = []string{"tenant", "tenant_flag", "supplier", "app_user", "signin_t
 	// Stage 4
 	"challenge", "handshake_evidence", "verification", "cmvp_certificate", "agent_run", "agent_proposal", "dispute",
 	"dispute_log", "correction", "endpoint_role", "api_key", "webhook", "webhook_delivery", "export", "sso_connection",
-	"tenant_domain", "passkey", "webauthn_challenge", "v3_pair", "v3_grade"}
+	"tenant_domain", "passkey", "webauthn_challenge", "v3_pair", "v3_grade",
+	// Stage 5
+	"idp", "rating_preview"}
 
 type principal struct {
 	label string
@@ -159,6 +161,7 @@ func setup(t *testing.T) *env {
 	x(`INSERT INTO pqr.signin_token (hash, email, browser_hash, expires_at) VALUES ('\x01', 'owner@a.example', '\x02', now() + interval '15 minutes')`)
 	x(`INSERT INTO pqr.session (hash, email, user_id) VALUES ('\x03', 'owner@a.example', $1)`, UA)
 	seedStage4(t, e, x, id)
+	seedStage5(t, e, x, id)
 	return e
 }
 
@@ -447,6 +450,9 @@ func (e *env) checkReads(t *testing.T) *checker {
 	for k, v := range wantStage4 {
 		want[k] = v
 	}
+	for k, v := range wantStage5 {
+		want[k] = v
+	}
 	for k, v := range want {
 		c.ok(seen[k] == v, "%s: %d rows, want %d (-1: refused)", k, seen[k], v)
 	}
@@ -595,6 +601,7 @@ func (e *env) checkWrites(t *testing.T) *checker {
 	got = e.try(t, principals[9], `UPDATE pqr.answer SET body = 'x'`)
 	c.ok(got == "denied", "the signer changed answers: %s", got)
 	e.checkWritesStage4(t, c)
+	e.checkWritesStage5(t, c)
 	return c
 }
 
@@ -847,9 +854,10 @@ func TestServiceFunctions(t *testing.T) {
 			return err
 		}
 		// Six live endpoints (A excluded www.payroll.example, but B monitors S1
-		// too) and, from migration 0005, the three suppliers' zones for DNSSEC.
-		if n != 9 {
-			t.Errorf("monitor_sync wants %d targets, want 9", n)
+		// too), from migration 0005 the three suppliers' zones for DNSSEC, and
+		// from 0008 the four identity providers (Stage 5).
+		if n != 13 {
+			t.Errorf("monitor_sync wants %d targets, want 13", n)
 		}
 		if err := tx.QueryRow(`SELECT count(*) FROM pqr.target_tenants((SELECT id FROM pqr.target WHERE host = 'api.payroll.example'))`).Scan(&n); err != nil {
 			return err

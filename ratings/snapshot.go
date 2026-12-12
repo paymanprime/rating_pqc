@@ -72,6 +72,9 @@ func Build(ctx context.Context, tx *sql.Tx, bank *evidence.Bank, tenant, supplie
 	if err := buildEndpoints(ctx, tx, in, tenant, supplier); err != nil {
 		return nil, err
 	}
+	if err := buildAssets(ctx, tx, in, tenant, supplier); err != nil {
+		return nil, err
+	}
 	if err := buildItems(ctx, tx, bank, in, supplier, tier, kind); err != nil {
 		return nil, err
 	}
@@ -92,7 +95,7 @@ func buildEndpoints(ctx context.Context, tx *sql.Tx, in *Input, tenant, supplier
 	// probes cannot reach: passing, not contradicted by outside probes, and
 	// fresher than e4.Fresh at the snapshot's date.
 	rs, err := tx.QueryContext(ctx, `SELECT e.host, e.port, e.protocol, coalesce(er.role, e.role), e.attribution, e.tenant_id IS NOT NULL, e.edge, e.browser_facing,
-		e.origin_leg, os.majority, os.observed_at, df.x_years::float8, ev.observation, ev.checked_at, er.role IS NOT NULL
+		e.origin_leg, os.majority, os.observed_at, df.x_years::float8, ev.observation, ev.checked_at, er.role IS NOT NULL, mtc.detail
 		FROM pqr.endpoint e
 		LEFT JOIN pqr.endpoint_role er ON er.endpoint_id = e.id AND er.tenant_id = $1
 		LEFT JOIN pqr.target t ON t.host = e.host AND t.port = e.port AND t.protocol = e.protocol
@@ -102,6 +105,8 @@ func buildEndpoints(ctx context.Context, tx *sql.Tx, in *Input, tenant, supplier
 		  WHERE he.supplier_id = e.supplier_id AND he.host = e.host AND he.port = e.port AND he.protocol = e.protocol
 		    AND he.passed AND he.agrees IS NOT FALSE AND he.checked_at <= $3 AND he.checked_at > $3 - interval '45 days'
 		  ORDER BY he.checked_at DESC LIMIT 1) ev ON true
+		LEFT JOIN LATERAL (SELECT o.detail FROM pqr.observation o WHERE o.target_id = t.id AND o.probe = 'MTC' AND o.outcome = 'ok'
+		    AND o.at <= $3 AND o.at > $3 - interval '14 days' ORDER BY o.at DESC LIMIT 1) mtc ON true
 		WHERE e.supplier_id = $2 AND e.removed_at IS NULL AND (e.tenant_id IS NULL OR e.tenant_id = $1)
 		  AND NOT EXISTS (SELECT 1 FROM pqr.endpoint_exclusion x WHERE x.tenant_id = $1 AND x.endpoint_id = e.id)
 		ORDER BY e.host, e.port, e.protocol, e.tenant_id NULLS FIRST`, tenant, supplier, in.Snapshot.AsOf)
@@ -114,11 +119,11 @@ func buildEndpoints(ctx context.Context, tx *sql.Tx, in *Input, tenant, supplier
 		var host, proto, role, attr string
 		var port, originLeg int
 		var declared, edge, browser, confirmed bool
-		var majority, signed []byte
+		var majority, signed, mtcObs []byte
 		var observed, signedAt sql.NullTime
 		var flow sql.NullFloat64
 		if err := rs.Scan(&host, &port, &proto, &role, &attr, &declared, &edge, &browser, &originLeg, &majority, &observed, &flow,
-			&signed, &signedAt, &confirmed); err != nil {
+			&signed, &signedAt, &confirmed, &mtcObs); err != nil {
 			return err
 		}
 		e := score.Endpoint{ID: EndpointID(host, port, proto), Omega: evidence.Omega(role), Attribution: evidence.Attribution(attr),
@@ -130,6 +135,13 @@ func buildEndpoints(ctx context.Context, tx *sql.Tx, in *Input, tenant, supplier
 			}
 			if !monitor.Failed(o.Class) && o.KEX != nil {
 				e.KEX, e.Chain, e.ObservedAt = o.KEX, o.Chain, observed.Time
+			}
+		}
+		if len(mtcObs) > 0 && e.BrowserFacing {
+			if m, err := mtcFound(mtcObs); err != nil {
+				return err
+			} else if m != nil {
+				e.MTC = m
 			}
 		}
 		if e.KEX == nil && len(signed) > 0 && signedAt.Valid {
@@ -146,7 +158,7 @@ func buildEndpoints(ctx context.Context, tx *sql.Tx, in *Input, tenant, supplier
 		if i, ok := byID[e.ID]; ok {
 			if declared {
 				prev := in.Snapshot.Endpoints[i]
-				e.KEX, e.Chain, e.ObservedAt = prev.KEX, prev.Chain, prev.ObservedAt
+				e.KEX, e.Chain, e.ObservedAt, e.MTC = prev.KEX, prev.Chain, prev.ObservedAt, prev.MTC
 				in.Snapshot.Endpoints[i] = e
 			}
 		} else {

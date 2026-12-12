@@ -106,6 +106,9 @@ func (p *Profile) Kappa(k *KEX) (float64, []Finding, error) {
 	return 0, nil, fmt.Errorf("profile: unknown protocol %q", k.Protocol)
 }
 
+// KeyLevel is a key's level in the profile (the back-test's zone check).
+func (p *Profile) KeyLevel(k Key) (float64, error) { return p.keyLevel(k) }
+
 func (p *Profile) keyLevel(k Key) (float64, error) {
 	if k.SHA1 {
 		return 0, nil

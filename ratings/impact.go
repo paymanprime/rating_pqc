@@ -53,7 +53,7 @@ func (d *Deps) Impact(ctx context.Context, queueID string, rubric float64, grade
 			if err != nil {
 				return err
 			}
-			m, err := d.methodFor(ctx, tx, t)
+			m, _, err := d.methodFor(ctx, tx, t, asOf)
 			if err != nil {
 				return err
 			}

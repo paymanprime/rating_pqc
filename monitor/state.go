@@ -6,7 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
+	"regexp"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/paymanprime/rating_pqc/internal/jobq"
@@ -100,6 +103,9 @@ func (in *Ingester) Ingest(ctx context.Context, key string) error {
 				at = r.StartedAt
 			}
 			if err := insertObs(ctx, tx, target, o.JobID, region, o.Probe, at, o.Outcome, Summarize(o, r.Certs)); err != nil {
+				return err
+			}
+			if err := recordProviders(ctx, tx, target, o); err != nil {
 				return err
 			}
 			if _, err := tx.ExecContext(ctx, `UPDATE pqr.mon_job SET state = 'done', done_at = $2 WHERE id = $1`, o.JobID, now); err != nil {
@@ -279,7 +285,7 @@ func enrichTLS(ctx context.Context, tx *sql.Tx, target int64, now time.Time, maj
 // region and day.
 func Reprobe(ctx context.Context, tx *sql.Tx, host string, port int, protocol string, now time.Time) (int64, error) {
 	var target int64
-	if err := tx.QueryRowContext(ctx, `SELECT id FROM pqr.target WHERE host = $1 AND port = $2 AND protocol = $3`, host, port, protocol).Scan(&target); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT id FROM pqr.target WHERE host = $1 AND port = $2 AND protocol = $3 AND path = '' AND entity = ''`, host, port, protocol).Scan(&target); err != nil {
 		return 0, err
 	}
 	probe, ok := classProbe[protocol]
@@ -322,3 +328,42 @@ func rescore(ctx context.Context, tx *sql.Tx, target int64, now time.Time) error
 	_, err := jobq.Insert(ctx, tx, KindRescoreTarget, fmt.Sprintf("%d:%d", target, now.UnixNano()), RescoreArgs{Target: target}, time.Time{})
 	return err
 }
+
+// recordProviders records the identity providers a sign-in page led to
+// (Stage 5): an OpenID issuer, or SAML metadata at a known place. Each is a
+// discovered provider of every supplier the page's host belongs to, and
+// becomes a target at the next plan.
+func recordProviders(ctx context.Context, tx *sql.Tx, target int64, o probemsg.MonObs) error {
+	if o.IDP == nil {
+		return nil
+	}
+	for _, c := range o.IDP.Candidates {
+		u, ok := ProviderURL(c.URL)
+		if !ok {
+			continue // a SAML provider whose metadata we cannot locate: shown, but the buyer must declare it
+		}
+		if _, err := tx.ExecContext(ctx, `SELECT pqr.idp_discovered($1, $2, $3, $4)`, target, c.Kind, u, o.IDP.Page); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ProviderURL normalises an identity provider's URL for pqr.idp: HTTPS, a
+// lower-case host, no user, port or fragment, printable, at most 600 bytes.
+func ProviderURL(raw string) (string, bool) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" || u.Hostname() == "" {
+		return "", false
+	}
+	out := "https://" + strings.ToLower(strings.TrimSuffix(u.Hostname(), ".")) + u.EscapedPath()
+	if u.RawQuery != "" {
+		out += "?" + u.RawQuery
+	}
+	if len(out) > 600 || !providerRE.MatchString(out) {
+		return "", false
+	}
+	return out, true
+}
+
+var providerRE = regexp.MustCompile(`^https://[a-z0-9.-]+(/[!-~]*)?$`)

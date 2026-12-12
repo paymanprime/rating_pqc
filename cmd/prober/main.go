@@ -44,6 +44,7 @@ import (
 	"github.com/paymanprime/rating_pqc/probe/codecprobe"
 	"github.com/paymanprime/rating_pqc/probe/denylist"
 	"github.com/paymanprime/rating_pqc/probe/guard"
+	"github.com/paymanprime/rating_pqc/probe/mtc"
 	"github.com/paymanprime/rating_pqc/probe/prober"
 	"github.com/paymanprime/rating_pqc/probe/ratelimit"
 	"github.com/paymanprime/rating_pqc/probe/sshprobe"
@@ -227,6 +228,12 @@ func run(log *slog.Logger) error {
 	}
 	c, dl, g, lim, host, source := ph.c, ph.dl, ph.g, ph.lim, ph.name, ph.source
 	queue := awsapi.NewClient(env("AWS_REGION")) // this region's probe-jobs queue
+	// Stage 5: Merkle Tree Certificate detection, once the trust_anchors code
+	// point and the MTC CAs are known (PQR_MTC="ext=0x...;cas=ID,ID").
+	mtcCfg, err := mtc.ParseConfig(os.Getenv("PQR_MTC"))
+	if err != nil {
+		return err
+	}
 	p := &prober.Prober{
 		Region: env("AWS_REGION"), ProbeHost: host, SourceAddr: source,
 		Queue: sqsQueue{queue, env("PQR_PROBE_QUEUE_URL")}, Store: s3Store{c, env("PQR_RESULTS_BUCKET"), env("PQR_RECORDS_KMS_KEY_ID")},
@@ -235,7 +242,7 @@ func run(log *slog.Logger) error {
 		// the SSH version string names the scanner zone; DNSKEY asks the VPC's
 		// resolver, which validates DNSSEC (infra/modules/probe_region).
 		Monitor: prober.Monitor{Resolver: envOr("PQR_DNSSEC_RESOLVER", "169.254.169.253:53"), Helo: host,
-			SSHVersion: sshprobe.VersionFor(envOr("PQR_SCANNER_ZONE", host))},
+			SSHVersion: sshprobe.VersionFor(envOr("PQR_SCANNER_ZONE", host)), MTC: mtcCfg},
 		Fetcher: &aia.Fetcher{
 			Resolve: func(ctx context.Context, h string) ([]netip.Addr, error) {
 				return net.DefaultResolver.LookupNetIP(ctx, "ip", h)

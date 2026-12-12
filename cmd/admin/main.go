@@ -68,7 +68,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: admin migrate | flag list | flag set NAME VALUE | review list | review resolve | rerun | lab-check | status | keys | tenant ... | ratings recompute ... | event publish ... | cbom ... | v2 ... | v3 ... | v4 ... | v5 | v6 ... | v7 ...")
+	fmt.Fprintln(os.Stderr, "usage: admin migrate | flag list | flag set NAME VALUE | review list | review resolve | rerun | lab-check | status | keys | tenant ... | ratings recompute ... | event publish ... | cbom ... | backtest ... | method11 notify ... | v2 ... | v3 ... | v4 ... | v5 | v6 ... | v7 ...")
 	os.Exit(2)
 }
 
@@ -111,6 +111,8 @@ func run(cmd string, args []string) error {
 		os.Exit(validation.MainV357(cmd, args))
 	case "v6":
 		os.Exit(validation.MainV6(args))
+	case "backtest":
+		os.Exit(validation.MainBacktest(args))
 	}
 	if cmd == "cbom" {
 		return cbomCmd(ctx, args)
@@ -134,6 +136,9 @@ func run(cmd string, args []string) error {
 	}
 	if cmd == "event" {
 		return eventCmd(ctx, db, args)
+	}
+	if cmd == "method11" {
+		return methodCmd(ctx, db, args)
 	}
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 	by := fs.String("by", "", "who is making the change")

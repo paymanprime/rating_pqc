@@ -84,6 +84,10 @@ func Summarize(o probemsg.MonObs, certs map[string][]byte) Obs {
 		return summarizeDNSKEY(o)
 	case probemsg.ProbeOIDC:
 		return summarizeOIDC(o)
+	case probemsg.ProbeSAML:
+		return summarizeSAML(o)
+	case probemsg.ProbeMTC:
+		return summarizeMTC(o)
 	case codecprobe.JobP4:
 		return Obs{Summary: "P4", Facts: map[string]any{"pq_supported": P4Supports(o.Codec), "p4": P4Answers(o.Codec)}}
 	case codecprobe.JobP2:
@@ -304,7 +308,14 @@ func summarizeDNSKEY(o probemsg.MonObs) Obs {
 func summarizeOIDC(o probemsg.MonObs) Obs {
 	if o.OIDC == nil {
 		if o.Outcome == probemsg.OutcomeNoDiscovery {
-			return Obs{Class: "oidc|none", Summary: "no OpenID Connect discovery"}
+			ob := Obs{Class: "oidc|none", Summary: "no OpenID Connect discovery"}
+			if o.IDP != nil && len(o.IDP.Candidates) > 0 {
+				// Stage 5: where the sign-in page leads; ingest records the
+				// providers for monitoring, which reads them as targets of their own.
+				ob.Facts = map[string]any{"idp": o.IDP}
+				ob.Summary += fmt.Sprintf("; the sign-in page leads to %d identity provider(s)", len(o.IDP.Candidates))
+			}
+			return ob
 		}
 		return Obs{Class: failure(o.Outcome), Summary: "identity provider: " + o.Error}
 	}
@@ -325,6 +336,50 @@ func summarizeOIDC(o probemsg.MonObs) Obs {
 	}
 	sort.Strings(keys)
 	return Obs{Class: "oidc|" + strings.Join(keys, ","), Summary: "signing keys: " + strings.Join(keys, ", "), Facts: map[string]any{"oidc": o.OIDC}}
+}
+
+// summarizeSAML: as an OpenID key set, the SAML metadata's signing keys.
+func summarizeSAML(o probemsg.MonObs) Obs {
+	if o.SAML == nil {
+		return Obs{Class: failure(o.Outcome), Summary: "SAML metadata: " + o.Error}
+	}
+	set := map[string]bool{}
+	for _, k := range o.SAML.Keys {
+		n := k.Key.Alg
+		if k.Key.Param != "" {
+			n += " " + k.Key.Param
+		}
+		if k.Key.Bits > 0 {
+			n += fmt.Sprintf(" %d", k.Key.Bits)
+		}
+		set[n] = true
+	}
+	var keys []string
+	for k := range set {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	if len(keys) == 0 {
+		return Obs{Class: "saml|none", Summary: "SAML metadata without a signing key the profile can score", Facts: map[string]any{"saml": o.SAML}}
+	}
+	return Obs{Class: "saml|" + strings.Join(keys, ","), Summary: "SAML signing keys: " + strings.Join(keys, ", "), Facts: map[string]any{"saml": o.SAML}}
+}
+
+// summarizeMTC: a finding, not a state. The weekly detection is kept as an
+// observation; ratings read the latest one (method 1.1, MTCAVAILABLE).
+func summarizeMTC(o probemsg.MonObs) Obs {
+	switch {
+	case o.MTC == nil:
+		return Obs{Summary: "MTC detection: " + strings.ReplaceAll(o.Outcome, "_", " ")}
+	case o.MTC.Found():
+		return Obs{Summary: fmt.Sprintf("serves a Merkle Tree Certificate (trust anchor %s, log %d, index %d)", o.MTC.Requested, o.MTC.Leaf.LogNumber, o.MTC.Leaf.Index),
+			Facts: map[string]any{"mtc": o.MTC}}
+	case o.MTC.MTCCA != "":
+		return Obs{Summary: "lists an MTC CA's trust anchor but served no MTC", Facts: map[string]any{"mtc": o.MTC}}
+	case len(o.MTC.Available) > 0:
+		return Obs{Summary: fmt.Sprintf("lists %d trust anchors, none an MTC CA's", len(o.MTC.Available)), Facts: map[string]any{"mtc": o.MTC}}
+	}
+	return Obs{Summary: "no trust anchors listed; no MTC", Facts: map[string]any{"mtc": o.MTC}}
 }
 
 // P4Answers is each P4 hello's answer (policy.Answer's string form), for the

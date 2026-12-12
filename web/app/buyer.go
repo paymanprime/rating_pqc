@@ -199,6 +199,10 @@ type supplierFile struct {
 	Disputes      []disputeRow
 	E4Label       string
 	Method10      bool // the tenant rates by method 1.0
+	// Stage 5: identity providers (method 1.1) and the rating under a
+	// coming method during its notice period.
+	IdPs    []idpRow
+	Preview *previewRow
 }
 
 func (s *Server) supplierFile(c *Call) error {
@@ -283,6 +287,12 @@ func (s *Server) supplierFile(c *Call) error {
 			f.Ratings = append(f.Ratings, r)
 		}
 		rs.Close()
+		if f.IdPs, err = loadIdPs(tx, id); err != nil {
+			return err
+		}
+		if f.Preview, err = loadPreview(tx, c.P.Tenant, id, s.now()); err != nil {
+			return err
+		}
 		rs, err = tx.Query(`SELECT id::text, filename, state, coalesce(pages, 0) FROM pqr.artefact WHERE supplier_id = $1 ORDER BY created_at`, id)
 		if err != nil {
 			return err

@@ -45,6 +45,7 @@ type due struct {
 	reprobe            bool
 	host, protocol     string
 	port               int
+	path, entity       string
 }
 
 // Stats counts one run's outcome.
@@ -77,7 +78,7 @@ func (d *Dispatcher) Run(ctx context.Context) (Stats, error) {
 		}
 		e, _ := res.RowsAffected()
 		st.Expired = int(e)
-		rs, err := tx.QueryContext(ctx, `SELECT j.id, j.target_id, j.probe, j.region, j.arg, j.reprobe, t.host, t.port, t.protocol
+		rs, err := tx.QueryContext(ctx, `SELECT j.id, j.target_id, j.probe, j.region, j.arg, j.reprobe, t.host, t.port, t.protocol, t.path, t.entity
 			FROM pqr.mon_job j JOIN pqr.target t ON t.id = j.target_id
 			WHERE j.state = 'planned' AND j.at <= $1 ORDER BY j.at, j.id LIMIT $2`, now, n)
 		if err != nil {
@@ -86,7 +87,7 @@ func (d *Dispatcher) Run(ctx context.Context) (Stats, error) {
 		defer rs.Close()
 		for rs.Next() {
 			var j due
-			if err := rs.Scan(&j.id, &j.target, &j.probe, &j.region, &j.arg, &j.reprobe, &j.host, &j.port, &j.protocol); err != nil {
+			if err := rs.Scan(&j.id, &j.target, &j.probe, &j.region, &j.arg, &j.reprobe, &j.host, &j.port, &j.protocol, &j.path, &j.entity); err != nil {
 				return err
 			}
 			jobs = append(jobs, j)
@@ -146,7 +147,7 @@ func (d *Dispatcher) dispatch(ctx context.Context, js []due, cache map[string][]
 	for i, j := range js {
 		ids[i] = j.id
 	}
-	m := &probemsg.MonTarget{TargetID: first.target, Protocol: first.protocol, Host: first.host}
+	m := &probemsg.MonTarget{TargetID: first.target, Protocol: first.protocol, Host: first.host, Path: first.path, Entity: first.entity}
 	if first.protocol != probemsg.ProtoDNSSEC {
 		m.Port = first.port
 	}
@@ -207,7 +208,7 @@ func (d *Dispatcher) dispatch(ctx context.Context, js []due, cache map[string][]
 			out = "skipped" // another worker has them
 			return nil
 		}
-		if m.Protocol == probemsg.ProtoOIDC {
+		if m.Protocol == probemsg.ProtoOIDC || m.Protocol == probemsg.ProtoSAML {
 			if m.Domains, err = targetDomains(ctx, tx, m.TargetID); err != nil {
 				return err
 			}
@@ -255,7 +256,7 @@ func buckets(m *probemsg.MonTarget, addr netip.Addr) []Bucket {
 	switch {
 	case m.Protocol == probemsg.ProtoDNSSEC:
 		return nil
-	case m.Protocol == probemsg.ProtoOIDC:
+	case m.Protocol == probemsg.ProtoOIDC, m.Protocol == probemsg.ProtoSAML:
 		return []Bucket{VHost("name", m.Port, m.Host)}
 	}
 	bs := []Bucket{VHost(addr.String(), m.Port, m.Host), Addr(addr.String())}

@@ -112,7 +112,7 @@ func (e *env) allowedStage4(pr principal, table string, r row, onList func(strin
 	case "v3_grade":
 		return service || (signer && r["grader"] == "unknown")
 	}
-	return false
+	return e.allowedStage5(pr, table, r, onList)
 }
 
 var wantStage4 = map[string]int{

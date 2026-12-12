@@ -262,7 +262,9 @@ func monitoring(app *appenv.App, log *slog.Logger) *monitor.Deps {
 			return cached != nil && cached.Lookup(a) != ""
 		}
 	}
-	m := &monitor.Deps{DB: d.DB, Planner: &monitor.Planner{DB: d.DB}, Dispatcher: disp,
+	// Stage 5: the weekly MTC detection is planned once the probe hosts are
+	// configured for it (PQR_MTC on the probe hosts; PQR_MTC_PLAN here).
+	m := &monitor.Deps{DB: d.DB, Planner: &monitor.Planner{DB: d.DB, MTC: appenv.Get("PQR_MTC_PLAN") == "true"}, Dispatcher: disp,
 		Ingester: &monitor.Ingester{DB: d.DB, Get: d.Results.Get}, Log: log}
 	if d.Metrics != nil {
 		m.Metric = d.Metrics
