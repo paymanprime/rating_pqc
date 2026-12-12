@@ -167,6 +167,29 @@ resource "aws_vpc_security_group_egress_rule" "dns" {
   to_port           = 53
 }
 
+# Stage 3: monitoring's SSH and mail probes, and endpoints a buyer declared on
+# other ports. Every connection still passes the guard (deny list, private
+# and reserved ranges) on the name and on the address the kernel connects to.
+resource "aws_vpc_security_group_egress_rule" "monitoring" {
+  for_each = {
+    ssh  = [22, 22]
+    smtp = [25, 25]
+    high = [1024, 65535]
+  }
+  security_group_id = aws_security_group.probe.id
+  description       = "Monitoring: SSH, mail, and declared endpoints on high ports"
+  cidr_ipv4         = "0.0.0.0/0"
+  ip_protocol       = "tcp"
+  from_port         = each.value[0]
+  to_port           = each.value[1]
+}
+
+# Stage 3: the VPC's resolver validates DNSSEC, so the DNSKEY probe's AD bit
+# means something.
+resource "aws_route53_resolver_dnssec_config" "this" {
+  resource_id = aws_vpc.this.id
+}
+
 resource "aws_ecs_cluster" "this" {
   name = "probe-${var.short}"
 
@@ -274,4 +297,9 @@ output "public_subnet_ids" {
 
 output "vpc_id" {
   value = aws_vpc.this.id
+}
+
+output "resolver" {
+  description = "The VPC's resolver, host:port: the DNSKEY probe asks it"
+  value       = "${cidrhost(var.cidr, 2)}:53"
 }

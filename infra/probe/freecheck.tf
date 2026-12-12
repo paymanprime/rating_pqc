@@ -16,6 +16,7 @@ locals {
     PQR_DENYLIST_BUCKET = "pqr-denylist-${local.app}"
     PQR_DENYLIST_KEY_ID = "arn:aws:kms:${local.app_region}:${local.app}:alias/denylist-signing"
     PQR_REFUSE_PREFIXES = join(",", concat(["10.40.0.0/16"], local.cfg.probe_vpc_cidrs))
+    PQR_SCANNER_ZONE    = local.cfg.scanner_zone
   }
 }
 
@@ -57,7 +58,7 @@ module "prober_use1" {
   cluster_arn   = module.use1.cluster_arn
   image         = lookup(var.images, "prober", "")
   task_role_arn = aws_iam_role.prober.arn
-  env           = merge(local.prober_env, { PQR_PROBE_QUEUE_URL = "https://sqs.us-east-1.amazonaws.com/${local.app}/probe-jobs.fifo" })
+  env           = merge(local.prober_env, { PQR_PROBE_QUEUE_URL = "https://sqs.us-east-1.amazonaws.com/${local.app}/probe-jobs.fifo", PQR_DNSSEC_RESOLVER = module.use1.resolver })
   v1b           = local.v1b_on_production
 
   providers = {
@@ -71,11 +72,25 @@ module "prober_usw2" {
   cluster_arn   = module.usw2.cluster_arn
   image         = lookup(var.images, "prober", "")
   task_role_arn = aws_iam_role.prober.arn
-  env           = merge(local.prober_env, { PQR_PROBE_QUEUE_URL = "https://sqs.us-west-2.amazonaws.com/${local.app}/probe-jobs.fifo" })
+  env           = merge(local.prober_env, { PQR_PROBE_QUEUE_URL = "https://sqs.us-west-2.amazonaws.com/${local.app}/probe-jobs.fifo", PQR_DNSSEC_RESOLVER = module.usw2.resolver })
   v1b           = local.v1b_on_production
 
   providers = {
     aws = aws.usw2
+  }
+}
+
+module "prober_euc1" {
+  source        = "../modules/prober_service"
+  short         = "euc1"
+  cluster_arn   = module.euc1.cluster_arn
+  image         = lookup(var.images, "prober", "")
+  task_role_arn = aws_iam_role.prober.arn
+  env           = merge(local.prober_env, { PQR_PROBE_QUEUE_URL = "https://sqs.eu-central-1.amazonaws.com/${local.app}/probe-jobs.fifo", PQR_DNSSEC_RESOLVER = module.euc1.resolver })
+  v1b           = local.v1b_on_production
+
+  providers = {
+    aws = aws.euc1
   }
 }
 

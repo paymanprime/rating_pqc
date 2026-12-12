@@ -1,7 +1,7 @@
 # The Stage 2 lab (Stage 2 plan, "The lab"): configurations 1 to 40 as
 # containers on one network whose MTU is fixed at 1,500 bytes, and the runner
-# that probes them with the code under test. Configurations 32 to 40 are in
-# the "r1" profile: built nightly, gating from R1.
+# that probes them with the code under test. Configurations 32 to 40 (SSH,
+# mail, DNSSEC and an identity provider) gate from R1 (Stage 3) like the rest.
 #
 #   docker compose -f lab/stage2/compose.yaml up --build --exit-code-from runner runner
 #
@@ -50,12 +50,10 @@ x-ssh: &ssh
   build: images/ssh
   image: pqr-lab/ssh:debian
   networks: [lab]
-  profiles: [r1]
 x-postfix: &postfix
   build: images/postfix
   image: pqr-lab/postfix:debian
   networks: [lab]
-  profiles: [r1]
 
 services:
   lab01: {<<: *openssl36, environment: {OSSL_GROUPS: "X25519"}}
@@ -105,23 +103,20 @@ services:
     build: images/openssh106
     image: pqr-lab/openssh:10.6p1
     networks: [lab]
-    profiles: [r1]
   lab36: {<<: *postfix}
   lab37: {<<: *postfix, environment: {TLS_GROUPS: "X25519 prime256v1 secp384r1"}}
   lab38:
     build: {context: images/dns, args: {DNSSEC_ALG: "13"}}
     image: pqr-lab/dns:13
     networks: [lab]
-    profiles: [r1]
   lab39:
     build: {context: images/dns, args: {DNSSEC_ALG: "14"}}
     image: pqr-lab/dns:14
     networks: [lab]
-    profiles: [r1]
-  lab40: {<<: *repo, command: ["labgo", "-serve", ":443=oidc"], profiles: [r1]}
+  lab40: {<<: *repo, command: ["labgo", "-serve", ":443=oidc"]}
 
   runner:
     <<: *repo
     command: ["labrun", "-dir", "/expected", "-anchors", "/shared/anchors.pem", "-out", "/out/observed.json", "-wait", "300s"]
     volumes: [shared:/shared, ./expected:/expected:ro, ./out:/out]
-    depends_on: [lab01, lab02, lab03, lab04, lab05, lab06, lab07, lab08, lab09, lab10, lab11, lab12, lab13, lab14, lab15, lab16, lab17, lab18, pki, lab20]
+    depends_on: [lab01, lab02, lab03, lab04, lab05, lab06, lab07, lab08, lab09, lab10, lab11, lab12, lab13, lab14, lab15, lab16, lab17, lab18, pki, lab20, lab32, lab33, lab34, lab35, lab36, lab37, lab38, lab39, lab40]

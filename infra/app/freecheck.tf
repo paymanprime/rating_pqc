@@ -199,6 +199,14 @@ resource "aws_s3_bucket_notification" "results" {
     filter_suffix = ".json"
   }
 
+  # Stage 3: monitoring's results, onto the same queue.
+  queue {
+    queue_arn     = aws_sqs_queue.results_events.arn
+    events        = ["s3:ObjectCreated:*"]
+    filter_prefix = "results/monitor/"
+    filter_suffix = ".json"
+  }
+
   depends_on = [aws_sqs_queue_policy.results_events]
 }
 

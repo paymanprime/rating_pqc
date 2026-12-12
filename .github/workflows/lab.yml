@@ -1,8 +1,9 @@
 # The Stage 2 lab (Stage 2 plan, "The lab"; U-05, U-07, U-09): configurations
-# 1 to 31 as containers on an MTU-1,500 network, probed by the code under test
+# 1 to 40 as containers on an MTU-1,500 network, probed by the code under test
 # and compared with lab/stage2/expected field by field. A required check on
-# pull requests that touch the prober, the classifier or the lab; nightly it
-# also builds configurations 32 to 40, which gate from R1.
+# pull requests that touch the prober, the classifier or the lab. From R1
+# (Stage 3) configurations 32 to 40 (SSH, mail, DNSSEC, identity provider)
+# gate with the rest.
 name: lab
 
 # Every pull request runs the job, so it can be a required check; it builds
@@ -40,7 +41,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           if [ "${{ github.event_name }}" != pull_request ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          if git diff --name-only "$BASE"...HEAD | grep -qE '^(probe/|classify/|lab/|internal/tools/labrun/|cmd/lab/|cmd/labgo/|cmd/labrun/|go\.mod$|go\.sum$|\.github/workflows/lab\.yml$)'; then
+          if git diff --name-only "$BASE"...HEAD | grep -qE '^(probe/|classify/|score/|lab/|internal/tools/labrun/|cmd/lab/|cmd/labgo/|cmd/labrun/|go\.mod$|go\.sum$|\.github/workflows/lab\.yml$)'; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
@@ -72,23 +73,3 @@ jobs:
           name: lab-observed
           path: lab/stage2/out/observed.json
           if-no-files-found: ignore
-
-  r1-images:
-    name: lab, configurations 32 to 40 build (gate from R1)
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Build and start configurations 32 to 40
-        run: |
-          docker compose -f lab/stage2/compose.yaml --profile r1 build lab32 lab33 lab34 lab35 lab36 lab37 lab38 lab39 lab40
-          docker compose -f lab/stage2/compose.yaml --profile r1 up -d lab32 lab33 lab34 lab35 lab36 lab37 lab38 lab39 lab40
-          sleep 10
-          docker compose -f lab/stage2/compose.yaml --profile r1 ps
-          docker compose -f lab/stage2/compose.yaml --profile r1 logs --no-color --tail 20
-          test "$(docker compose -f lab/stage2/compose.yaml --profile r1 ps --status running -q | wc -l)" -eq 9

@@ -17,7 +17,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"syscall"
@@ -29,7 +31,9 @@ import (
 	"github.com/paymanprime/rating_pqc/freecheck"
 	"github.com/paymanprime/rating_pqc/internal/appenv"
 	"github.com/paymanprime/rating_pqc/internal/jobq"
+	"github.com/paymanprime/rating_pqc/monitor"
 	"github.com/paymanprime/rating_pqc/pki/cdnranges"
+	"github.com/paymanprime/rating_pqc/probe/probemsg"
 )
 
 const healthAddr = "127.0.0.1:8081"
@@ -73,9 +77,13 @@ func run(log *slog.Logger) error {
 		ev.Mail = appenv.Mail{C: app.AWS, From: from, ConfigSet: appenv.Get("PQR_CAMPAIGN_CONFIG_SET")}
 	}
 	ev.Register(q)
+	mon := monitoring(app, log)
+	if mon != nil {
+		mon.Register(q)
+	}
 
-	go schedule(ctx, d, ev, log)
-	go consumeEvents(ctx, app, log)
+	go schedule(ctx, d, ev, mon, log)
+	go consumeEvents(ctx, app, mon, log)
 	if queue := appenv.Get("PQR_SES_EVENTS_QUEUE"); queue != "" {
 		go consume(ctx, app, log, queue, func(body []byte) error {
 			e, ok := evidence.ParseSESEvent(body)
@@ -111,11 +119,15 @@ func run(log *slog.Logger) error {
 
 // schedule enqueues the periodic jobs. Every worker does this; the job keys
 // (the minute, the hour, the day) make each run happen once.
-func schedule(ctx context.Context, d *freecheck.Deps, ev *evidence.Deps, log *slog.Logger) {
+func schedule(ctx context.Context, d *freecheck.Deps, ev *evidence.Deps, mon *monitor.Deps, log *slog.Logger) {
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
+	fs := []func(context.Context) error{d.ScheduleWatchdog, d.ScheduleCanary, d.SchedulePurge, ev.ScheduleCampaigns}
+	if mon != nil {
+		fs = append(fs, mon.Schedule)
+	}
 	for {
-		for _, f := range []func(context.Context) error{d.ScheduleWatchdog, d.ScheduleCanary, d.SchedulePurge, ev.ScheduleCampaigns} {
+		for _, f := range fs {
 			if err := f(ctx); err != nil && ctx.Err() == nil {
 				log.Error("schedule", "err", err)
 			}
@@ -130,7 +142,7 @@ func schedule(ctx context.Context, d *freecheck.Deps, ev *evidence.Deps, log *sl
 
 // consumeEvents reads the results-events queue (S3 notifications for objects
 // under results/groups/) and queues an ingest job per object.
-func consumeEvents(ctx context.Context, app *appenv.App, log *slog.Logger) {
+func consumeEvents(ctx context.Context, app *appenv.App, mon *monitor.Deps, log *slog.Logger) {
 	queue := appenv.Get("PQR_RESULTS_EVENTS_QUEUE")
 	for ctx.Err() == nil {
 		msgs, err := app.AWS.ReceiveMessages(ctx, queue, 10, 20*time.Second, 2*time.Minute)
@@ -150,6 +162,18 @@ func consumeEvents(ctx context.Context, app *appenv.App, log *slog.Logger) {
 			for _, k := range keys {
 				if err := app.Deps.EnqueueIngest(ctx, k); err != nil {
 					log.Error("enqueue ingest", "key", k, "err", err)
+					ok = false
+				}
+			}
+			// Stage 3: monitoring's results arrive on the same queue.
+			mkeys, _ := monitor.ResultKeys([]byte(m.Body))
+			for _, k := range mkeys {
+				if mon == nil {
+					log.Warn("a monitoring result, but monitoring is not configured; dropped", "key", k)
+					continue
+				}
+				if err := mon.EnqueueIngest(ctx, k); err != nil {
+					log.Error("enqueue monitor ingest", "key", k, "err", err)
 					ok = false
 				}
 			}
@@ -200,4 +224,41 @@ func (x discoverer) Discover(ctx context.Context, l discovery.Line, mode string)
 	}
 	dis := &discovery.Discoverer{CT: x.d.CT, DNS: x.d.DNS, CDN: set, Guard: x.d.Guard, Now: time.Now}
 	return dis.Discover(ctx, l, mode)
+}
+
+// monitoring assembles Stage 3's monitoring from the free check's pieces:
+// the regions' probe-jobs queues, the resolver, the CDN ranges, the guard
+// and the results bucket. Without probe queues it is off.
+func monitoring(app *appenv.App, log *slog.Logger) *monitor.Deps {
+	d := app.Deps
+	if d.Probes == nil || d.Results == nil {
+		return nil
+	}
+	disp := &monitor.Dispatcher{DB: d.DB,
+		Send: func(ctx context.Context, region string, g probemsg.Group) error { return d.Probes.Send(ctx, region, g) },
+		Resolve: func(ctx context.Context, h string) ([]netip.Addr, error) {
+			return net.DefaultResolver.LookupNetIP(ctx, "ip4", h)
+		},
+	}
+	if d.Guard != nil {
+		disp.CheckName, disp.CheckAddr = d.Guard.CheckName, d.Guard.CheckAddr
+	}
+	if d.Ref != nil {
+		var cached cdnranges.Set
+		var at time.Time
+		disp.CDN = func(a netip.Addr) bool {
+			if cached == nil || time.Since(at) > time.Hour {
+				if s, err := d.Ref.CDN(context.Background()); err == nil {
+					cached, at = s, time.Now()
+				}
+			}
+			return cached != nil && cached.Lookup(a) != ""
+		}
+	}
+	m := &monitor.Deps{DB: d.DB, Planner: &monitor.Planner{DB: d.DB}, Dispatcher: disp,
+		Ingester: &monitor.Ingester{DB: d.DB, Get: d.Results.Get}, Log: log}
+	if d.Metrics != nil {
+		m.Metric = d.Metrics
+	}
+	return m
 }

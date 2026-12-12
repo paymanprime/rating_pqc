@@ -46,6 +46,7 @@ import (
 	"github.com/paymanprime/rating_pqc/probe/guard"
 	"github.com/paymanprime/rating_pqc/probe/prober"
 	"github.com/paymanprime/rating_pqc/probe/ratelimit"
+	"github.com/paymanprime/rating_pqc/probe/sshprobe"
 	"github.com/paymanprime/rating_pqc/probe/tlsconfig"
 	"github.com/paymanprime/rating_pqc/probe/tlsprobe"
 )
@@ -230,6 +231,11 @@ func run(log *slog.Logger) error {
 		Region: env("AWS_REGION"), ProbeHost: host, SourceAddr: source,
 		Queue: sqsQueue{queue, env("PQR_PROBE_QUEUE_URL")}, Store: s3Store{c, env("PQR_RESULTS_BUCKET"), env("PQR_RECORDS_KMS_KEY_ID")},
 		Guard: g, Limiter: lim, Log: log,
+		// Stage 3: EHLO names this host, whose web page is the probing notice;
+		// the SSH version string names the scanner zone; DNSKEY asks the VPC's
+		// resolver, which validates DNSSEC (infra/modules/probe_region).
+		Monitor: prober.Monitor{Resolver: envOr("PQR_DNSSEC_RESOLVER", "169.254.169.253:53"), Helo: host,
+			SSHVersion: sshprobe.VersionFor(envOr("PQR_SCANNER_ZONE", host))},
 		Fetcher: &aia.Fetcher{
 			Resolve: func(ctx context.Context, h string) ([]netip.Addr, error) {
 				return net.DefaultResolver.LookupNetIP(ctx, "ip", h)
@@ -310,4 +316,11 @@ func runV1B(log *slog.Logger, args []string) error {
 	}
 	log.Info("v1b done", "results", len(res))
 	return err
+}
+
+func envOr(k, def string) string {
+	if v := env(k); v != "" {
+		return v
+	}
+	return def
 }

@@ -11,11 +11,13 @@
   ],
   "probe_regions": {
     "use1": "us-east-1",
-    "usw2": "us-west-2"
+    "usw2": "us-west-2",
+    "euc1": "eu-central-1"
   },
   "probe_vpc_cidrs": [
     "10.50.0.0/16",
-    "10.51.0.0/16"
+    "10.51.0.0/16",
+    "10.52.0.0/16"
   ],
   "accounts": {
     "management": "000000000000",

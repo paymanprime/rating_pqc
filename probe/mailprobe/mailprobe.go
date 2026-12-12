@@ -25,6 +25,10 @@ var Helo = "probe.pqr.example"
 
 var ErrNoStartTLS = errors.New("server does not offer STARTTLS")
 
+// ErrInjection: the server sent bytes after the 220 that answers STARTTLS
+// and before the handshake. The probe stops there.
+var ErrInjection = errors.New("server sent data after 220 to STARTTLS")
+
 const maxReply = 64 << 10 // bytes we read in one SMTP reply
 
 // Session is an SMTP conversation stopped just before TLS.
@@ -85,7 +89,7 @@ func Handshake(c net.Conn, helo string) (*Session, error) {
 	// Nothing may follow the 220 before TLS starts; bytes buffered here would be
 	// a command-injection attempt (the STARTTLS plaintext-injection class of bug).
 	if br.Buffered() > 0 {
-		return nil, errors.New("server sent data after 220 to STARTTLS")
+		return nil, ErrInjection
 	}
 	s.Conn = c
 	return s, nil

@@ -832,9 +832,10 @@ func TestServiceFunctions(t *testing.T) {
 		if err := tx.QueryRow(`SELECT pqr.monitor_sync()`).Scan(&n); err != nil {
 			return err
 		}
-		// Six live endpoints; A excluded www.payroll.example, but B monitors S1 too.
-		if n != 6 {
-			t.Errorf("monitor_sync wants %d targets, want 6", n)
+		// Six live endpoints (A excluded www.payroll.example, but B monitors S1
+		// too) and, from migration 0005, the three suppliers' zones for DNSSEC.
+		if n != 9 {
+			t.Errorf("monitor_sync wants %d targets, want 9", n)
 		}
 		if err := tx.QueryRow(`SELECT count(*) FROM pqr.target_tenants((SELECT id FROM pqr.target WHERE host = 'api.payroll.example'))`).Scan(&n); err != nil {
 			return err

@@ -191,6 +191,9 @@ func (e *Env) Observe(ctx context.Context, c Config, t Target) (map[string]strin
 	if timeout == 0 {
 		timeout = 10 * time.Second
 	}
+	if r1 := r1Probes(c.Probes); len(r1) > 0 {
+		return e.observeR1(ctx, r1, t, addr, timeout)
+	}
 	dial := tlsprobe.GuardedDial(func(netip.Addr) error { return nil }, 5*time.Second)
 	p1 := &tlsprobe.Prober{Dial: dial, HandshakeTimeout: timeout}
 	cr := &codecprobe.Runner{Dial: dial, AnswerTimeout: timeout}
@@ -398,21 +401,18 @@ func AwaitingLines(r Result) []string {
 // Passed reports whether the configuration produced its expected results.
 func (r Result) Passed() bool { return r.Skipped == "" && r.Error == "" && len(r.Mismatches) == 0 }
 
-// Run probes the configurations, up to parallel at a time. Configurations
-// that gate R1 are skipped unless all is set: their probes do not exist yet.
+// Run probes the configurations, up to parallel at a time. From R1 (Stage 3)
+// configurations 32 to 40 run with the rest: their probes now exist.
 func (e *Env) Run(ctx context.Context, cs []Config, all bool, parallel int) []Result {
 	out := make([]Result, len(cs))
 	if parallel < 1 {
 		parallel = 1
 	}
+	_ = all // from R1 every configuration runs and gates; the flag is kept for old command lines
 	sem := make(chan struct{}, parallel)
 	var wg sync.WaitGroup
 	for i, c := range cs {
 		out[i] = Result{Config: c, Observed: map[string]map[string]string{}}
-		if c.Gates == GatesR1 && !all {
-			out[i].Skipped = "gates from R1; the SSH, mail, DNS and identity probes arrive in Stage 3"
-			continue
-		}
 		wg.Add(1)
 		go func(i int, c Config) {
 			defer wg.Done()

@@ -184,11 +184,7 @@ func (q *Queues) Send(ctx context.Context, region string, g probemsg.Group) erro
 	if err != nil {
 		return err
 	}
-	group := g.Addr
-	if group == "" {
-		group = "fetch-" + g.CheckID
-	}
-	failed, err := c.(*awsapi.Client).SendMessageBatch(ctx, u, []awsapi.Entry{{ID: "g", Body: string(b), GroupID: group, DedupID: fmt.Sprintf("%d-%d", g.GroupID, g.Attempt)}})
+	failed, err := c.(*awsapi.Client).SendMessageBatch(ctx, u, []awsapi.Entry{{ID: "g", Body: string(b), GroupID: MessageGroup(g), DedupID: DedupID(g)}})
 	if err != nil {
 		return err
 	}
@@ -196,6 +192,29 @@ func (q *Queues) Send(ctx context.Context, region string, g probemsg.Group) erro
 		return errors.New("sqs: " + f)
 	}
 	return nil
+}
+
+// MessageGroup is a group's FIFO message group: its destination address, so
+// one probe host at a time works on an address in a region. A monitoring
+// group's address is in its target; a DNSSEC or identity-provider group has
+// none and goes by its host name.
+func MessageGroup(g probemsg.Group) string {
+	switch {
+	case g.Addr != "":
+		return g.Addr
+	case g.Mon != nil && g.Mon.Addr != "":
+		return g.Mon.Addr
+	case g.Mon != nil:
+		return "name-" + g.Mon.Host
+	}
+	return "fetch-" + g.CheckID
+}
+
+// DedupID names a group for SQS's five-minute deduplication. The check ID is
+// part of it: group numbers restart with every check, and monitoring's are
+// job IDs.
+func DedupID(g probemsg.Group) string {
+	return fmt.Sprintf("%s-%d-%d", g.CheckID, g.GroupID, g.Attempt)
 }
 
 // Mail sends through SES.

@@ -69,7 +69,8 @@ jobs:
           p=/aws/service/ecs/optimized-ami/amazon-linux-2023/arm64/recommended/image_id
           e1=$(aws ssm get-parameter --region us-east-1 --name "$p" --query Parameter.Value --output text)
           w2=$(aws ssm get-parameter --region us-west-2 --name "$p" --query Parameter.Value --output text)
-          jq --arg e1 "$e1" --arg w2 "$w2" '.["us-east-1"] = $e1 | .["us-west-2"] = $w2' infra/probe/amis.json > amis.tmp
+          c1=$(aws ssm get-parameter --region eu-central-1 --name "$p" --query Parameter.Value --output text)
+          jq --arg e1 "$e1" --arg w2 "$w2" --arg c1 "$c1" '.["us-east-1"] = $e1 | .["us-west-2"] = $w2 | .["eu-central-1"] = $c1' infra/probe/amis.json > amis.tmp
           mv amis.tmp infra/probe/amis.json
 
       - uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
