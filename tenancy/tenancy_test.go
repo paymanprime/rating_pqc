@@ -43,7 +43,11 @@ const (
 var tables = []string{"tenant", "tenant_flag", "supplier", "app_user", "signin_token", "session",
 	"tenant_supplier", "endpoint", "data_flow", "endpoint_exclusion", "campaign", "campaign_item", "artefact",
 	"answer", "contradiction", "release_grant", "grade_queue", "event", "target", "mon_job", "observation",
-	"observation_state", "bucket", "rating_snapshot", "rating", "audit_log"}
+	"observation_state", "bucket", "rating_snapshot", "rating", "audit_log",
+	// Stage 4
+	"challenge", "handshake_evidence", "verification", "cmvp_certificate", "agent_run", "agent_proposal", "dispute",
+	"dispute_log", "correction", "endpoint_role", "api_key", "webhook", "webhook_delivery", "export", "sso_connection",
+	"tenant_domain", "passkey", "webauthn_challenge", "v3_pair", "v3_grade"}
 
 type principal struct {
 	label string
@@ -154,6 +158,7 @@ func setup(t *testing.T) *env {
 	x(`INSERT INTO pqr.bucket VALUES ('vhost:x', 1, now())`)
 	x(`INSERT INTO pqr.signin_token (hash, email, browser_hash, expires_at) VALUES ('\x01', 'owner@a.example', '\x02', now() + interval '15 minutes')`)
 	x(`INSERT INTO pqr.session (hash, email, user_id) VALUES ('\x03', 'owner@a.example', $1)`, UA)
+	seedStage4(t, e, x, id)
 	return e
 }
 
@@ -185,7 +190,11 @@ func rows(t *testing.T, tx *sql.Tx, table string) []row {
 	if _, err := tx.Exec(`SAVEPOINT r`); err != nil {
 		t.Fatal(err)
 	}
-	rs, err := tx.Query(`SELECT * FROM pqr.` + table)
+	sel := "*"
+	if c, ok := readColumns[table]; ok {
+		sel = c
+	}
+	rs, err := tx.Query(`SELECT ` + sel + ` FROM pqr.` + table)
 	if err != nil {
 		if denied(err) {
 			tx.Exec(`ROLLBACK TO SAVEPOINT r`) //nolint:errcheck
@@ -302,7 +311,7 @@ func (e *env) allowed(pr principal, table string, r row) bool {
 	case "audit_log":
 		return (p.Role == tenancy.Owner && r["tenant_id"] == p.Tenant) || (contact && r["supplier_id"] == p.Supplier)
 	}
-	return false
+	return e.allowedStage4(pr, table, r, onList, answersTo)
 }
 
 type ep struct{ host, sup, tenant string }
@@ -405,7 +414,8 @@ func (e *env) checkReads(t *testing.T) *checker {
 			rs := rows(t, tx, table)
 			if rs == nil {
 				seen[pr.label+"/"+table] = -1
-				c.ok(pr.db == "grader" || map[string]bool{"signin_token": true, "session": true}[table], "%s: refused on %s", pr.label, table)
+				c.ok(pr.db == "grader" || map[string]bool{"signin_token": true, "session": true, "webauthn_challenge": true}[table],
+					"%s: refused on %s", pr.label, table)
 				continue
 			}
 			seen[pr.label+"/"+table] = len(rs)
@@ -433,6 +443,9 @@ func (e *env) checkReads(t *testing.T) *checker {
 		"service/tenant": 0, "service/campaign": 0, "service/answer": 0, "service/rating": 0,
 		"signer/grade_queue": 1, "signer/artefact": 1, "signer/answer": 1, "signer/contradiction": 1,
 		"signer/tenant": -1, "signer/rating": -1, "signer/campaign": -1, "signer/audit_log": -1,
+	}
+	for k, v := range wantStage4 {
+		want[k] = v
 	}
 	for k, v := range want {
 		c.ok(seen[k] == v, "%s: %d rows, want %d (-1: refused)", k, seen[k], v)
@@ -581,6 +594,7 @@ func (e *env) checkWrites(t *testing.T) *checker {
 	c.ok(got == "1", "the signer could not grade: %s", got)
 	got = e.try(t, principals[9], `UPDATE pqr.answer SET body = 'x'`)
 	c.ok(got == "denied", "the signer changed answers: %s", got)
+	e.checkWritesStage4(t, c)
 	return c
 }
 

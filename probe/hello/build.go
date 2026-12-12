@@ -27,8 +27,14 @@ type Spec struct {
 	Groups     []Group  // supported_groups, in this order
 	Shares     []Group  // key shares, in this order; empty means an empty key_share list
 	ALPN       []string
-	Random     *[32]byte // nil means fresh random; reserved for the Stage 4 challenge, unused before then
+	Random     *[32]byte // nil means fresh random; the Stage 4 evidence container puts the challenge here
 	PadTo      int       // if set, a padding extension (RFC 7685) makes the record this many bytes
+
+	// Used by the Stage 4 evidence container, which completes the key exchange.
+	Keys         map[Group]*KeyPair // shares to send instead of fresh, discarded ones
+	SessionID    *[32]byte          // fixed, so a second hello after a retry repeats it
+	Cookie       []byte             // echoed from a HelloRetryRequest (RFC 9846, 4.2.2)
+	CipherSuites []uint16           // TLS 1.3 suites to offer; nil means all three
 
 	// shareOverride replaces generated shares; tests use it to send bad keys.
 	shareOverride map[Group][]byte
@@ -39,7 +45,11 @@ type Spec struct {
 func (s Spec) Suites() []uint16 {
 	var out []uint16
 	if s.offers(VersionTLS13) {
-		out = append(out, suites13...)
+		if s.CipherSuites != nil {
+			out = append(out, s.CipherSuites...)
+		} else {
+			out = append(out, suites13...)
+		}
 	}
 	if s.offers(VersionTLS12) {
 		out = append(out, suites12...)
@@ -94,7 +104,9 @@ func Build(s Spec) (*Hello, error) {
 		return nil, err
 	}
 	var sid [32]byte // middlebox-compatible clients send a 32-byte session ID
-	if _, err := rand.Read(sid[:]); err != nil {
+	if s.SessionID != nil {
+		sid = *s.SessionID
+	} else if _, err := rand.Read(sid[:]); err != nil {
 		return nil, err
 	}
 
@@ -142,6 +154,9 @@ func Build(s Spec) (*Hello, error) {
 		var ks buf
 		for _, x := range s.Shares {
 			share, ok := s.shareOverride[x]
+			if kp := s.Keys[x]; !ok && kp != nil {
+				share, ok = kp.Public, true
+			}
 			if !ok {
 				var err error
 				if share, err = Share(x); err != nil {
@@ -154,6 +169,11 @@ func Build(s Spec) (*Hello, error) {
 		var ksl buf
 		ksl.vec16(ks.b)
 		ex.ext(51, ksl.b) // key_share; an empty list asks the server to choose by retry (RFC 8446, 4.2.8)
+		if len(s.Cookie) > 0 {
+			var ck buf
+			ck.vec16(s.Cookie)
+			ex.ext(44, ck.b) // cookie, echoed (RFC 9846, 4.2.2)
+		}
 	} else {
 		ex.ext(11, []byte{1, 0})  // ec_point_formats: uncompressed
 		ex.ext(23, nil)           // extended_master_secret
