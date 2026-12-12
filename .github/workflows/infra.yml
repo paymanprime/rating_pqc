@@ -1,0 +1,105 @@
+# Pull requests that touch infra/: format, validate and scan every stack; then,
+# once AWS is bootstrapped (repository variable AWS_READY = true), a plan per
+# stack with ci-plan, saved as an artefact for the reviewer.
+name: infra
+
+on:
+  pull_request:
+    paths: ["infra/**", "deploy/scanner/**", ".github/workflows/infra.yml"]
+  push:
+    branches: [main]
+    paths: ["infra/**", "deploy/scanner/**", ".github/workflows/infra.yml"]
+
+permissions: {}
+
+env:
+  TOFU_VERSION: "1.13.11"
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+          tofu_wrapper: false
+
+      - name: tofu fmt
+        run: tofu fmt -check -recursive -diff infra
+
+      - name: tofu validate, every stack
+        run: |
+          for s in bootstrap org security app probe; do
+            echo "::group::$s"
+            (cd "infra/$s" && tofu init -backend=false -input=false >/dev/null && tofu validate)
+            echo "::endgroup::"
+          done
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Misconfiguration scan (exceptions in infra/.checkov.yaml)
+        run: |
+          pip install --quiet "checkov==3.2.*"
+          checkov -d infra --config-file infra/.checkov.yaml
+
+  plan:
+    if: vars.AWS_READY == 'true'
+    needs: lint
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - stack: org
+            account: management
+          - stack: security
+            account: security
+          - stack: app
+            account: app
+          - stack: probe
+            account: probe
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Account
+        id: acct
+        run: echo "id=$(jq -r '.accounts["${{ matrix.account }}"]' infra/config.json)" >> "$GITHUB_OUTPUT"
+
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: arn:aws:iam::${{ steps.acct.outputs.id }}:role/ci-plan
+          role-session-name: plan-${{ matrix.stack }}-${{ github.run_id }}
+          aws-region: us-east-1
+
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+          tofu_wrapper: false
+
+      - name: Plan
+        working-directory: infra/${{ matrix.stack }}
+        run: |
+          tofu init -input=false -backend-config=../backend.hcl
+          tofu plan -input=false -lock-timeout=5m -out=plan.tfplan
+          tofu show -no-color plan.tfplan > plan.txt
+          { echo "### ${{ matrix.stack }}"; echo '```'; tail -c 60000 plan.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plan-${{ matrix.stack }}
+          path: |
+            infra/${{ matrix.stack }}/plan.tfplan
+            infra/${{ matrix.stack }}/plan.txt

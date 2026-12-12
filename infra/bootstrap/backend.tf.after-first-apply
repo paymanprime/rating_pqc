@@ -1,0 +1,42 @@
+# Rename to backend.tf after the first apply, then run:
+#   tofu init -migrate-state -backend-config=../backend.hcl
+# The fallback lets OpenTofu read the unencrypted local state once; remove the
+# fallback block after the migration and apply again.
+
+terraform {
+  backend "s3" {
+    key = "bootstrap/terraform.tfstate"
+  }
+
+  encryption {
+    key_provider "aws_kms" "state" {
+      kms_key_id = local.state_key
+      key_spec   = "AES_256"
+      region     = "us-east-1"
+    }
+
+    method "aes_gcm" "state" {
+      keys = key_provider.aws_kms.state
+    }
+
+    method "unencrypted" "migrate" {}
+
+    state {
+      method   = method.aes_gcm.state
+      enforced = true
+
+      fallback {
+        method = method.unencrypted.migrate
+      }
+    }
+
+    plan {
+      method   = method.aes_gcm.state
+      enforced = true
+    }
+  }
+}
+
+locals {
+  state_key = "arn:aws:kms:us-east-1:${local.management}:alias/tofu-state"
+}

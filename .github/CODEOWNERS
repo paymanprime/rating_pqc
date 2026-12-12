@@ -1,0 +1,9 @@
+# Owners by area (Stage 0 plan): infra/ to P (platform); probe/, pki/ and
+# classify/ to C (cryptography); docs/policy/ to M (market and legal).
+# Replace each handle with the person's GitHub login when the team joins.
+*               @paymanprime
+/infra/         @paymanprime
+/probe/         @paymanprime
+/pki/           @paymanprime
+/classify/      @paymanprime
+/docs/policy/   @paymanprime

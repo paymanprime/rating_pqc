@@ -1,0 +1,13 @@
+{
+  "_comment": "Expected ClientHello lists per exact Go toolchain. A toolchain bump needs a reviewed entry here. go1.27.5 comes from the Stage 0 plan's reading of the Go 1.27.5 source and must be confirmed against the first CI run (the job uploads what it observed). go1.24.7 was recorded in the build workspace and serves only local development. null means the release cannot offer the probe's groups at all.",
+  "go1.24.7": {
+    "P1a": {"supported_groups": ["11EC", "001D", "0017", "0018"], "key_share": ["11EC", "001D"]},
+    "P1b": null,
+    "P1c": {"supported_groups": ["001D", "0017", "0018"], "key_share": ["001D"]}
+  },
+  "go1.27.5": {
+    "P1a": {"supported_groups": ["11EC", "001D", "0017", "0018"], "key_share": ["11EC", "001D"]},
+    "P1b": {"supported_groups": ["11ED"], "key_share": ["11ED"]},
+    "P1c": {"supported_groups": ["001D", "0017", "0018"], "key_share": ["001D"]}
+  }
+}

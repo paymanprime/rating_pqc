@@ -1,0 +1,12 @@
+Mail type: Transactional
+Website: https://pqr.example (privacy notice at /privacy)
+Use case: We send two kinds of message, and only to a person who has just asked for them
+on our website: (1) a link to confirm their email address after they request a free
+report, and (2) the report itself, about an hour later. We send no marketing mail.
+Recipients come only from our own web form, protected by rate limits; we never import
+or buy lists.
+Volume: up to 500 messages a day in the first month.
+Bounces and complaints: a configuration set publishes bounce, complaint, reject and delay
+events to a queue we process automatically; the account-level suppression list is on for
+bounces and complaints; we alarm at a 2.5% bounce rate or a 0.05% complaint rate.
+Authentication: DKIM (2048-bit), custom MAIL FROM domain with SPF, DMARC p=quarantine.

@@ -1,0 +1,44 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "OnlyThreeRegions",
+      "Effect": "Deny",
+      "NotAction": [
+        "iam:*",
+        "organizations:*",
+        "sts:*",
+        "route53:*",
+        "route53domains:*",
+        "cloudfront:*",
+        "budgets:*",
+        "ce:*",
+        "support:*",
+        "health:*",
+        "sso:*",
+        "account:*",
+        "trustedadvisor:*",
+        "shield:*",
+        "waf:*",
+        "globalaccelerator:*",
+        "pricing:*",
+        "cur:*",
+        "aws-portal:*",
+        "billing:*",
+        "payments:*",
+        "tax:*",
+        "s3:ListAllMyBuckets"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "StringNotEquals": {
+          "aws:RequestedRegion": [
+            "us-east-1",
+            "us-west-2",
+            "eu-central-1"
+          ]
+        }
+      }
+    }
+  ]
+}

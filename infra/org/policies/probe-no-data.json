@@ -1,0 +1,24 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "NoDataStores",
+      "Effect": "Deny",
+      "Action": [
+        "rds:CreateDBInstance",
+        "rds:CreateDBCluster",
+        "dynamodb:CreateTable",
+        "elasticache:CreateCacheCluster",
+        "elasticache:CreateReplicationGroup",
+        "elasticache:CreateServerlessCache",
+        "redshift:CreateCluster",
+        "redshift-serverless:CreateWorkgroup",
+        "es:CreateDomain",
+        "es:CreateElasticsearchDomain",
+        "aoss:CreateCollection",
+        "secretsmanager:CreateSecret"
+      ],
+      "Resource": "*"
+    }
+  ]
+}

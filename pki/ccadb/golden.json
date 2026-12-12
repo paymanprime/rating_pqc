@@ -1,0 +1,17 @@
+[
+  {"name": "WE1", "key_class": "ecdsa-p256", "source": "Hardware Busters, December 2026 (Stage 0 plan, table of golden examples)"},
+  {"name": "GTS Root R4", "key_class": "ecdsa-p384", "source": "ComputingForGeeks, December 2026"},
+  {"name": "Sectigo Public Server Authentication CA DV E36", "key_class": "ecdsa-p256", "source": "ComputingForGeeks, December 2026"},
+  {"name": "Sectigo Public Server Authentication Root E46", "key_class": "ecdsa-p384", "source": "ComputingForGeeks, December 2026"},
+  {"name": "ZeroSSL ECC DV SSL CA 2", "key_class": "ecdsa-p256", "source": "ZeroSSL, December 2026"},
+  {"name": "Amazon Root CA 3", "key_class": "ecdsa-p256", "source": "CertKit, December 2026"},
+  {"name": "E5", "key_class": "ecdsa-p384", "source": "tin.computer, December 2026"},
+  {"name": "E6", "key_class": "ecdsa-p384", "source": "tin.computer, December 2026"},
+  {"name": "YE1", "key_class": "ecdsa-p384", "source": "tin.computer, December 2026"},
+  {"name": "YE2", "key_class": "ecdsa-p384", "source": "tin.computer, December 2026"},
+  {"name": "ISRG Root X2", "key_class": "ecdsa-p384", "source": "tin.computer, December 2026"},
+  {"name": "R10", "key_class": "rsa-2048", "source": "tin.computer, December 2026"},
+  {"name": "R11", "key_class": "rsa-2048", "source": "tin.computer, December 2026"},
+  {"name": "YR1", "key_class": "rsa-2048", "source": "tin.computer, December 2026"},
+  {"name": "YR2", "key_class": "rsa-2048", "source": "tin.computer, December 2026"}
+]

@@ -1,0 +1,4 @@
+root_store.textproto, root_store.certs, additional.certs and root_store.proto were copied on 11 December 2026
+from Chromium's main branch through its GitHub mirror (chromium/chromium,
+net/data/ssl/chrome_root_store/ and net/cert/root_store.proto). They are public
+data, kept here as a real-data fixture for the loader's tests.

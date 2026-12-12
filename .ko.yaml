@@ -1,0 +1,33 @@
+# Reproducible images: trimmed paths, no build ID, timestamps from the commit
+# (SOURCE_DATE_EPOCH), static binaries, and a base image pinned by digest. The
+# digest below is refreshed by the weekly refresh-pins workflow; the build
+# refuses the placeholder.
+defaultBaseImage: cgr.dev/chainguard/static@sha256:0000000000000000000000000000000000000000000000000000000000000000
+defaultPlatforms:
+  - linux/arm64
+builds:
+  - id: responder
+    main: ./cmd/responder
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    ldflags: [-s -w -buildid=]
+  - id: refdata
+    main: ./cmd/refdata
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    ldflags: [-s -w -buildid=]
+  - id: denylist
+    main: ./cmd/denylist
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    ldflags: [-s -w -buildid=]
+  - id: certrenew
+    main: ./cmd/certrenew
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    ldflags: [-s -w -buildid=]
+  - id: ctsmoke
+    main: ./cmd/ctsmoke
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    ldflags: [-s -w -buildid=]

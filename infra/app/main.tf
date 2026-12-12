@@ -1,0 +1,245 @@
+# The application account (production): the product domain and email, the
+# queues and buckets the probe hosts use across accounts, the image registry,
+# the signing keys, and the scheduled reference-data and deny-list tasks.
+
+locals {
+  cfg     = jsondecode(file("${path.module}/../config.json"))
+  ids     = local.cfg.accounts
+  primary = local.cfg.primary_region
+  app     = local.ids.app
+  probe   = local.ids.probe
+
+  # Roles in the probe account that the cross-account grants name. Grants use
+  # the account as principal and pin the role with aws:PrincipalArn, so they
+  # can be written before the roles exist.
+  probe_host_role      = "arn:aws:iam::${local.probe}:role/probe-host"
+  probe_responder_role = "arn:aws:iam::${local.probe}:role/responder-task"
+  probe_prober_role    = "arn:aws:iam::${local.probe}:role/prober-task"
+}
+
+provider "aws" {
+  region = local.primary
+
+  default_tags {
+    tags = {
+      stack = "app"
+    }
+  }
+}
+
+variable "images" {
+  description = "Image references by digest (registry/repo@sha256:...), set by the deploy job. An empty value leaves that task undefined."
+  type        = map(string)
+
+  default = {
+    refdata  = ""
+    denylist = ""
+    ctsmoke  = ""
+  }
+}
+
+data "aws_caller_identity" "this" {}
+
+# ---------------------------------------------------------------- keys
+
+resource "aws_kms_key" "app_data" {
+  description         = "Buckets, queues and secrets; later the database"
+  enable_key_rotation = true
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid       = "AccountAdministration"
+        Effect    = "Allow"
+        Principal = { AWS = "arn:aws:iam::${local.app}:root" }
+        Action    = "kms:*"
+        Resource  = "*"
+      },
+      {
+        Sid       = "ProbeRolesUseForQueuesAndObjects"
+        Effect    = "Allow"
+        Principal = { AWS = "arn:aws:iam::${local.probe}:root" }
+        Action    = ["kms:Decrypt", "kms:GenerateDataKey", "kms:DescribeKey"]
+        Resource  = "*"
+        Condition = { ArnLike = { "aws:PrincipalArn" = [local.probe_host_role, local.probe_responder_role, local.probe_prober_role, "arn:aws:iam::${local.probe}:role/task-execution"] } }
+      },
+      {
+        Sid       = "ServicesInThisAccount"
+        Effect    = "Allow"
+        Principal = { Service = ["sns.amazonaws.com", "events.amazonaws.com", "ses.amazonaws.com"] }
+        Action    = ["kms:Decrypt", "kms:GenerateDataKey"]
+        Resource  = "*"
+        Condition = { StringEquals = { "aws:SourceAccount" = local.app } }
+      },
+    ]
+  })
+}
+
+resource "aws_kms_alias" "app_data" {
+  name          = "alias/app-data"
+  target_key_id = aws_kms_key.app_data.key_id
+}
+
+# Asymmetric signing keys. Rotation is a new key and a newly published public
+# key, so automatic rotation does not apply.
+resource "aws_kms_key" "signing" {
+  for_each                 = toset(["image-signing", "denylist-signing"])
+  description              = "ECDSA P-384 ${each.value}"
+  key_usage                = "SIGN_VERIFY"
+  customer_master_key_spec = "ECC_NIST_P384"
+  deletion_window_in_days  = 30
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid       = "AccountAdministrationThroughIAM"
+        Effect    = "Allow"
+        Principal = { AWS = "arn:aws:iam::${local.app}:root" }
+        Action    = "kms:*"
+        Resource  = "*"
+      },
+      {
+        Sid       = "AnyoneInTheOrganisationMayReadThePublicKey"
+        Effect    = "Allow"
+        Principal = { AWS = "arn:aws:iam::${local.probe}:root" }
+        Action    = ["kms:GetPublicKey", "kms:DescribeKey"]
+        Resource  = "*"
+      },
+    ]
+  })
+}
+
+resource "aws_kms_alias" "signing" {
+  for_each      = aws_kms_key.signing
+  name          = "alias/${each.key}"
+  target_key_id = each.value.key_id
+}
+
+# ---------------------------------------------------------------- buckets
+
+module "refdata_bucket" {
+  source      = "../modules/secure_bucket"
+  name        = "pqr-refdata-${local.app}"
+  kms_key_arn = aws_kms_key.app_data.arn
+}
+
+module "denylist_bucket" {
+  source      = "../modules/secure_bucket"
+  name        = "pqr-denylist-${local.app}"
+  kms_key_arn = aws_kms_key.app_data.arn
+
+  extra_policy_statements = [{
+    Sid       = "ProbeHostsReadTheSignedList"
+    Effect    = "Allow"
+    Principal = { AWS = "arn:aws:iam::${local.probe}:root" }
+    Action    = "s3:GetObject"
+    Resource  = "arn:aws:s3:::pqr-denylist-${local.app}/denylist/signed.json"
+    Condition = { ArnLike = { "aws:PrincipalArn" = [local.probe_host_role, local.probe_prober_role] } }
+  }]
+}
+
+# Probe results: each region's probes may only put objects under their own
+# prefix and can read nothing.
+module "results_bucket" {
+  source      = "../modules/secure_bucket"
+  name        = "pqr-results-${local.app}"
+  kms_key_arn = aws_kms_key.app_data.arn
+
+  extra_policy_statements = [{
+    Sid       = "ProbesWriteOnly"
+    Effect    = "Allow"
+    Principal = { AWS = "arn:aws:iam::${local.probe}:root" }
+    Action    = "s3:PutObject"
+    Resource  = "arn:aws:s3:::pqr-results-${local.app}/results/*"
+    Condition = { ArnLike = { "aws:PrincipalArn" = [local.probe_prober_role] } }
+  }]
+}
+
+module "evidence_bucket" {
+  source           = "../modules/secure_bucket"
+  name             = "pqr-evidence-${local.app}"
+  kms_key_arn      = aws_kms_key.app_data.arn
+  object_lock_days = 400
+}
+
+# ---------------------------------------------------------------- registry
+
+resource "aws_ecr_repository" "this" {
+  for_each             = toset(["responder", "refdata", "denylist", "certrenew", "ctsmoke"])
+  name                 = "pqr/${each.value}"
+  image_tag_mutability = "IMMUTABLE"
+
+  image_scanning_configuration {
+    scan_on_push = true
+  }
+
+  encryption_configuration {
+    encryption_type = "KMS"
+    kms_key         = aws_kms_key.app_data.arn
+  }
+}
+
+# Only ci-apply pushes; the probe account's hosts and tasks may pull.
+resource "aws_ecr_repository_policy" "this" {
+  for_each   = aws_ecr_repository.this
+  repository = each.value.name
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid       = "PushOnlyFromCIApply"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = ["ecr:PutImage", "ecr:InitiateLayerUpload", "ecr:UploadLayerPart", "ecr:CompleteLayerUpload"]
+        Condition = { ArnNotLike = { "aws:PrincipalArn" = "arn:aws:iam::${local.app}:role/ci-apply" } }
+      },
+      {
+        Sid       = "ProbeAccountPulls"
+        Effect    = "Allow"
+        Principal = { AWS = "arn:aws:iam::${local.probe}:root" }
+        Action    = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:BatchCheckLayerAvailability"]
+      },
+    ]
+  })
+}
+
+# ---------------------------------------------------------------- secrets
+
+# The certificate-search key: the one static secret. Its value is set by hand
+# (M and P together, docs/stage0/manual-steps.md); only the discovery role can
+# read it.
+resource "aws_secretsmanager_secret" "certspotter" {
+  name       = "certspotter-api-key"
+  kms_key_id = aws_kms_key.app_data.arn
+}
+
+resource "aws_secretsmanager_secret_policy" "certspotter" {
+  secret_arn = aws_secretsmanager_secret.certspotter.arn
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid       = "OnlyDiscoveryReads"
+      Effect    = "Deny"
+      Principal = "*"
+      Action    = "secretsmanager:GetSecretValue"
+      Resource  = "*"
+      Condition = { ArnNotLike = { "aws:PrincipalArn" = aws_iam_role.task["discovery"].arn } }
+    }]
+  })
+}
+
+output "denylist_signing_key_arn" {
+  value = aws_kms_key.signing["denylist-signing"].arn
+}
+
+output "image_signing_key_arn" {
+  value = aws_kms_key.signing["image-signing"].arn
+}
+
+output "registry" {
+  value = "${local.app}.dkr.ecr.${local.primary}.amazonaws.com"
+}

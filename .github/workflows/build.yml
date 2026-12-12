@@ -1,0 +1,90 @@
+# Push to main: reproducible images with ko, a CycloneDX SBOM per image,
+# signatures made with the image-signing KMS key (ECC_NIST_P384), pushed to
+# the registry with immutable tags. Only ci-apply may push, and ci-apply only
+# runs in the production environment, so this job waits for an approval.
+name: build
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**", "**/*.md"]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: build-main
+  cancel-in-progress: false
+
+env:
+  GOTOOLCHAIN: local
+
+jobs:
+  build:
+    if: vars.AWS_READY == 'true'
+    runs-on: ubuntu-24.04
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: The base image is pinned by digest
+        run: |
+          if grep -q 'sha256:0000000000000000000000000000000000000000000000000000000000000000' .ko.yaml; then
+            echo "::error::.ko.yaml still has the placeholder base-image digest; run the refresh-pins workflow first"; exit 1
+          fi
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5"
+          cache: false
+
+      - name: Tools
+        run: |
+          go install github.com/google/ko@v0.19.1
+          go install github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.12.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+
+      - name: Account
+        id: acct
+        run: echo "app=$(jq -r .accounts.app infra/config.json)" >> "$GITHUB_OUTPUT"
+
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: arn:aws:iam::${{ steps.acct.outputs.app }}:role/ci-apply
+          role-session-name: build-${{ github.run_id }}
+          aws-region: us-east-1
+
+      - name: Build, push, SBOM and sign
+        env:
+          REGISTRY: ${{ steps.acct.outputs.app }}.dkr.ecr.us-east-1.amazonaws.com
+          SIGNING_KEY: awskms:///alias/image-signing
+        run: |
+          aws ecr get-login-password --region us-east-1 | ko login --username AWS --password-stdin "$REGISTRY"
+          SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          export SOURCE_DATE_EPOCH
+          echo '{}' > images.json
+          for name in responder refdata denylist certrenew ctsmoke; do
+            ref=$(KO_DOCKER_REPO="$REGISTRY/pqr/$name" ko build --bare --tags="$GITHUB_SHA" "./cmd/$name")
+            digest_ref="$REGISTRY/pqr/$name@${ref##*@}"
+            cyclonedx-gomod app -json -licenses -main "cmd/$name" -output "sbom-$name.json" .
+            cosign sign --yes --key "$SIGNING_KEY" --tlog-upload=false "$digest_ref"
+            cosign attest --yes --key "$SIGNING_KEY" --tlog-upload=false --type cyclonedx --predicate "sbom-$name.json" "$digest_ref"
+            jq --arg n "$name" --arg r "$digest_ref" '.[$n] = $r' images.json > images.tmp && mv images.tmp images.json
+          done
+          { echo '### Images'; echo '```json'; cat images.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: images
+          path: |
+            images.json
+            sbom-*.json
