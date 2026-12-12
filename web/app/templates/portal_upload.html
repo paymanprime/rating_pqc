@@ -1,0 +1,10 @@
+{{template "head" .}}
+{{$d := .Data}}
+<h1>Upload {{$d.Name}}</h1>
+<p>Choose the file and upload it within five minutes. Up to {{$d.Max}} MB.</p>
+<form method="post" action="{{$d.URL}}" enctype="multipart/form-data">
+{{range $d.Fields}}<input type="hidden" name="{{index . 0}}" value="{{index . 1}}">
+{{end}}<input type="file" name="file" required>
+<button>Upload</button>
+</form>
+{{template "foot" .}}

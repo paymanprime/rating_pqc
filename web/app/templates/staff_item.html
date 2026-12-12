@@ -1,0 +1,24 @@
+{{template "head" .}}
+{{$d := .Data}}
+<h1>{{$d.Q.ID}}: {{$d.Q.Topic}} <small>supplier <code>{{printf "%.8s" $d.Supplier}}</code></small></h1>
+<p class="question">{{$d.Q.Question}}</p>
+<dl class="rubric"><dt>1, meets</dt><dd>{{$d.Q.Rubric.Meets}}</dd><dt>0.5, partly</dt><dd>{{$d.Q.Rubric.Partly}}</dd><dt>0, does not</dt><dd>{{$d.Q.Rubric.DoesNot}}</dd></dl>
+<h2>Answer</h2>
+{{if $d.NA}}<p>Not applicable: {{$d.NAReason}}</p>{{end}}
+{{if $d.NoAction}}<p>The supplier says it has not acted on this yet.</p>{{end}}
+<pre class="answer">{{$d.Body}}</pre>
+<p>Dated {{date $d.Dated}}; signed by {{if $d.SignedBy}}{{$d.SignedBy}}{{else}}nobody named{{end}}.{{if $d.Confirmed.Valid}} Observation {{if $d.Confirmed.Bool}}confirmed{{else}}disputed{{end}}.{{end}}</p>
+{{with $d.Contradictions}}<p class="flag">Contradicts an observation: {{range .}}observed “{{.Observed}}”; claimed “{{.Claimed}}”. {{end}}</p>{{end}}
+{{if $d.Pages}}<h2>{{$d.Filename}}</h2><div class="pages">{{range $d.Pages}}<a href="/staff/items/{{$d.ID}}/pages/{{.}}"><img src="/staff/items/{{$d.ID}}/pages/{{.}}" alt="page {{.}}" loading="lazy"></a>{{end}}</div>{{end}}
+<h2>Grade</h2>
+<form method="post" action="/staff/items/{{$d.ID}}">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<fieldset><legend>Rubric level</legend>
+<label><input type="radio" name="rubric" value="1" required> 1, meets</label><label><input type="radio" name="rubric" value="0.5"> 0.5, partly</label><label><input type="radio" name="rubric" value="0"> 0, does not</label></fieldset>
+<fieldset><legend>Evidence grade</legend>
+<label><input type="radio" name="grade" value="2" required> E2, dated and signed document</label><label><input type="radio" name="grade" value="1"> E1, document or specific statement</label><label><input type="radio" name="grade" value="0"> E0, unsupported</label></fieldset>
+<label>Passage relied on (page and line) <input name="passage" maxlength="200"></label>
+<label>Reason, one line <input name="reason" required maxlength="300"></label>
+<button>Record grade</button>
+</form>
+{{template "foot" .}}

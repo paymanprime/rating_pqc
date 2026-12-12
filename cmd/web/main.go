@@ -1,5 +1,7 @@
 // Command web serves the free check (Stage 1 plan, "The web application and
-// its TLS front"). Behind the Network Load Balancer it listens on :8443 for
+// its TLS front") and, from Stage 3, the buyer application under /app/, the
+// supplier portal under /portal/ and the signer's grading queue under
+// /staff/. Behind the Network Load Balancer it listens on :8443 for
 // TLS and :8080 for plain HTTP (redirected), both behind PROXY protocol v2,
 // and terminates TLS itself with the pinned server groups: X25519MLKEM768,
 // SecP384r1MLKEM1024, SecP256r1MLKEM768, X25519, P-384 and P-256.
@@ -23,6 +25,7 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+	_ "time/tzdata" // campaign send times in the recipient's zone, in a distroless image
 
 	"github.com/paymanprime/rating_pqc/internal/appenv"
 	"github.com/paymanprime/rating_pqc/probe/tlsconfig"
@@ -62,7 +65,17 @@ func run(log *slog.Logger, dev string) error {
 	if err != nil {
 		return err
 	}
-	h := s.Handler()
+	a, err := app.AppServer(ctx, dev != "")
+	if err != nil {
+		return err
+	}
+	mux := http.NewServeMux()
+	ah := a.Handler()
+	for _, p := range []string{"/app/", "/portal/", "/staff/"} {
+		mux.Handle(p, ah)
+	}
+	mux.Handle("/", s.Handler())
+	h := http.Handler(mux)
 	if dev != "" {
 		srv := &http.Server{Addr: dev, Handler: h, ReadHeaderTimeout: 10 * time.Second}
 		go func() { <-ctx.Done(); _ = srv.Close() }()

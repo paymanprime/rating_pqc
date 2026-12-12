@@ -12,6 +12,7 @@
 //	admin status -check ID
 //	admin canary [-wait 45m]                               run the canary now and wait for its verdict (exit 1 on failure)
 //	admin keys                                             print a fresh application secret (token and CSRF keys)
+//	admin tenant list|create|flag|owner ...                Stage 3's buyer organisations (internal/tools/tenants)
 //	admin handcheck sheet|compare ...                      the hand-check tool (cmd/handcheck), inside the VPC
 //	admin loadtest replay|run ...                          the load-test tool (cmd/loadtest), inside the VPC
 //	admin panel candidates|run|collect|build|compare ...   Stage 2's regression panel (internal/tools/panel)
@@ -40,6 +41,7 @@ import (
 	"github.com/paymanprime/rating_pqc/internal/tools/handcheck"
 	"github.com/paymanprime/rating_pqc/internal/tools/loadtest"
 	"github.com/paymanprime/rating_pqc/internal/tools/panel"
+	"github.com/paymanprime/rating_pqc/internal/tools/tenants"
 	"github.com/paymanprime/rating_pqc/internal/tools/v1b"
 	"github.com/paymanprime/rating_pqc/lab"
 	"github.com/paymanprime/rating_pqc/store"
@@ -56,7 +58,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: admin migrate | flag list | flag set NAME VALUE | review list | review resolve | rerun | lab-check | status | keys")
+	fmt.Fprintln(os.Stderr, "usage: admin migrate | flag list | flag set NAME VALUE | review list | review resolve | rerun | lab-check | status | keys | tenant ...")
 	os.Exit(2)
 }
 
@@ -103,6 +105,9 @@ func run(cmd string, args []string) error {
 		return err
 	}
 	defer db.Close()
+	if cmd == "tenant" {
+		return tenants.Run(ctx, db, args, os.Stdout)
+	}
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 	by := fs.String("by", "", "who is making the change")
 	reason := fs.String("reason", "", "why")

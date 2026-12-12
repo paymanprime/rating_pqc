@@ -113,14 +113,35 @@ func DSN(ctx context.Context, c *awsapi.Client) (string, error) {
 			return "", err
 		}
 	}
+	return dsnFor(cred.Username, cred.Password), nil
+}
+
+func dsnFor(user, password string) string {
 	q := url.Values{"sslmode": {"verify-full"}}
 	if root := Get("PQR_DB_SSLROOTCERT"); root != "" {
 		q.Set("sslrootcert", root)
 	} else {
 		q.Set("sslmode", "require")
 	}
-	u := url.URL{Scheme: "postgres", User: url.UserPassword(cred.Username, cred.Password), Host: Get("PQR_DB_HOST") + ":5432", Path: "/" + Get("PQR_DB_NAME"), RawQuery: q.Encode()}
-	return u.String(), nil
+	u := url.URL{Scheme: "postgres", User: url.UserPassword(user, password), Host: Get("PQR_DB_HOST") + ":5432", Path: "/" + Get("PQR_DB_NAME"), RawQuery: q.Encode()}
+	return u.String()
+}
+
+// GraderDSN is the connection for the signer's grading queue: as pqr_grader,
+// whose credentials ECS injects into the web service as PQR_DB_GRADER_USER
+// and PQR_DB_GRADER_PASSWORD, or PQR_GRADER_DATABASE_URL locally. Empty when
+// neither is set: the staff routes are then off.
+func GraderDSN() (string, error) {
+	if u := Get("PQR_GRADER_DATABASE_URL"); u != "" {
+		return u, nil
+	}
+	if Get("PQR_DB_GRADER_USER") == "" {
+		return "", nil
+	}
+	if err := Require("PQR_DB_GRADER_PASSWORD", "PQR_DB_HOST", "PQR_DB_NAME"); err != nil {
+		return "", err
+	}
+	return dsnFor(Get("PQR_DB_GRADER_USER"), os.Getenv("PQR_DB_GRADER_PASSWORD")), nil
 }
 
 // ---------------------------------------------------------------- adapters

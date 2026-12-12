@@ -1,0 +1,15 @@
+{{template "head" .}}
+<h1>Settings</h1>
+{{$d := .Data}}
+<form method="post" action="/app/settings">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>Scoring profile <select name="profile" {{if ne .Role "owner"}}disabled{{end}}>{{range $d.Profiles}}<option {{if eq . $d.Profile}}selected{{end}}>{{.}}</option>{{end}}</select></label>
+<label>Planning horizon z, years (triage T1) <input name="z" value="{{$d.Z}}" size="4" {{if ne .Role "owner"}}disabled{{end}}></label>
+<label>Our required date for post-quantum key establishment (triage T3) <input type="date" name="required_by" value="{{if $d.RequiredBy.Valid}}{{$d.RequiredBy.Time.Format "2006-01-02"}}{{end}}" {{if ne .Role "owner"}}disabled{{end}}></label>
+<label>Name on campaign mail <input name="from" value="{{$d.From}}" placeholder="{{$d.Name}}" {{if ne .Role "owner"}}disabled{{end}}></label>
+{{if eq .Role "owner"}}<button>Save</button>{{end}}
+</form>
+<h2>Features switched on</h2>
+<ul>{{range $f, $on := $d.Flags}}<li>{{$f}}: {{if $on}}on{{else}}off{{end}}</li>{{else}}<li>None yet.</li>{{end}}</ul>
+{{if eq .Role "owner"}}<p><a href="/app/audit.csv">Download the audit trail (CSV)</a>. Each entry carries the text its hash covers: hash = SHA-256(previous hash ‖ text).</p>{{end}}
+{{template "foot" .}}

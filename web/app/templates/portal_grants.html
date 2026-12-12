@@ -1,0 +1,8 @@
+{{template "head" .}}
+<h1>Who sees what</h1>
+<table class="list"><tr><th>Customer</th><th>What</th><th>Since</th><th></th></tr>
+{{range .Data}}<tr{{if .Revoked.Valid}} class="excluded"{{end}}><td>{{.Buyer}}</td><td>{{if .Artefact}}{{.Artefact}}{{else}}your answers{{end}}</td><td>{{date .At}}</td>
+<td>{{if .Revoked.Valid}}revoked {{date .Revoked}}{{else}}<form method="post" action="/portal/grants/{{.ID}}/revoke" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="link">Revoke</button></form>{{end}}</td></tr>
+{{else}}<tr><td colspan="4">Nothing released yet.</td></tr>{{end}}
+</table>
+{{template "foot" .}}

@@ -1,0 +1,18 @@
+{{template "head" .}}
+{{$d := .Data}}
+<h1>Triage</h1>
+<div class="figures">
+<div><b>By class</b>{{range $d.Classes}} <a href="?class={{.}}">{{.}}: {{index $d.Counts .}}</a>{{end}}</div>
+<div><b>Coverage</b> {{pct $d.Coverage}}</div>
+<div><b>Criticality-weighted mean</b> {{f1 $d.Mean}}</div>
+<div><b>Weakest critical link</b> {{if $d.HasWeakest}}{{f1 $d.Weakest}}{{else}}no tier-1 supplier rated{{end}}</div>
+</div>
+<form method="get" class="row"><label>Class <input name="class" value="{{index $d.Filter "class"}}" size="3"></label><label>Band <input name="band" value="{{index $d.Filter "band"}}" size="2"></label><label>Tier <input name="tier" value="{{index $d.Filter "tier"}}" size="2"></label><button>Filter</button> <a href="/app/triage">Clear</a></form>
+<table class="list"><tr>
+<th><a href="?sort=class">Class</a></th><th><a href="?sort=name">Supplier</a></th><th><a href="?sort=tier">Tier</a></th><th><a href="?sort=band">Band</a></th>
+<th><a href="?sort=score&dir=desc">Score</a></th><th><a href="?sort=lo">Interval</a></th><th><a href="?sort=coverage">Coverage</a></th><th><a href="?sort=observed&dir=desc">Latest confirmed observation</a></th><th>First action</th></tr>
+{{range $d.Rows}}<tr><td title="{{.ClassName}}">{{.Class}}</td><td><a href="/app/suppliers/{{.ID}}">{{.Name}}</a>{{if .Reason}}<br><small>{{.Reason}}</small>{{end}}</td><td>{{.Tier}}</td>
+<td><span class="band band-{{.Band}}">{{.Band}}</span></td><td>{{f1 .Score}}</td><td>{{f1 .Lo}}–{{f1 .Hi}}</td><td>{{pct .Coverage}}</td><td>{{date .Observed}}</td><td>{{.Action}}</td></tr>
+{{else}}<tr><td colspan="9">No ratings yet.</td></tr>{{end}}
+</table>
+{{template "foot" .}}

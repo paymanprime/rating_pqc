@@ -1,0 +1,16 @@
+{{template "head" .}}
+{{$d := .Data}}
+<h1>Evidence requests</h1>
+<p>You answer each question once. Answers stay drafts until you submit them; on submission you choose which of the customers that asked you see them, and you can revoke that at any time under <a href="/portal/grants">Who sees what</a>.</p>
+<table class="list"><tr><th>From</th><th>Sent</th><th>Due</th><th>Questions</th><th>Submitted</th></tr>
+{{range $d.Campaigns}}<tr><td>{{.From}}</td><td>{{date .Sent}}</td><td>{{date .Due}}</td><td>{{.Items}}</td><td>{{date .Submitted}}</td></tr>
+{{else}}<tr><td colspan="5">No requests.</td></tr>{{end}}
+</table>
+<h2>Questions</h2>
+{{if $d.Drafts}}<p class="notice">{{$d.Drafts}} answers are drafts. <a href="/portal/submit">Review and submit</a>.</p>{{end}}
+<table class="list"><tr><th>Item</th><th>Topic</th><th>Asked by</th><th>Status</th></tr>
+{{range $d.Items}}<tr><td><a href="/portal/questions/{{.Question.ID}}">{{.Question.ID}}</a></td><td>{{.Question.Topic}}</td><td>{{join .Asked ", "}}</td>
+<td>{{if .Status}}{{.Status}}{{else}}not answered{{end}}{{if ge .Grade 0}}, graded {{grade .Grade}}{{end}}{{if .Contested}} <span class="flag">differs from what we observe; under review</span>{{end}}</td></tr>
+{{end}}
+</table>
+{{template "foot" .}}

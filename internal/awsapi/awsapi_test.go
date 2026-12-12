@@ -4,9 +4,13 @@ import (
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/sha512"
 	"crypto/x509"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -230,5 +234,52 @@ func TestListObjects(t *testing.T) {
 	// Without an endpoint override the request goes to the bucket's virtual host.
 	if u := (&Client{Region: "us-west-2"}).s3URL("b", ""); u != "https://b.s3.us-west-2.amazonaws.com/" {
 		t.Error(u)
+	}
+}
+
+// TestPresignPost checks the policy's conditions and recomputes the
+// signature from the published algorithm.
+func TestPresignPost(t *testing.T) {
+	at := time.Date(2027, 1, 15, 10, 0, 0, 0, time.UTC)
+	c := &Client{Region: "us-east-1", Creds: static{AccessKeyID: "AKID", SecretAccessKey: "secret", SessionToken: "tok"},
+		Now: func() time.Time { return at }}
+	f, err := c.PresignPost(context.Background(), PostPolicy{Bucket: "quarantine", Key: "uploads/s1/a1", MaxBytes: 25 << 20,
+		KMSKeyARN: "arn:aws:kms:us-east-1:1:key/k", Expires: 5 * time.Minute, RedirectURL: "https://pqr.example/portal/uploads/a1/done"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.URL != "https://quarantine.s3.us-east-1.amazonaws.com/" || !f.Expiry.Equal(at.Add(5*time.Minute)) {
+		t.Fatalf("form %s %v", f.URL, f.Expiry)
+	}
+	raw, _ := base64.StdEncoding.DecodeString(f.Fields["policy"])
+	var pol struct {
+		Expiration string `json:"expiration"`
+		Conditions []any  `json:"conditions"`
+	}
+	if err := json.Unmarshal(raw, &pol); err != nil {
+		t.Fatal(err)
+	}
+	s := string(raw)
+	for _, want := range []string{`["eq","$key","uploads/s1/a1"]`, `["content-length-range",1,26214400]`, `{"bucket":"quarantine"}`,
+		`{"x-amz-server-side-encryption":"aws:kms"}`, `{"x-amz-security-token":"tok"}`, `"expiration":"2027-01-15T10:05:00.000Z"`,
+		`{"success_action_redirect":"https://pqr.example/portal/uploads/a1/done"}`} {
+		if !strings.Contains(s, want) {
+			t.Errorf("policy lacks %s: %s", want, s)
+		}
+	}
+	k := hmac.New(sha256.New, []byte("AWS4secret"))
+	k.Write([]byte("20270115"))
+	for _, p := range []string{"us-east-1", "s3", "aws4_request"} {
+		k2 := hmac.New(sha256.New, k.Sum(nil))
+		k2.Write([]byte(p))
+		k = k2
+	}
+	sig := hmac.New(sha256.New, k.Sum(nil))
+	sig.Write([]byte(f.Fields["policy"]))
+	if hex.EncodeToString(sig.Sum(nil)) != f.Fields["x-amz-signature"] || f.Fields["x-amz-credential"] != "AKID/20270115/us-east-1/s3/aws4_request" {
+		t.Fatalf("signature %s", f.Fields["x-amz-signature"])
+	}
+	if _, err := c.PresignPost(context.Background(), PostPolicy{Bucket: "b"}); err == nil {
+		t.Fatal("an unbounded policy was signed")
 	}
 }

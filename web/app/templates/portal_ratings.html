@@ -1,0 +1,8 @@
+{{template "head" .}}
+<h1>Your ratings</h1>
+<p>Each customer rates you against its own profile. You see the same band, score and interval they do. The findings behind each are on your requests page; to dispute a finding, reply to the request email.</p>
+<table class="list"><tr><th>Customer</th><th>Band</th><th>Score</th><th>Interval</th><th>Coverage</th><th>Profile</th><th>Computed</th></tr>
+{{range .Data}}<tr><td>{{.Reason}}</td><td><span class="band band-{{.Band}}">{{.Band}}</span></td><td>{{f1 .Score}}</td><td>{{f1 .Lo}}–{{f1 .Hi}}</td><td>{{pct .Coverage}}</td><td>{{.Profile}} ({{.Method}})</td><td>{{date .At}}</td></tr>
+{{else}}<tr><td colspan="7">No ratings yet.</td></tr>{{end}}
+</table>
+{{template "foot" .}}

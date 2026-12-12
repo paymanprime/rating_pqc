@@ -116,9 +116,9 @@ func setup(t *testing.T) *env {
 	x(`INSERT INTO pqr.data_flow VALUES ($1, $2, 7)`, A, e.ids["e_s1_declA"])
 	x(`INSERT INTO pqr.endpoint_exclusion (tenant_id, endpoint_id, reason, excluded_by) VALUES ($1, $2, 'marketing site', $3)`,
 		A, e.ids["e_s1_pub2"], UA)
-	x(`INSERT INTO pqr.campaign (id, tenant_id, supplier_id, tier, contact_email, send_at, due_at, created_by, sent_at, message_id)
-		VALUES ($1, $3, $5, 1, 'it@payroll.example', now(), now() + interval '30 days', $6, now(), 'msg-1'),
-		       ($2, $4, $7, 3, 'it@mailer.example', now() + interval '1 day', now() + interval '31 days', $8, NULL, NULL)`,
+	x(`INSERT INTO pqr.campaign (id, tenant_id, supplier_id, tier, from_name, contact_email, send_at, due_at, created_by, sent_at, message_id)
+		VALUES ($1, $3, $5, 1, 'Bank A', 'it@payroll.example', now(), now() + interval '30 days', $6, now(), 'msg-1'),
+		       ($2, $4, $7, 3, 'Insurer B', 'it@mailer.example', now() + interval '1 day', now() + interval '31 days', $8, NULL, NULL)`,
 		id("c_A_S1"), id("c_B_S3"), A, B, S1, UA, S3, UB)
 	x(`INSERT INTO pqr.campaign_item VALUES ($1, $3, $5, 'L1'), ($1, $3, $5, 'T3'), ($2, $4, $6, 'L1')`,
 		e.ids["c_A_S1"], e.ids["c_B_S3"], A, B, S1, S3)
@@ -491,7 +491,7 @@ func (e *env) checkWrites(t *testing.T) *checker {
 			{`INSERT INTO pqr.tenant_supplier (tenant_id, supplier_id, tier) VALUES ($1, $2, 1)`, []any{otherT, S2}},
 			{`INSERT INTO pqr.endpoint (supplier_id, tenant_id, host, port, protocol, source, attribution) VALUES ($1, $2, 'x', 443, 'tls', 'buyer', 'declared')`, []any{S1, otherT}},
 			{`INSERT INTO pqr.data_flow VALUES ($1, $2, 3)`, []any{otherT, e.ids["e_s1_pub1"]}},
-			{`INSERT INTO pqr.campaign (tenant_id, supplier_id, tier, contact_email, send_at, due_at, created_by) VALUES ($1, $2, 1, 'x@y.example', now(), now(), $3)`, []any{otherT, S1, UA}},
+			{`INSERT INTO pqr.campaign (tenant_id, supplier_id, tier, from_name, contact_email, send_at, due_at, created_by) VALUES ($1, $2, 1, 'X', 'x@y.example', now(), now(), $3)`, []any{otherT, S1, UA}},
 			{`INSERT INTO pqr.rating_snapshot (id, tenant_id, supplier_id, body, sha256) VALUES ('x', $1, $2, '{}', 'h')`, []any{otherT, S1}},
 			{`INSERT INTO pqr.artefact (supplier_id, filename) VALUES ($1, 'x.pdf')`, []any{otherS}},
 			{`INSERT INTO pqr.answer (supplier_id, question_id) VALUES ($1, 'QX')`, []any{otherS}},
@@ -520,7 +520,7 @@ func (e *env) checkWrites(t *testing.T) *checker {
 			if tenant == "" {
 				tenant = A
 			}
-			got := e.try(t, pr, `INSERT INTO pqr.campaign (tenant_id, supplier_id, tier, contact_email, send_at, due_at, created_by) VALUES ($1, $2, 1, 'x@y.example', now(), now(), $3)`, tenant, S1, UA)
+			got := e.try(t, pr, `INSERT INTO pqr.campaign (tenant_id, supplier_id, tier, from_name, contact_email, send_at, due_at, created_by) VALUES ($1, $2, 1, 'X', 'x@y.example', now(), now(), $3)`, tenant, S1, UA)
 			c.ok(got != "1", "%s: created a campaign", pr.label)
 			got = e.try(t, pr, `SELECT pqr.supplier_ensure('new.example', 'New')`)
 			c.ok(got != "1", "%s: created a supplier", pr.label)

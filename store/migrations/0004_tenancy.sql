@@ -171,6 +171,7 @@ CREATE TABLE tenant_supplier (
   supplier_id uuid NOT NULL REFERENCES supplier,
   tier        int NOT NULL CHECK (tier BETWEEN 1 AND 4),
   label       text NOT NULL DEFAULT '',     -- the buyer's own name for the supplier
+  service_kind text NOT NULL DEFAULT 'software' CHECK (service_kind IN ('software', 'hardware', 'mixed')),  -- for applicability
   required_by date,                         -- overrides the tenant's
   added_at    timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (tenant_id, supplier_id)
@@ -224,6 +225,7 @@ CREATE TABLE campaign (
   tenant_id      uuid NOT NULL REFERENCES tenant ON DELETE CASCADE,
   supplier_id    uuid NOT NULL REFERENCES supplier,
   tier           int NOT NULL CHECK (tier BETWEEN 1 AND 4),
+  from_name      text NOT NULL,              -- the buyer as the supplier sees it: copied at creation, so the portal never reads tenant
   contact_email  text NOT NULL,
   contact_user   uuid REFERENCES app_user,
   time_zone      text NOT NULL DEFAULT 'America/New_York',
@@ -568,6 +570,8 @@ CREATE POLICY df_upd ON data_flow FOR UPDATE TO pqr_app USING (tenant_id = cur_t
 CREATE POLICY df_del ON data_flow FOR DELETE TO pqr_app USING (tenant_id = cur_tenant() AND buyer_writes());
 CREATE POLICY ex_read ON endpoint_exclusion FOR SELECT TO pqr_app USING (tenant_id = cur_tenant() AND buyer_reads());
 CREATE POLICY ex_ins ON endpoint_exclusion FOR INSERT TO pqr_app WITH CHECK (tenant_id = cur_tenant() AND buyer_writes());
+CREATE POLICY ex_upd ON endpoint_exclusion FOR UPDATE TO pqr_app USING (tenant_id = cur_tenant() AND buyer_writes())
+  WITH CHECK (tenant_id = cur_tenant() AND buyer_writes());
 CREATE POLICY ex_del ON endpoint_exclusion FOR DELETE TO pqr_app USING (tenant_id = cur_tenant() AND buyer_writes());
 
 -- Campaigns: the buyer's; the supplier sees those sent to it.
@@ -844,6 +848,14 @@ BEGIN
   RETURN n;
 END $$;
 
+-- A campaign email's link lands here before sign-in. The application checks
+-- the link's HMAC first; this returns only what the landing page shows.
+CREATE FUNCTION campaign_landing(p_campaign uuid)
+  RETURNS TABLE (contact_email text, contact_user uuid, supplier_name text, from_name text, due_at timestamptz)
+  LANGUAGE sql SECURITY DEFINER SET search_path = pqr, pg_catalog AS $$
+  SELECT c.contact_email, c.contact_user, s.name, c.from_name, c.due_at FROM campaign c JOIN supplier s ON s.id = c.supplier_id
+   WHERE c.id = p_campaign AND c.sent_at IS NOT NULL AND c.cancelled_at IS NULL $$;
+
 -- The worker's cross-tenant steps, each returning only what it needs.
 CREATE FUNCTION due_campaigns(p_now timestamptz) RETURNS TABLE (campaign_id uuid, tenant_id uuid, kind text)
   LANGUAGE sql SECURITY DEFINER SET search_path = pqr, pg_catalog AS $$
@@ -947,7 +959,7 @@ END $$;
 
 DO $$ DECLARE f text; BEGIN
   FOREACH f IN ARRAY ARRAY['supplier_ensure(text,text)', 'supplier_contact_ensure(uuid,text)',
-     'campaign_submitted()', 'signin_request(text,bytea,bytea,uuid)', 'signin_consume(bytea,bytea,bytea)', 'session_principal(bytea)',
+     'campaign_submitted()', 'campaign_landing(uuid)', 'signin_request(text,bytea,bytea,uuid)', 'signin_consume(bytea,bytea,bytea)', 'session_principal(bytea)',
      'session_memberships(bytea)', 'session_switch(bytea,uuid)', 'session_revoke(bytea)',
      'due_campaigns(timestamptz)', 'campaign_mail_event(text,text)',
      'artefact_converted(uuid,text,text,bigint,text,int,text)', 'monitor_sync()', 'target_tenants(bigint)',

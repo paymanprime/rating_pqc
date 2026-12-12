@@ -1,0 +1,26 @@
+{{template "head" .}}
+{{$d := .Data}}
+<h1>{{$d.Q.ID}}: {{$d.Q.Topic}}</h1>
+<p class="question">{{$d.Q.Question}}</p>
+<details><summary>How it is graded</summary>
+<dl><dt>Meets</dt><dd>{{$d.Q.Rubric.Meets}}</dd><dt>Partly</dt><dd>{{$d.Q.Rubric.Partly}}</dd><dt>Does not</dt><dd>{{$d.Q.Rubric.DoesNot}}</dd></dl>
+<p>Evidence that counts: {{$d.Q.Evidence}}. A dated, signed document is graded higher than an unsupported statement.</p></details>
+<form method="post" action="/portal/questions/{{$d.Q.ID}}">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+{{if $d.Q.Prefill}}<fieldset><legend>What we observe</legend>
+<table class="list"><tr><th>Endpoint</th><th>Majority of three regions</th><th>Observed</th></tr>
+{{range $d.Prefill}}<tr><td>{{.Host}}:{{.Port}}/{{.Protocol}}</td><td>{{.Majority}}</td><td>{{date .ObservedAt}}</td></tr>{{else}}<tr><td colspan="3">Nothing observed yet.</td></tr>{{end}}</table>
+<label><input type="radio" name="prefill" value="confirm" {{if and $d.Confirmed.Valid $d.Confirmed.Bool}}checked{{end}}> This is right</label>
+<label><input type="radio" name="prefill" value="correct" {{if and $d.Confirmed.Valid (not $d.Confirmed.Bool)}}checked{{end}}> This is not right; I say what differs below</label>
+<label><input type="radio" name="prefill" value="" {{if not $d.Confirmed.Valid}}checked{{end}}> No comment</label>
+</fieldset>{{end}}
+<label>Answer <textarea name="body" rows="8" maxlength="20000">{{$d.Body}}</textarea></label>
+<label>Dated <input type="date" name="dated" value="{{$d.Dated}}"></label>
+<label>Signed or approved by (name and role) <input name="signed_by" value="{{$d.SignedBy}}" maxlength="200"></label>
+<label>Supporting upload <select name="artefact"><option value="">None</option>{{range $d.Artefacts}}<option value="{{.ID}}" {{if eq .ID $d.Artefact}}selected{{end}}>{{.Filename}} ({{.State}})</option>{{end}}</select> <a href="/portal/uploads">Upload a document</a></label>
+<label><input type="checkbox" name="na" value="1" {{if $d.NA}}checked{{end}}> Not applicable to our service</label>
+<label>Why not applicable <input name="na_reason" value="{{$d.NAReason}}" maxlength="500"></label>
+<label><input type="checkbox" name="no_action" value="1" {{if $d.NoAction}}checked{{end}}> We have not acted on this yet</label>
+<button>Save as draft</button>
+</form>
+{{template "foot" .}}

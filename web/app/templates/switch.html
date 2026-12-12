@@ -1,0 +1,10 @@
+{{template "head" .}}
+<h1>Your organisations</h1>
+<form method="post" action="/app/switch">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<table><tr><th></th><th>Organisation</th><th>As</th></tr>
+{{range .Data}}<tr><td><input type="radio" name="user" value="{{.ID}}" {{if .Current}}checked{{end}}></td><td>{{.Org}}</td><td>{{if .Supplier}}supplier contact{{else}}{{.Role}}{{end}}</td></tr>{{end}}
+</table>
+<button>Switch</button>
+</form>
+{{template "foot" .}}

@@ -1,0 +1,95 @@
+package appenv
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+
+	"github.com/paymanprime/rating_pqc/store"
+	"github.com/paymanprime/rating_pqc/web/app"
+)
+
+// AppServer assembles the buyer application, the supplier portal and the
+// signer's grading queue (Stage 3) from the environment. It shares the
+// database pool, secrets and mail of the free check; the grading queue gets
+// its own pool as pqr_grader.
+//
+//	PQR_QUARANTINE_BUCKET, PQR_QUARANTINE_KMS_KEY   where supplier uploads land, and their key
+//	PQR_CONVERTED_BUCKET                            the sandbox's page images and text
+//	PQR_CAMPAIGN_FROM, PQR_CAMPAIGN_CONFIG_SET      the campaign mail's sender and SES configuration set
+//	PQR_MAX_UPLOAD_MB                               default 25
+//	PQR_STAFF_ISSUER, PQR_STAFF_CLIENT_ID, PQR_STAFF_CLIENT_SECRET, PQR_STAFF_EMAILS
+//	                                                the signer's single sign-on; unset turns the staff routes off
+func (a *App) AppServer(ctx context.Context, insecure bool) (*app.Server, error) {
+	cfg := app.Config{
+		BaseURL:          a.Deps.BaseURL,
+		CSRFKey:          derive(a.Secrets.CSRFKey, "app-csrf"),
+		TokenKey:         derive(a.Secrets.TokenKey, "campaign-links"),
+		Insecure:         insecure,
+		ContactEmail:     Get("PQR_CONTACT_EMAIL"),
+		QuarantineBucket: Get("PQR_QUARANTINE_BUCKET"),
+		QuarantineKey:    Get("PQR_QUARANTINE_KMS_KEY"),
+	}
+	if v := Get("PQR_MAX_UPLOAD_MB"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 100 {
+			return nil, errors.New("PQR_MAX_UPLOAD_MB must be 1 to 100")
+		}
+		cfg.MaxUpload = int64(n) << 20
+	}
+	s, err := app.New(cfg, a.Deps.DB, a.Log)
+	if err != nil {
+		return nil, err
+	}
+	if from := Get("PQR_CAMPAIGN_FROM"); from != "" {
+		s.Mail = Mail{C: a.AWS, From: from, ConfigSet: Get("PQR_CAMPAIGN_CONFIG_SET")}
+	} else if a.Deps.Mail != nil {
+		s.Mail = a.Deps.Mail
+	}
+	if cfg.QuarantineBucket != "" {
+		s.Uploads = a.AWS
+	}
+	if b := Get("PQR_CONVERTED_BUCKET"); b != "" {
+		s.Pages = Bucket{a.AWS, b}
+	}
+	dsn, err := GraderDSN()
+	if err != nil {
+		return nil, err
+	}
+	if dsn != "" && Get("PQR_STAFF_ISSUER") != "" {
+		if err := Require("PQR_STAFF_CLIENT_ID", "PQR_STAFF_EMAILS"); err != nil {
+			return nil, err
+		}
+		g, err := store.Open(ctx, dsn)
+		if err != nil {
+			return nil, fmt.Errorf("grader database: %w", err)
+		}
+		s.Grader = g
+		allowed := map[string]bool{}
+		for _, e := range strings.Split(Get("PQR_STAFF_EMAILS"), ",") {
+			if e = strings.ToLower(strings.TrimSpace(e)); e != "" {
+				allowed[e] = true
+			}
+		}
+		s.Staff = &app.StaffAuth{Issuer: Get("PQR_STAFF_ISSUER"), ClientID: Get("PQR_STAFF_CLIENT_ID"),
+			ClientSecret: os.Getenv("PQR_STAFF_CLIENT_SECRET"), RedirectURL: cfg.BaseURL + "/staff/callback",
+			Allowed: allowed, Key: derive(a.Secrets.CSRFKey, "staff-session"), Insecure: insecure}
+	}
+	return s, nil
+}
+
+// derive gives each use of a secret key its own key.
+func derive(key []byte, use string) []byte {
+	m := hmac.New(sha256.New, key)
+	m.Write([]byte("pqr/" + use))
+	return m.Sum(nil)
+}
+
+// CampaignTokenKey is the key campaign links are signed with: the worker
+// mails them, the web service checks them.
+func (a *App) CampaignTokenKey() []byte { return derive(a.Secrets.TokenKey, "campaign-links") }

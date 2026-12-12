@@ -1,0 +1,7 @@
+{{template "head" .}}
+<h1>Sign in</h1>
+<form method="post" action="/app/signin/{{.Data.Token}}">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <button>Sign in</button>
+</form>
+{{template "foot" .}}
