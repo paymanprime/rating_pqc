@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -436,5 +435,3 @@ func (c *client) post(path string, form url.Values) resp {
 	}
 	return c.do(http.MethodPost, path, form)
 }
-
-func atoi(s string) int { n, _ := strconv.Atoi(s); return n }

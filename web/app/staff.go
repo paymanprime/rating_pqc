@@ -4,12 +4,13 @@ import (
 	"context"
 	"crypto"
 	"crypto/ecdsa"
-	"crypto/elliptic"
 	"crypto/hmac"
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/sha512"
+	"crypto/x509"
 	"database/sql"
+	"encoding/asn1"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -166,29 +167,52 @@ func (a *StaffAuth) metadata(ctx context.Context) (*oidcMeta, map[string]crypto.
 			}
 			keys[k.Kid] = &rsa.PublicKey{N: new(big.Int).SetBytes(n), E: int(new(big.Int).SetBytes(e).Int64())}
 		case "EC":
-			var c elliptic.Curve
-			switch k.Crv {
-			case "P-256":
-				c = elliptic.P256()
-			case "P-384":
-				c = elliptic.P384()
-			default:
-				continue
-			}
 			x, err1 := base64.RawURLEncoding.DecodeString(k.X)
 			y, err2 := base64.RawURLEncoding.DecodeString(k.Y)
 			if err1 != nil || err2 != nil {
 				continue
 			}
-			pub := &ecdsa.PublicKey{Curve: c, X: new(big.Int).SetBytes(x), Y: new(big.Int).SetBytes(y)}
-			if !c.IsOnCurve(pub.X, pub.Y) {
-				continue
+			if pub, err := ecKey(k.Crv, x, y); err == nil {
+				keys[k.Kid] = pub
 			}
-			keys[k.Kid] = pub
 		}
 	}
 	a.meta, a.keys, a.fetched = &m, keys, a.now()
 	return a.meta, keys, nil
+}
+
+// ecKey reads a JWK's EC public key through crypto/x509, which checks that
+// the point is on the curve, without the deprecated big.Int coordinates.
+func ecKey(crv string, x, y []byte) (*ecdsa.PublicKey, error) {
+	size, oid := 0, asn1.ObjectIdentifier(nil)
+	switch crv {
+	case "P-256":
+		size, oid = 32, asn1.ObjectIdentifier{1, 2, 840, 10045, 3, 1, 7}
+	case "P-384":
+		size, oid = 48, asn1.ObjectIdentifier{1, 3, 132, 0, 34}
+	default:
+		return nil, errors.New("unsupported curve")
+	}
+	if len(x) != size || len(y) != size {
+		return nil, errors.New("bad coordinate length")
+	}
+	point := append(append([]byte{4}, x...), y...)
+	der, err := asn1.Marshal(struct {
+		Algorithm struct{ Algorithm, Curve asn1.ObjectIdentifier }
+		Key       asn1.BitString
+	}{struct{ Algorithm, Curve asn1.ObjectIdentifier }{asn1.ObjectIdentifier{1, 2, 840, 10045, 2, 1}, oid}, asn1.BitString{Bytes: point, BitLength: 8 * len(point)}})
+	if err != nil {
+		return nil, err
+	}
+	k, err := x509.ParsePKIXPublicKey(der)
+	if err != nil {
+		return nil, err
+	}
+	pub, ok := k.(*ecdsa.PublicKey)
+	if !ok {
+		return nil, errors.New("not an EC key")
+	}
+	return pub, nil
 }
 
 func getJSON(ctx context.Context, c *http.Client, u string, v any) error {
@@ -248,8 +272,14 @@ func (a *StaffAuth) VerifyIDToken(ctx context.Context, tok, nonce string) (map[s
 			h := sha512.Sum384(signed)
 			digest = h[:]
 		}
+		// ES256 is P-256 only and ES384 P-384 only (RFC 7518, 3.4); the
+		// signature is r and s at the curve's size each.
+		size := map[string]int{"ES256": 32, "ES384": 48}[hdr.Alg]
+		if ok && (pub.Curve.Params().BitSize != 8*size || len(sig) != 2*size) {
+			ok = false
+		}
 		n := len(sig) / 2
-		if !ok || len(sig)%2 != 0 || !ecdsa.Verify(pub, digest, new(big.Int).SetBytes(sig[:n]), new(big.Int).SetBytes(sig[n:])) {
+		if !ok || !ecdsa.Verify(pub, digest, new(big.Int).SetBytes(sig[:n]), new(big.Int).SetBytes(sig[n:])) {
 			return nil, errors.New("signature does not verify")
 		}
 	default:

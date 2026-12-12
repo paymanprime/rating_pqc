@@ -13,7 +13,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -309,5 +308,3 @@ func pgTextArray(s string) []string {
 	}
 	return out
 }
-
-var errNotRated = errors.New("ratings: nothing to rate")

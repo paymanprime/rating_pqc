@@ -236,8 +236,7 @@ func TestMonitorSSH(t *testing.T) {
 
 func TestMonitorIdentityProvider(t *testing.T) {
 	p, st, g := newProber(t)
-	var srv *httptest.Server
-	srv = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/.well-known/openid-configuration":
 			fmt.Fprint(w, `{"issuer":"https://login.probe.test","jwks_uri":"https://keys.probe.test/keys","id_token_signing_alg_values_supported":["ES256"]}`)
