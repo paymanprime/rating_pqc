@@ -18,6 +18,7 @@ import (
 	"github.com/paymanprime/rating_pqc/buyer"
 	"github.com/paymanprime/rating_pqc/evidence"
 	"github.com/paymanprime/rating_pqc/internal/jobq"
+	"github.com/paymanprime/rating_pqc/profileadmin"
 	"github.com/paymanprime/rating_pqc/report"
 	"github.com/paymanprime/rating_pqc/score"
 	"github.com/paymanprime/rating_pqc/tenancy"
@@ -47,7 +48,7 @@ func (s *Server) buyerRoutes() []Route {
 		{"POST", "/app/users/{id}", OwnerOnly, "", s.userUpdate},
 		{"GET", "/app/settings", BuyerRead, "", s.settings},
 		{"POST", "/app/settings", OwnerOnly, "", s.settingsUpdate},
-		{"GET", "/app/audit.csv", OwnerOnly, "", s.auditExport},
+		{"GET", "/app/audit/stage3.csv", OwnerOnly, "", s.auditExport},
 	}
 }
 
@@ -733,29 +734,44 @@ type userRow struct {
 	ID, Email, Name, Role string
 	LastSignin            sql.NullTime
 	Removed               bool
+	Directory             bool // provisioned by the tenant's linked directory
+}
+
+type usersPage struct {
+	Users     []userRow
+	Directory bool // a linked directory manages the tenant's people
 }
 
 func (s *Server) users(c *Call) error {
-	var us []userRow
+	var p usersPage
 	err := c.Tx(func(tx *sql.Tx) error {
-		rs, err := tx.Query(`SELECT id::text, email, name, role, last_signin, removed_at IS NOT NULL FROM pqr.app_user WHERE tenant_id = $1 ORDER BY removed_at IS NOT NULL, email`, c.P.Tenant)
+		var err error
+		if c.P.Role == tenancy.Owner {
+			if p.Directory, err = directoryManaged(tx, c.P.Tenant, ""); err != nil {
+				return err
+			}
+		}
+		// The directory's mirror is the owner's to read: others see no marks.
+		rs, err := tx.Query(`SELECT a.id::text, a.email, a.name, a.role, a.last_signin, a.removed_at IS NOT NULL,
+			  $2 AND EXISTS (SELECT 1 FROM pqr.dsync_user u WHERE u.tenant_id = a.tenant_id AND u.user_id = a.id)
+			FROM pqr.app_user a WHERE a.tenant_id = $1 ORDER BY a.removed_at IS NOT NULL, a.email`, c.P.Tenant, p.Directory)
 		if err != nil {
 			return err
 		}
 		defer rs.Close()
 		for rs.Next() {
 			var u userRow
-			if err := rs.Scan(&u.ID, &u.Email, &u.Name, &u.Role, &u.LastSignin, &u.Removed); err != nil {
+			if err := rs.Scan(&u.ID, &u.Email, &u.Name, &u.Role, &u.LastSignin, &u.Removed, &u.Directory); err != nil {
 				return err
 			}
-			us = append(us, u)
+			p.Users = append(p.Users, u)
 		}
 		return rs.Err()
 	})
 	if err != nil {
 		return err
 	}
-	return c.render("users", "Users", us)
+	return c.render("users", "Users", p)
 }
 
 func validRole(r string) bool { return r == "owner" || r == "analyst" || r == "viewer" }
@@ -770,6 +786,11 @@ func (s *Server) userInvite(c *Call) error {
 		return Bad("Give an email address and a role.")
 	}
 	err := c.Tx(func(tx *sql.Tx) error {
+		if on, err := directoryManaged(tx, c.P.Tenant, ""); err != nil {
+			return err
+		} else if on {
+			return Bad("Your directory manages your people: add them there, in a group mapped to a role (Settings, Directory sync).")
+		}
 		if _, err := tx.Exec(`INSERT INTO pqr.app_user (email, name, tenant_id, role, invited_by) VALUES ($1, $2, $3, $4, $5)
 			ON CONFLICT (tenant_id, email) WHERE tenant_id IS NOT NULL DO UPDATE SET role = EXCLUDED.role, removed_at = NULL`,
 			email, strings.TrimSpace(c.R.PostFormValue("name")), c.P.Tenant, role, c.P.User); err != nil {
@@ -809,6 +830,18 @@ func (s *Server) userUpdate(c *Call) error {
 		return Bad("Choose a role.")
 	}
 	err := c.Tx(func(tx *sql.Tx) error {
+		// With a linked directory, roles come from it; someone it did not
+		// provision may still be removed.
+		if on, err := directoryManaged(tx, c.P.Tenant, ""); err != nil {
+			return err
+		} else if on && !remove {
+			return Bad("Your directory manages roles: change people's groups there, or the role a group grants (Settings, Directory sync).")
+		}
+		if on, err := directoryManaged(tx, c.P.Tenant, id); err != nil {
+			return err
+		} else if on {
+			return Bad("Your directory manages this person: remove them there.")
+		}
 		var owners int
 		if err := tx.QueryRow(`SELECT count(*) FROM pqr.app_user WHERE tenant_id = $1 AND role = 'owner' AND removed_at IS NULL AND id <> $2`, c.P.Tenant, id).Scan(&owners); err != nil {
 			return err
@@ -875,12 +908,42 @@ func (s *Server) settings(c *Call) error {
 	if score.Superseded[p.Profile] != "" { // kept, but not offered to anyone else
 		p.Profiles = append([]string{p.Profile}, p.Profiles...)
 	}
+	// The tenant's own active custom profiles (Stage 6).
+	if err := c.Tx(func(tx *sql.Tx) error {
+		rs, err := tx.Query(`SELECT name FROM pqr.custom_profile WHERE tenant_id = $1 AND state = 'active' ORDER BY name`, c.P.Tenant)
+		if err != nil {
+			return err
+		}
+		defer rs.Close()
+		for rs.Next() {
+			var n string
+			if err := rs.Scan(&n); err != nil {
+				return err
+			}
+			p.Profiles = append(p.Profiles, n)
+		}
+		return rs.Err()
+	}); err != nil {
+		return err
+	}
 	return c.render("settings", "Settings", p)
 }
 
 func (s *Server) settingsUpdate(c *Call) error {
 	prof := c.R.PostFormValue("profile")
-	if _, err := score.LookupProfile(prof); err != nil {
+	if profileadmin.IsCustom(prof) {
+		// An active custom profile of this tenant (the database checks too).
+		var ok bool
+		if err := c.Tx(func(tx *sql.Tx) error {
+			return tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM pqr.custom_profile WHERE tenant_id = $1 AND name = $2 AND state = 'active')`,
+				c.P.Tenant, prof).Scan(&ok)
+		}); err != nil {
+			return err
+		}
+		if !ok {
+			return Bad("Choose one of the profiles.")
+		}
+	} else if _, err := score.LookupProfile(prof); err != nil {
 		return Bad("Choose one of the profiles.")
 	}
 	if next := score.Superseded[prof]; next != "" {
@@ -923,10 +986,11 @@ func (s *Server) settingsUpdate(c *Call) error {
 	return c.redirect("/app/settings", "Saved. Ratings are recomputed with the next run.")
 }
 
-// auditExport is the owner's audit trail as CSV: each entry with the
-// canonical text its hash covers, so each entry's hash can be recomputed:
-// hash = SHA-256(prev || canonical). The chain itself spans every tenant;
-// staff verify it whole (pqr.audit_verify).
+// auditExport is the owner's Stage 3 audit trail as CSV, closed in Stage 6:
+// each entry with the canonical text its hash covers, so each entry's hash
+// can be recomputed: hash = SHA-256(prev || canonical). That chain spans
+// every tenant; staff verify it whole (pqr.audit_verify). Stage 6's chain,
+// one per tenant, is at /app/audit.
 func (s *Server) auditExport(c *Call) error {
 	c.W.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	c.W.Header().Set("Content-Disposition", `attachment; filename="audit.csv"`)

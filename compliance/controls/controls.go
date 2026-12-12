@@ -45,6 +45,7 @@ type Control struct {
 	Frequency string   `json:"frequency"`
 	Evidence  string   `json:"evidence"`
 	Source    string   `json:"source"`
+	SLA       string   `json:"sla,omitempty"` // event controls (Stage 6): before, 1bd, 30d, 30d-ahead
 }
 
 // maxAge is how old the latest evidence may be for each frequency, with a
@@ -103,6 +104,13 @@ func Check(m []Control) []string {
 		}
 		if c.Evidence != "automated" && c.Evidence != "manual" || c.Source == "" {
 			p = append(p, c.ID+": evidence type and source required")
+		}
+		// Stage 6: an event control's population is judged against its deadline.
+		switch {
+		case c.Frequency == "event" && !map[string]bool{"before": true, "1bd": true, "30d": true, "30d-ahead": true}[c.SLA]:
+			p = append(p, c.ID+": an event control needs its deadline (sla: before, 1bd, 30d or 30d-ahead)")
+		case c.Frequency != "event" && c.SLA != "":
+			p = append(p, c.ID+": only event controls have a deadline")
 		}
 		for _, k := range c.Criteria {
 			if !known[k] {

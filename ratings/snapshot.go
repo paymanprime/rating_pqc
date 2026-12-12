@@ -20,6 +20,7 @@ import (
 
 	"github.com/paymanprime/rating_pqc/evidence"
 	"github.com/paymanprime/rating_pqc/monitor"
+	"github.com/paymanprime/rating_pqc/profileadmin"
 	"github.com/paymanprime/rating_pqc/score"
 )
 
@@ -58,7 +59,9 @@ func Build(ctx context.Context, tx *sql.Tx, bank *evidence.Bank, tenant, supplie
 	if err != nil {
 		return nil, fmt.Errorf("ratings: %s is not on the list: %w", supplier, err)
 	}
-	if in.Profile, err = score.LookupProfile(profile); err != nil {
+	// A published profile, or the tenant's own custom profile in its active
+	// version (Stage 6).
+	if in.Profile, err = profileadmin.Load(ctx, tx, tenant, profile); err != nil {
 		return nil, err
 	}
 	in.Buyer = score.Buyer{Z: z}
@@ -93,7 +96,8 @@ func EndpointID(host string, port int, protocol string) string {
 func buildEndpoints(ctx context.Context, tx *sql.Tx, in *Input, tenant, supplier string) error {
 	// Signed-handshake evidence (Stage 4, E4) stands in for an endpoint our
 	// probes cannot reach: passing, not contradicted by outside probes, and
-	// fresher than e4.Fresh at the snapshot's date.
+	// fresher than e4.Fresh at the snapshot's date. A supplier's own run of
+	// the on-premises bundle (Stage 6, E3) is shown, not counted.
 	rs, err := tx.QueryContext(ctx, `SELECT e.host, e.port, e.protocol, coalesce(er.role, e.role), e.attribution, e.tenant_id IS NOT NULL, e.edge, e.browser_facing,
 		e.origin_leg, os.majority, os.observed_at, df.x_years::float8, ev.observation, ev.checked_at, er.role IS NOT NULL, mtc.detail
 		FROM pqr.endpoint e
@@ -103,7 +107,7 @@ func buildEndpoints(ctx context.Context, tx *sql.Tx, in *Input, tenant, supplier
 		LEFT JOIN pqr.data_flow df ON df.endpoint_id = e.id AND df.tenant_id = $1
 		LEFT JOIN LATERAL (SELECT he.observation, he.checked_at FROM pqr.handshake_evidence he
 		  WHERE he.supplier_id = e.supplier_id AND he.host = e.host AND he.port = e.port AND he.protocol = e.protocol
-		    AND he.passed AND he.agrees IS NOT FALSE AND he.checked_at <= $3 AND he.checked_at > $3 - interval '45 days'
+		    AND he.passed AND he.agrees IS NOT FALSE AND he.grade = 4 AND he.checked_at <= $3 AND he.checked_at > $3 - interval '45 days'
 		  ORDER BY he.checked_at DESC LIMIT 1) ev ON true
 		LEFT JOIN LATERAL (SELECT o.detail FROM pqr.observation o WHERE o.target_id = t.id AND o.probe = 'MTC' AND o.outcome = 'ok'
 		    AND o.at <= $3 AND o.at > $3 - interval '14 days' ORDER BY o.at DESC LIMIT 1) mtc ON true

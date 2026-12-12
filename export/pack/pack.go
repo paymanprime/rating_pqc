@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/paymanprime/rating_pqc/evidence"
+	"github.com/paymanprime/rating_pqc/profileadmin"
 	"github.com/paymanprime/rating_pqc/score"
 )
 
@@ -195,7 +196,7 @@ func Build(ctx context.Context, tx *sql.Tx, tenant string, asOf time.Time, now t
 	if err := tx.QueryRowContext(ctx, `SELECT name, profile FROM pqr.tenant WHERE id = $1`, tenant).Scan(&p.TenantName, &profile); err != nil {
 		return nil, err
 	}
-	prof, err := score.LookupProfile(profile)
+	prof, err := profileadmin.Load(ctx, tx, tenant, profile)
 	if err != nil {
 		return nil, err
 	}

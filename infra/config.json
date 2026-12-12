@@ -138,5 +138,14 @@
     "defer_to_eu": false,
     "mtc": "",
     "mtc_plan": false
+  },
+  "_comment_stage6": "Stage 6 (docs/stage6/manual-steps.md). audit_key_label and eu_audit_key_label name the Ed25519 keys that sign audit checkpoints beside ML-DSA-65 (the US and EU stacks); retired_audit_keys lists earlier ones ({label, key ARN}) so older checkpoints still verify. stripe_meter_event and stripe_meter_id name the Stripe meter the data API's usage is billed on (its key goes in the pqr-app secret as stripe_api_key, a restricted key); empty leaves usage batched but unbilled. onprem_image is the on-premises verifier's bundle by digest, from the public registry the app stack creates (pqr-onprem).",
+  "stage6": {
+    "audit_key_label": "pqr-audit-ed25519-2027",
+    "eu_audit_key_label": "pqr-audit-ed25519-eu-2027",
+    "retired_audit_keys": [],
+    "stripe_meter_event": "",
+    "stripe_meter_id": "",
+    "onprem_image": ""
   }
 }

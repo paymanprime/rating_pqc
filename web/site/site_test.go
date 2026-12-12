@@ -460,3 +460,12 @@ func TestSecurityTxtExpiry(t *testing.T) {
 		t.Errorf("security.txt's Expires is more than a year ahead (RFC 9116)")
 	}
 }
+
+// TestDeepHealth (Stage 6, A-1): up through the database.
+func TestDeepHealth(t *testing.T) {
+	e := newEnv(t)
+	resp, body := e.get(e.client(), "/healthz/deep")
+	if resp.StatusCode != http.StatusOK || body != "ok\n" {
+		t.Fatalf("%d %q", resp.StatusCode, body)
+	}
+}

@@ -19,7 +19,7 @@ func TestCheckOrder(t *testing.T) {
 
 // pinnedTests are the packages whose tests make real handshakes through these
 // configurations; they pin the same order as the binaries.
-var pinnedTests = []string{"probe/tlsprobe", "probe/prober", "lab", "freecheck", "web/site", "web/responder", "probe/tlsconfig", "probe/hello", "probe/policy", "probe/codecprobe", "probe/record", "internal/tools/panel", "internal/tools/v1b", "probe/mailprobe", "probe/oidcprobe", "probe/e4tls", "verify/e4"}
+var pinnedTests = []string{"probe/tlsprobe", "probe/prober", "lab", "freecheck", "web/site", "web/responder", "probe/tlsconfig", "probe/hello", "probe/policy", "probe/codecprobe", "probe/record", "internal/tools/panel", "internal/tools/v1b", "probe/mailprobe", "probe/oidcprobe", "probe/e4tls", "verify/e4", "offline"}
 
 // A command's tests (such as cmd/pqr-evidence's) run under the binary's own pin:
 // Go refuses a second //go:debug for the same setting in a main package.

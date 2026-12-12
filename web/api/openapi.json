@@ -1421,6 +1421,247 @@
      }
     }
    }
+  },
+  "/api/v1/audit/events": {
+   "get": {
+    "operationId": "listAuditEvents",
+    "summary": "The organisation's audit log after a sequence number, as OCSF 1.1 API Activity events (class 6003), one JSON object per line.",
+    "description": "Each line carries the chained record under unmapped.pqr_audit, so the published verifier (package auditlog, command pqr-audit-verify) recomputes every hash from the last hash you verified. Records are in sequence; ask again with after set to PQR-Audit-Last-Seq until it equals PQR-Audit-Head-Seq. Part of the Enterprise tier.",
+    "x-scope": "audit",
+    "parameters": [
+     {
+      "name": "after",
+      "in": "query",
+      "required": false,
+      "description": "The last sequence number you hold; 0 for the start of the chain.",
+      "schema": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 10000,
+       "default": 1000
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The records, as JSON lines.",
+      "headers": {
+       "PQR-Audit-Last-Seq": {
+        "schema": {
+         "type": "integer"
+        }
+       },
+       "PQR-Audit-Head-Seq": {
+        "schema": {
+         "type": "integer"
+        }
+       }
+      },
+      "content": {
+       "application/x-ndjson": {
+        "schema": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "A parameter is not valid.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "No valid API key.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "The key lacks the audit scope, or the audit-log export or the API is off for the organisation.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Too many requests.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/audit/checkpoints": {
+   "get": {
+    "operationId": "listAuditCheckpoints",
+    "summary": "Signed checkpoints of the organisation's audit chain: hourly statements, signed with ML-DSA-65 and Ed25519 by keys outside our database, of the chain's head.",
+    "description": "Verify each with the keys published at /export-keys.json (context pqr.example audit checkpoint v1 for ML-DSA-65). Keep the last one you verified: records after it are chained but not yet signed.",
+    "x-scope": "audit",
+    "parameters": [
+     {
+      "name": "after",
+      "in": "query",
+      "required": false,
+      "description": "Checkpoints after this sequence number.",
+      "schema": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     {
+      "name": "through",
+      "in": "query",
+      "required": false,
+      "description": "Checkpoints up to this sequence number.",
+      "schema": {
+       "type": "integer",
+       "minimum": 0
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The checkpoints.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AuditCheckpoints"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "A parameter is not valid.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "No valid API key.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "The key lacks the audit scope, or the audit-log export or the API is off for the organisation.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Too many requests.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
   }
  },
  "webhooks": {
@@ -2301,6 +2542,73 @@
      },
      "source": {
       "type": "string"
+     }
+    }
+   },
+   "AuditCheckpoints": {
+    "type": "object",
+    "required": [
+     "tenant_id",
+     "after",
+     "through",
+     "checkpoints"
+    ],
+    "properties": {
+     "tenant_id": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "after": {
+      "type": "integer"
+     },
+     "through": {
+      "type": "integer"
+     },
+     "checkpoints": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "required": [
+        "tenant_id",
+        "seq",
+        "hash",
+        "signed_at",
+        "alg",
+        "key_id",
+        "sig"
+       ],
+       "properties": {
+        "tenant_id": {
+         "type": "string",
+         "format": "uuid"
+        },
+        "seq": {
+         "type": "integer"
+        },
+        "hash": {
+         "type": "string",
+         "description": "SHA-256, hex"
+        },
+        "signed_at": {
+         "type": "string",
+         "format": "date-time"
+        },
+        "alg": {
+         "type": "string",
+         "enum": [
+          "ML-DSA-65",
+          "Ed25519"
+         ]
+        },
+        "key_id": {
+         "type": "string"
+        },
+        "sig": {
+         "type": "string",
+         "contentEncoding": "base64"
+        }
+       }
+      }
      }
     }
    }

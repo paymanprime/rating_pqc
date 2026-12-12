@@ -288,8 +288,8 @@ func (s *Server) staffDisputeAct(c *Call) error {
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(c.R.Context(), `INSERT INTO pqr.audit_log (supplier_id, actor, action, object, detail, prev, hash)
-		VALUES ($1, $2, $3, $4, $5, '', '')`, sup, "signer:"+c.staff.Email, "dispute."+action, "dispute:"+id,
+	if _, err := tx.ExecContext(c.R.Context(), `INSERT INTO audit.log (tenant_id, supplier_id, actor, action, object, detail)
+		VALUES ('00000000-0000-0000-0000-000000000000', $1, $2, $3, $4, $5)`, sup, "signer:"+c.staff.Email, "dispute."+action, "dispute:"+id,
 		truncateText(strings.TrimSpace(f("outcome")+" "+f("text")), 500)); err != nil {
 		return err
 	}

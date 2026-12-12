@@ -30,10 +30,13 @@ import (
 	"sync"
 	"time"
 
+	"github.com/paymanprime/rating_pqc/dirsync"
 	"github.com/paymanprime/rating_pqc/evidence"
 	"github.com/paymanprime/rating_pqc/internal/awsapi"
+	"github.com/paymanprime/rating_pqc/offline"
 	"github.com/paymanprime/rating_pqc/region"
 	"github.com/paymanprime/rating_pqc/report"
+	"github.com/paymanprime/rating_pqc/score"
 	"github.com/paymanprime/rating_pqc/tenancy"
 )
 
@@ -87,6 +90,12 @@ type Server struct {
 	Evidence  *Evidence  // signed-handshake evidence; nil turns it off
 	Exports   *Exports   // regulator packs; nil leaves packs undownloadable
 	SSO       *SSO       // single sign-on through the broker; nil turns it off
+	// Directory is the broker's Directory Sync (Stage 6), for linking a
+	// directory; nil turns linking off.
+	Directory *dirsync.Broker
+	// OnPrem is the on-premises verifier (Stage 6); nil turns it off.
+	OnPrem      *offline.Service
+	OnPremImage string // the bundle's image, by digest, for the instructions
 	// RequirePasskeys makes owners prove a passkey before owner-only routes.
 	RequirePasskeys bool
 	// V3Graders are staff who may use only the blind-grading view (V3's
@@ -107,9 +116,19 @@ type Server struct {
 	// default derived from the token key (the worker opens them with the
 	// same key).
 	ConnectorKey []byte
-	Bank         *evidence.Bank
-	Now          func() time.Time
-	Log          *slog.Logger
+	// ProfileMethod is the method a tenant's ratings use now, under which a
+	// custom profile's upgrade check runs (ratings.Deps.MethodAt); nil: 1.1.
+	ProfileMethod func(ctx context.Context, tx *sql.Tx, tenant string, at time.Time) (score.Method, error)
+	// RescoreTenant re-scores every supplier of a tenant, in the caller's
+	// transaction (ratings.RescoreTenant): a custom profile was approved.
+	RescoreTenant func(ctx context.Context, tx *sql.Tx, tenant string) error
+	// AuditRole is the worker role that delivers audit records to a
+	// customer's bucket (PQR_AUDIT_DELIVERY_ROLE): the audit screen shows the
+	// bucket policy that admits it, for the tenant's own prefix only.
+	AuditRole string
+	Bank      *evidence.Bank
+	Now       func() time.Time
+	Log       *slog.Logger
 
 	tmpl    *template.Template
 	limiter *limiter
@@ -219,7 +238,7 @@ func (s *Server) Routes() []Route {
 	var rs []Route
 	for _, g := range [][]Route{s.signinRoutes(), s.buyerRoutes(), s.triageRoutes(), s.portalRoutes(), s.staffRoutes(),
 		s.evidenceRoutes(), s.disputeRoutes(), s.exportRoutes(), s.apiRoutes(), s.passkeyRoutes(), s.ssoRoutes(), s.v3Routes(),
-		s.idpRoutes(), s.connectorRoutes()} {
+		s.idpRoutes(), s.connectorRoutes(), s.profileRoutes(), s.auditRoutes(), s.directoryRoutes(), s.platformRoutes(), s.onpremRoutes()} {
 		rs = append(rs, g...)
 	}
 	return rs
@@ -268,7 +287,11 @@ func (s *Server) headers(next http.Handler) http.Handler {
 		h.Set("Content-Security-Policy", csp)
 		h.Set("Cache-Control", "no-store")
 		if r.Method == http.MethodPost {
-			r.Body = http.MaxBytesReader(w, r.Body, evidence.MaxImportBytes+64<<10)
+			limit := int64(evidence.MaxImportBytes + 64<<10)
+			if strings.HasSuffix(r.URL.Path, "/upload") && strings.Contains(r.URL.Path, "/onprem/") {
+				limit = offline.MaxLog + 64<<10 // an on-premises run log
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
 		}
 		next.ServeHTTP(w, r)
 	})

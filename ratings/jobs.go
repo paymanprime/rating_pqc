@@ -26,6 +26,7 @@ const (
 	KindRescore         = "rescore"          // one tenant and supplier
 	KindRescoreSupplier = "rescore_supplier" // every tenant with the supplier: after a grade or a resolution (web/app)
 	KindRescoreDaily    = "rescore_daily"    // every rating, once a day: freshness moves with time
+	KindRescoreTenant   = "rescore_tenant"   // every supplier of one tenant: its profile changed (Stage 6)
 	KindNotify          = "rating_notify"    // a changed triage class, mailed to the buyer
 	KindEventPublished  = "event_published"  // a new watch-feed event: re-score everything; tell the webhooks
 )
@@ -170,6 +171,7 @@ func (d *Deps) Register(q *jobq.Queue) {
 	q.Kinds[KindRescoreSupplier] = jobq.Kind{Handler: d.rescoreSupplier, Timeout: time.Minute}
 	q.Kinds[monitor.KindRescoreTarget] = jobq.Kind{Handler: d.rescoreTarget, Timeout: time.Minute}
 	q.Kinds[KindRescoreDaily] = jobq.Kind{Handler: d.rescoreDaily, Timeout: 10 * time.Minute}
+	q.Kinds[KindRescoreTenant] = jobq.Kind{Handler: d.rescoreTenant, Timeout: 5 * time.Minute}
 	q.Kinds[KindNotify] = jobq.Kind{Handler: d.notify, Timeout: time.Minute, MaxAttempts: 6}
 	q.Kinds[KindEventPublished] = jobq.Kind{Handler: d.eventPublished, Timeout: time.Minute}
 	q.Kinds[KindMethodNotice] = jobq.Kind{Handler: d.methodNotice, Timeout: time.Minute, MaxAttempts: 6}
@@ -339,6 +341,47 @@ func (d *Deps) rescoreDaily(ctx context.Context, tx *sql.Tx, _ jobq.Job) error {
 		}
 	}
 	return nil
+}
+
+// RescoreTenant asks for every supplier of a tenant to be re-scored, in the
+// caller's transaction: a custom profile was activated (Stage 6, within 4
+// hours; the queue usually does it in minutes).
+func RescoreTenant(ctx context.Context, tx *sql.Tx, tenant string) error {
+	_, err := jobq.Insert(ctx, tx, KindRescoreTenant, fmt.Sprintf("%s:%d", tenant, time.Now().Unix()/60), struct {
+		Tenant string `json:"tenant"`
+	}{tenant}, time.Time{})
+	return err
+}
+
+func (d *Deps) rescoreTenant(ctx context.Context, tx *sql.Tx, j jobq.Job) error {
+	var a struct {
+		Tenant string `json:"tenant"`
+	}
+	if err := json.Unmarshal(j.Args, &a); err != nil || a.Tenant == "" {
+		return jobq.Permanent(errors.New("ratings: bad tenant re-score arguments"))
+	}
+	var sups []string
+	err := tenancy.Tx(ctx, d.DB, tenancy.ForTenant(a.Tenant), func(ttx *sql.Tx) error {
+		var err error
+		sups, err = queryStrings(ctx, ttx, `SELECT supplier_id::text FROM pqr.tenant_supplier WHERE tenant_id = $1 ORDER BY supplier_id`, a.Tenant)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	for _, s := range sups {
+		if err := enqueue(ctx, tx, a.Tenant, s, d.now()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// MethodAt is the method a tenant's ratings use at a time (the preview of a
+// custom profile runs under it).
+func (d *Deps) MethodAt(ctx context.Context, tx *sql.Tx, tenant string, at time.Time) (score.Method, error) {
+	m, _, err := d.methodFor(ctx, tx, tenant, at)
+	return m, err
 }
 
 // ClassName names the triage classes in the buyer's mail.

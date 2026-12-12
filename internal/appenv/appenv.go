@@ -61,6 +61,7 @@ type Secrets struct {
 	Turnstile   string `json:"turnstile_secret"`
 	CertSpotter string `json:"certspotter_api_key"`
 	WorkOS      string `json:"workos_api_key,omitempty"` // Stage 4: single sign-on through the broker
+	Stripe      string `json:"stripe_api_key,omitempty"` // Stage 6: the data API's metering (a restricted key: meter events, meter summaries)
 }
 
 // LoadSecrets reads PQR_APP_SECRET_ID (Secrets Manager) or, for local

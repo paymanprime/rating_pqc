@@ -109,6 +109,24 @@ jobs:
           cosign attest --yes --key "$SIGNING_KEY" --tlog-upload=false --type cyclonedx --predicate sbom-pqr-evidence.json "$digest_ref"
           { echo '### Supplier evidence container'; echo "$digest_ref"; } >> "$GITHUB_STEP_SUMMARY"
 
+      # Stage 6: the on-premises verifier's bundle, from the same public
+      # registry, signed the same way; operators verify it offline with
+      # cosign verify --key pqr.pub --offline --local-image. Its digest goes
+      # into infra/config.json (stage6.onprem_image) by hand.
+      - name: Build, push and sign the on-premises bundle
+        env:
+          SIGNING_KEY: awskms:///alias/image-signing
+        run: |
+          repo=$(aws ecr-public describe-repositories --region us-east-1 --repository-names pqr-onprem --query 'repositories[0].repositoryUri' --output text)
+          SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          export SOURCE_DATE_EPOCH
+          ref=$(KO_DOCKER_REPO="$repo" ko build --bare --platform=linux/arm64,linux/amd64 --tags="$GITHUB_SHA" ./cmd/pqr-onprem)
+          digest_ref="$repo@${ref##*@}"
+          cyclonedx-gomod app -json -licenses -main cmd/pqr-onprem -output sbom-pqr-onprem.json .
+          cosign sign --yes --key "$SIGNING_KEY" --tlog-upload=false "$digest_ref"
+          cosign attest --yes --key "$SIGNING_KEY" --tlog-upload=false --type cyclonedx --predicate sbom-pqr-onprem.json "$digest_ref"
+          { echo '### On-premises bundle'; echo "$digest_ref"; } >> "$GITHUB_STEP_SUMMARY"
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: images

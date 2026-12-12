@@ -12,10 +12,14 @@ import (
 const Available = true
 
 // Verify checks an ML-DSA-65 signature over msg under manifest.Context.
-func Verify(pk, msg, sig []byte) bool {
+func Verify(pk, msg, sig []byte) bool { return VerifyContext(pk, manifest.Context, msg, sig) }
+
+// VerifyContext checks an ML-DSA-65 signature over msg under a context
+// string (Stage 6: AuditContext for audit checkpoints).
+func VerifyContext(pk []byte, context string, msg, sig []byte) bool {
 	k, err := mldsa.NewPublicKey(mldsa.MLDSA65(), pk)
 	if err != nil {
 		return false
 	}
-	return mldsa.Verify(k, msg, sig, &mldsa.Options{Context: manifest.Context}) == nil
+	return mldsa.Verify(k, msg, sig, &mldsa.Options{Context: context}) == nil
 }

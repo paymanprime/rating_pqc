@@ -1,8 +1,27 @@
 {{template "head" .}}
+{{$d := .Data}}
 <h1>Who sees what</h1>
+<h2>Your customers</h2>
 <table class="list"><tr><th>Customer</th><th>What</th><th>Since</th><th></th></tr>
-{{range .Data}}<tr{{if .Revoked.Valid}} class="excluded"{{end}}><td>{{.Buyer}}</td><td>{{if .Artefact}}{{.Artefact}}{{else}}your answers{{end}}</td><td>{{date .At}}</td>
+{{range $d.Buyers}}<tr{{if .Revoked.Valid}} class="excluded"{{end}}><td>{{.Buyer}}</td><td>{{if .Artefact}}{{.Artefact}}{{else}}your answers{{end}}</td><td>{{date .At}}</td>
 <td>{{if .Revoked.Valid}}revoked {{date .Revoked}}{{else}}<form method="post" action="/portal/grants/{{.ID}}/revoke" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="link">Revoke</button></form>{{end}}</td></tr>
 {{else}}<tr><td colspan="4">Nothing released yet.</td></tr>{{end}}
 </table>
+<h2>Rating and risk platforms</h2>
+<p>You may license your graded evidence to a rating or risk platform, so its customers see it without asking you again. A platform reads only what you choose: all your graded evidence and our observations of your public and declared endpoints, or chosen documents and the grades that rely on them. It never sees your answers' text, which of our customers ask about you, or what a customer told us about your endpoints. Revoke at any time: its next request no longer sees it, and it must delete what it holds within 30 days.</p>
+{{if $d.Licensed}}<table class="list"><tr><th>Platform</th><th>What</th><th>Since</th><th></th></tr>
+{{range $d.Licensed}}<tr{{if .Revoked.Valid}} class="excluded"{{end}}><td>{{.Platform}}</td><td>{{if .Document}}{{.Document}}{{else}}all graded evidence and observations{{end}}</td><td>{{date .At}}</td>
+<td>{{if .Revoked.Valid}}revoked {{date .Revoked}}{{else}}<form method="post" action="/portal/platform-grants/{{.ID}}/revoke" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="link">Revoke</button></form>{{end}}</td></tr>{{end}}
+</table>{{end}}
+{{if $d.Platforms}}
+<form method="post" action="/portal/platform-grants">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>Platform <select name="platform">{{range $d.Platforms}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></label>
+<ul>{{range $d.Platforms}}{{if .Description}}<li><strong>{{.Name}}</strong>: {{.Description}}</li>{{end}}{{end}}</ul>
+<label><input type="radio" name="scope" value="all" checked> All my graded evidence, and observations of my public and declared endpoints</label>
+<label><input type="radio" name="scope" value="documents"> Only these documents, and the grades that rely on them:</label>
+{{range $d.Documents}}<label><input type="checkbox" name="document" value="{{.ID}}"> {{.Filename}}</label>{{else}}<p>No converted uploads yet.</p>{{end}}
+<button>License</button>
+</form>
+{{end}}
 {{template "foot" .}}

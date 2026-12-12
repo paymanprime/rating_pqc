@@ -192,7 +192,7 @@ func (s *Server) ssoCallback(c *Call) error {
 		return err
 	}
 	if !uid.Valid {
-		return Bad("Your email domain is not one your organisation has verified with us, so single sign-on cannot sign you in. Ask your owner, or use the email link.")
+		return Bad("Single sign-on cannot sign you in: your email domain is not one your organisation has verified with us, or your organisation's directory has not given you access. Ask your owner.")
 	}
 	s.setSession(c.W, sessTok)
 	if !s.principal(c, hash(sessRaw)) {

@@ -63,7 +63,7 @@ func (e *env) allowedStage5(pr principal, table string, r row, onList func(strin
 	case "grading_week":
 		return service || pr.db == "grader"
 	}
-	return false
+	return e.allowedStage6(pr, table, r, onList)
 }
 
 var wantStage5 = map[string]int{

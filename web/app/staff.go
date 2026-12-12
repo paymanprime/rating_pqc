@@ -775,8 +775,8 @@ func (s *Server) staffGrade(c *Call) error {
 	if analyst {
 		who = "analyst:"
 	}
-	if _, err := tx.ExecContext(c.R.Context(), `INSERT INTO pqr.audit_log (supplier_id, actor, action, object, detail, prev, hash)
-		VALUES ($1, $2, 'grade', $3, $4, '', '')`, g.Supplier, who+c.staff.Email, "question:"+g.Q.ID,
+	if _, err := tx.ExecContext(c.R.Context(), `INSERT INTO audit.log (tenant_id, supplier_id, actor, action, object, detail)
+		VALUES ('00000000-0000-0000-0000-000000000000', $1, $2, 'grade', $3, $4)`, g.Supplier, who+c.staff.Email, "question:"+g.Q.ID,
 		fmt.Sprintf("rubric %g, E%d, %s; %s; band change confirmed %v", rubric, grade, g.Passage, g.Reason, confirmed)); err != nil {
 		return err
 	}
@@ -810,8 +810,8 @@ func (s *Server) hold(c *Call, g *gradeItem, rubric float64, grade int) error {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return Bad("This item has been graded already.")
 	}
-	if _, err := tx.ExecContext(c.R.Context(), `INSERT INTO pqr.audit_log (supplier_id, actor, action, object, detail, prev, hash)
-		VALUES ($1, $2, 'grade.hold', $3, $4, '', '')`, g.Supplier, "analyst:"+c.staff.Email, "question:"+g.Q.ID,
+	if _, err := tx.ExecContext(c.R.Context(), `INSERT INTO audit.log (tenant_id, supplier_id, actor, action, object, detail)
+		VALUES ('00000000-0000-0000-0000-000000000000', $1, $2, 'grade.hold', $3, $4)`, g.Supplier, "analyst:"+c.staff.Email, "question:"+g.Q.ID,
 		fmt.Sprintf("rubric %g, E%d, %s; %s; moves a band: held for a signer", rubric, grade, g.Passage, g.Reason)); err != nil {
 		return err
 	}
@@ -863,8 +863,8 @@ func (s *Server) staffHeld(c *Call, g *gradeItem, action string) error {
 	if reason != "" {
 		detail += "; " + reason
 	}
-	if _, err := tx.ExecContext(c.R.Context(), `INSERT INTO pqr.audit_log (supplier_id, actor, action, object, detail, prev, hash)
-		VALUES ($1, $2, $3, $4, $5, '', '')`, g.Supplier, "signer:"+c.staff.Email, "grade."+action, "question:"+g.Q.ID, detail); err != nil {
+	if _, err := tx.ExecContext(c.R.Context(), `INSERT INTO audit.log (tenant_id, supplier_id, actor, action, object, detail)
+		VALUES ('00000000-0000-0000-0000-000000000000', $1, $2, $3, $4, $5)`, g.Supplier, "signer:"+c.staff.Email, "grade."+action, "question:"+g.Q.ID, detail); err != nil {
 		return err
 	}
 	if action == "approve" && s.Analysts[g.Held.By] {
@@ -968,8 +968,8 @@ func (s *Server) staffDecide(c *Call, g *gradeItem, action string) error {
 	if n == 0 {
 		return Bad("This item has been decided already.")
 	}
-	if _, err := tx.ExecContext(c.R.Context(), `INSERT INTO pqr.audit_log (supplier_id, actor, action, object, detail, prev, hash)
-		VALUES ($1, $2, $3, $4, $5, '', '')`, g.Supplier, "signer:"+c.staff.Email, "grade."+action, "question:"+g.Q.ID, detail); err != nil {
+	if _, err := tx.ExecContext(c.R.Context(), `INSERT INTO audit.log (tenant_id, supplier_id, actor, action, object, detail)
+		VALUES ('00000000-0000-0000-0000-000000000000', $1, $2, $3, $4, $5)`, g.Supplier, "signer:"+c.staff.Email, "grade."+action, "question:"+g.Q.ID, detail); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -1025,8 +1025,8 @@ func (s *Server) staffAssess(c *Call, g *gradeItem) error {
 	if !ok {
 		return Bad("This item has been graded already.")
 	}
-	if _, err := tx.ExecContext(c.R.Context(), `INSERT INTO pqr.audit_log (supplier_id, actor, action, object, detail, prev, hash)
-		VALUES ($1, $2, 'grade.assessed', $3, $4, '', '')`, g.Supplier, "signer:"+c.staff.Email, "question:X2", reason); err != nil {
+	if _, err := tx.ExecContext(c.R.Context(), `INSERT INTO audit.log (tenant_id, supplier_id, actor, action, object, detail)
+		VALUES ('00000000-0000-0000-0000-000000000000', $1, $2, 'grade.assessed', $3, $4)`, g.Supplier, "signer:"+c.staff.Email, "question:X2", reason); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -1117,8 +1117,8 @@ func (s *Server) staffResolve(c *Call) error {
 		WHERE id = $1 AND resolved_at IS NULL RETURNING supplier_id::text`, id, res, c.staff.Email).Scan(&sup); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(c.R.Context(), `INSERT INTO pqr.audit_log (supplier_id, actor, action, object, detail, prev, hash)
-		VALUES ($1, $2, 'contradiction.resolve', $3, $4, '', '')`, sup, "signer:"+c.staff.Email, "contradiction:"+id, res); err != nil {
+	if _, err := tx.ExecContext(c.R.Context(), `INSERT INTO audit.log (tenant_id, supplier_id, actor, action, object, detail)
+		VALUES ('00000000-0000-0000-0000-000000000000', $1, $2, 'contradiction.resolve', $3, $4)`, sup, "signer:"+c.staff.Email, "contradiction:"+id, res); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {

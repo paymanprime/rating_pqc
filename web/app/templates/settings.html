@@ -1,7 +1,7 @@
 {{template "head" .}}
 <h1>Settings</h1>
 {{$d := .Data}}
-{{if eq .Role "owner"}}<p><a href="/app/settings/api">API keys and webhooks</a> · <a href="/app/settings/sso">Single sign-on</a> · <a href="/app/settings/connector">Risk-platform connector</a> · <a href="/app/passkeys">Passkeys</a></p>{{end}}
+{{if eq .Role "owner"}}<p><a href="/app/settings/api">API keys and webhooks</a> · <a href="/app/settings/sso">Single sign-on</a> · <a href="/app/settings/connector">Risk-platform connector</a> · <a href="/app/passkeys">Passkeys</a>{{if index $d.Flags "profiles"}} · <a href="/app/settings/profiles">Custom profiles</a>{{end}}{{if index $d.Flags "dsync"}} · <a href="/app/settings/directory">Directory sync</a>{{end}}</p>{{end}}
 <form method="post" action="/app/settings">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <label>Scoring profile <select name="profile" {{if ne .Role "owner"}}disabled{{end}}>{{range $d.Profiles}}<option {{if eq . $d.Profile}}selected{{end}}>{{.}}</option>{{end}}</select></label>
@@ -12,5 +12,5 @@
 </form>
 <h2>Features switched on</h2>
 <ul>{{range $f, $on := $d.Flags}}<li>{{$f}}: {{if $on}}on{{else}}off{{end}}</li>{{else}}<li>None yet.</li>{{end}}</ul>
-{{if eq .Role "owner"}}<p><a href="/app/audit.csv">Download the audit trail (CSV)</a>. Each entry carries the text its hash covers: hash = SHA-256(previous hash ‖ text).</p>{{end}}
+{{if eq .Role "owner"}}<p><a href="/app/audit">The audit log</a>: every action in your organisation, in a hash chain with signed checkpoints, to download or deliver to your SIEM.</p>{{end}}
 {{template "foot" .}}

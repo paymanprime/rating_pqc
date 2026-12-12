@@ -14,8 +14,10 @@ package sign
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
 	"crypto/sha3"
+	"crypto/x509"
 	"encoding/asn1"
 	"encoding/hex"
 	"errors"
@@ -133,11 +135,20 @@ func (k *KMS) PublicKey(ctx context.Context) ([]byte, error) {
 
 // SignManifest signs a manifest's canonical bytes under manifest.Context.
 func (k *KMS) SignManifest(ctx context.Context, msg []byte) (manifest.Signature, error) {
+	return k.SignContext(ctx, manifest.Context, msg)
+}
+
+// AuditContext is the ML-DSA context of an audit checkpoint (Stage 6), so a
+// checkpoint signature can never pass as a manifest's, or the reverse.
+const AuditContext = "pqr.example audit checkpoint v1"
+
+// SignContext signs msg under a context string.
+func (k *KMS) SignContext(ctx context.Context, context string, msg []byte) (manifest.Signature, error) {
 	pk, err := k.PublicKey(ctx)
 	if err != nil {
 		return manifest.Signature{}, err
 	}
-	mu, err := ExternalMu(pk, manifest.Context, msg)
+	mu, err := ExternalMu(pk, context, msg)
 	if err != nil {
 		return manifest.Signature{}, err
 	}
@@ -148,10 +159,65 @@ func (k *KMS) SignManifest(ctx context.Context, msg []byte) (manifest.Signature,
 	if len(sig) != 3309 {
 		return manifest.Signature{}, fmt.Errorf("sign: KMS returned %d bytes, not an ML-DSA-65 signature", len(sig))
 	}
-	if Available && !Verify(pk, msg, sig) {
+	if Available && !VerifyContext(pk, context, msg, sig) {
 		return manifest.Signature{}, errors.New("sign: KMS's signature does not verify under the context")
 	}
 	return manifest.Signature{Alg: Alg, KeyID: KeyID(k.Label, pk), Sig: sig}, nil
+}
+
+// Ed25519KMS signs with an Ed25519 key in KMS (key spec
+// ECC_NIST_EDWARDS25519, ED25519_SHA_512 over the raw message): the
+// signature beside ML-DSA for receivers whose tools lack ML-DSA (Stage 6,
+// audit checkpoints).
+type Ed25519KMS struct {
+	C     *awsapi.Client
+	Key   string
+	Label string
+
+	mu sync.Mutex
+	pk ed25519.PublicKey
+}
+
+// PublicKey fetches and checks the key's public half.
+func (k *Ed25519KMS) PublicKey(ctx context.Context) (ed25519.PublicKey, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.pk != nil {
+		return k.pk, nil
+	}
+	der, spec, err := k.C.KMSPublicKey(ctx, k.Key)
+	if err != nil {
+		return nil, err
+	}
+	if spec != "ECC_NIST_EDWARDS25519" {
+		return nil, fmt.Errorf("sign: key spec %s, want ECC_NIST_EDWARDS25519", spec)
+	}
+	pub, err := x509.ParsePKIXPublicKey(der)
+	if err != nil {
+		return nil, err
+	}
+	pk, ok := pub.(ed25519.PublicKey)
+	if !ok {
+		return nil, errors.New("sign: not an Ed25519 key")
+	}
+	k.pk = pk
+	return pk, nil
+}
+
+// Sign signs msg, and checks the signature before returning it.
+func (k *Ed25519KMS) Sign(ctx context.Context, msg []byte) (manifest.Signature, error) {
+	pk, err := k.PublicKey(ctx)
+	if err != nil {
+		return manifest.Signature{}, err
+	}
+	sig, err := k.C.KMSSign(ctx, k.Key, msg, "RAW", "ED25519_SHA_512")
+	if err != nil {
+		return manifest.Signature{}, err
+	}
+	if !ed25519.Verify(pk, msg, sig) {
+		return manifest.Signature{}, errors.New("sign: KMS's Ed25519 signature does not verify")
+	}
+	return manifest.Signature{Alg: "Ed25519", KeyID: KeyID(k.Label, pk), Sig: sig}, nil
 }
 
 // Verifier returns a manifest.Verifier for published ML-DSA-65 keys, by

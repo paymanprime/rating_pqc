@@ -273,7 +273,7 @@ func TestIsolation(t *testing.T) {
 		t.Errorf("%d campaigns", n)
 	}
 	var actor string
-	w.su.QueryRow(`SELECT actor FROM pqr.audit_log WHERE action = 'campaign.create'`).Scan(&actor) //nolint:errcheck
+	w.su.QueryRow(`SELECT actor FROM audit.log WHERE action = 'campaign.create'`).Scan(&actor) //nolint:errcheck
 	if !strings.HasPrefix(actor, "api:") {
 		t.Errorf("audit actor %q", actor)
 	}

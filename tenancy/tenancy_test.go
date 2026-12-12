@@ -51,6 +51,8 @@ var tables = []string{"tenant", "tenant_flag", "supplier", "app_user", "signin_t
 	// Stage 5
 	"idp", "rating_preview", "obs_inbox", "tenant_move", "connector", "connector_vendor", "grading_week"}
 
+func init() { tables = append(tables, tablesStage6...) }
+
 type principal struct {
 	label string
 	db    string // "app" or "grader"
@@ -162,6 +164,7 @@ func setup(t *testing.T) *env {
 	x(`INSERT INTO pqr.session (hash, email, user_id) VALUES ('\x03', 'owner@a.example', $1)`, UA)
 	seedStage4(t, e, x, id)
 	seedStage5(t, e, x, id)
+	seedStage6(t, e, x, id)
 	return e
 }
 
@@ -417,7 +420,8 @@ func (e *env) checkReads(t *testing.T) *checker {
 			rs := rows(t, tx, table)
 			if rs == nil {
 				seen[pr.label+"/"+table] = -1
-				c.ok(pr.db == "grader" || map[string]bool{"signin_token": true, "session": true, "webauthn_challenge": true, "tenant_move": true}[table],
+				c.ok(pr.db == "grader" || map[string]bool{"signin_token": true, "session": true, "webauthn_challenge": true, "tenant_move": true,
+					"platform_key": true, "platform_usage": true, "platform_usage_batch": true}[table],
 					"%s: refused on %s", pr.label, table)
 				continue
 			}
@@ -451,6 +455,9 @@ func (e *env) checkReads(t *testing.T) *checker {
 		want[k] = v
 	}
 	for k, v := range wantStage5 {
+		want[k] = v
+	}
+	for k, v := range wantStage6 {
 		want[k] = v
 	}
 	for k, v := range want {
@@ -516,6 +523,9 @@ func (e *env) checkWrites(t *testing.T) *checker {
 			{`INSERT INTO pqr.answer (supplier_id, question_id) VALUES ($1, 'QX')`, []any{otherS}},
 			{`INSERT INTO pqr.release_grant (supplier_id, tenant_id) VALUES ($1, $2)`, []any{otherS, otherT}},
 			{`INSERT INTO pqr.audit_log (tenant_id, actor, action, object, prev, hash) VALUES ($1, 'x', 'y', 'z', '', '')`, []any{otherT}},
+			// Stage 6: the per-tenant chain, and the platform chain under another supplier.
+			{`INSERT INTO audit.log (tenant_id, actor, action, object) VALUES ($1, 'x', 'y', 'z')`, []any{otherT}},
+			{`INSERT INTO audit.log (tenant_id, supplier_id, actor, action, object) VALUES ('00000000-0000-0000-0000-000000000000', $1, 'x', 'y', 'z')`, []any{otherS}},
 			{`INSERT INTO pqr.app_user (email, tenant_id, role) VALUES ('new@x.example', $1, 'owner')`, []any{otherT}},
 		} {
 			got := e.try(t, pr, w.q, w.args...)
@@ -559,7 +569,9 @@ func (e *env) checkWrites(t *testing.T) *checker {
 			c.ok(got == "0" || got == "denied", "%s: changed %s users' roles", pr.label, got)
 		}
 		// The audit log is append-only for everyone.
-		for _, q := range []string{`UPDATE pqr.audit_log SET action = 'x'`, `DELETE FROM pqr.audit_log`, `TRUNCATE pqr.audit_log`} {
+		for _, q := range []string{`UPDATE pqr.audit_log SET action = 'x'`, `DELETE FROM pqr.audit_log`, `TRUNCATE pqr.audit_log`,
+			`UPDATE audit.log SET action = 'x'`, `DELETE FROM audit.log`, `TRUNCATE audit.log`, `UPDATE audit.head SET seq = 0`,
+			`INSERT INTO audit.checkpoint (tenant_id, seq, hash, signed_at, alg, key_id, sig) VALUES (gen_random_uuid(), 1, '\x00', now(), 'Ed25519', 'k', '\x00')`} {
 			got := e.try(t, pr, q)
 			c.ok(got == "denied", "%s: %q gave %s", pr.label, q, got)
 		}
@@ -602,6 +614,7 @@ func (e *env) checkWrites(t *testing.T) *checker {
 	c.ok(got == "denied", "the signer changed answers: %s", got)
 	e.checkWritesStage4(t, c)
 	e.checkWritesStage5(t, c)
+	e.checkWritesStage6(t, c)
 	return c
 }
 
@@ -686,57 +699,65 @@ func TestContextIsTransactionLocal(t *testing.T) {
 func TestAuditChain(t *testing.T) {
 	e := setup(t)
 	ctx := context.Background()
-	for _, pr := range []principal{principals[0], principals[4], principals[1]} {
+	for _, pr := range []principal{principals[0], principals[4], principals[1], principals[3]} {
 		if err := tenancy.Tx(ctx, e.app, pr.p, func(tx *sql.Tx) error {
 			return tenancy.Audit(ctx, tx, pr.p, "grant", "x", "detail")
 		}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	// The signer appends to the supplier's trail.
-	if _, err := e.grader.Exec(`INSERT INTO pqr.audit_log (supplier_id, actor, action, object, prev, hash) VALUES ($1, 'signer:C', 'grade', 'Q0', '', '')`, S1); err != nil {
+	// The signer appends to the platform chain, under the supplier.
+	if _, err := e.grader.Exec(`INSERT INTO audit.log (tenant_id, supplier_id, actor, action, object) VALUES ($1, $2, 'signer:C', 'grade', 'Q0')`,
+		tenancy.PlatformChain, S1); err != nil {
 		t.Fatal(err)
 	}
-	verify := func() sql.NullInt64 {
+	// Stage 3's log is closed, for the application and the signer.
+	if _, err := e.grader.Exec(`INSERT INTO pqr.audit_log (supplier_id, actor, action, object, prev, hash) VALUES ($1, 'signer:C', 'grade', 'Q0', '', '')`, S1); err == nil {
+		t.Error("the signer wrote to the closed Stage 3 log")
+	}
+	verify := func(chain string) (int64, sql.NullInt64) {
+		var n int64
 		var bad sql.NullInt64
-		// audit_verify is the owner's; the superuser stands in for the staff tool.
-		if err := e.su.QueryRow(`SELECT pqr.audit_verify()`).Scan(&bad); err != nil {
+		if err := e.su.QueryRow(`SELECT records, first_bad FROM audit.verify($1)`, chain).Scan(&n, &bad); err != nil {
 			t.Fatal(err)
 		}
-		return bad
+		return n, bad
 	}
-	// A reader in another time zone verifies the same chain.
+	// One chain per tenant: A's two records are 1 and 2 whatever B wrote.
 	if _, err := e.su.Exec(`SET TIME ZONE 'Asia/Kolkata'`); err != nil {
 		t.Fatal(err)
 	}
-	if bad := verify(); bad.Valid {
-		t.Fatalf("the chain does not verify at %d", bad.Int64)
+	for chain, want := range map[string]int64{A: 2, B: 1} {
+		if n, bad := verify(chain); n != want || bad.Valid {
+			t.Fatalf("chain %s: %d records, first bad %v", chain, n, bad)
+		}
 	}
-	var seqs []int64
-	rs, _ := e.su.Query(`SELECT seq FROM pqr.audit_log ORDER BY seq`)
-	for rs.Next() {
-		var s int64
-		rs.Scan(&s) //nolint:errcheck
-		seqs = append(seqs, s)
+	// An edit, even by the superuser with the triggers off, is caught at the edited row.
+	for _, q := range []string{`ALTER TABLE audit.log DISABLE TRIGGER USER`, `UPDATE audit.log SET action = 'revoke' WHERE tenant_id = '` + A + `' AND seq = 2`,
+		`ALTER TABLE audit.log ENABLE TRIGGER USER`} {
+		if _, err := e.su.Exec(q); err != nil {
+			t.Fatal(err)
+		}
 	}
-	rs.Close()
-	if len(seqs) != 4 {
-		t.Fatalf("%d audit rows, want 4", len(seqs))
+	if _, bad := verify(A); !bad.Valid || bad.Int64 != 2 {
+		t.Fatalf("tampering with A's record 2 reported at %v", bad)
 	}
-	// An edit, even by the superuser, is caught at the edited row.
-	if _, err := e.su.Exec(`UPDATE pqr.audit_log SET action = 'revoke' WHERE seq = $1`, seqs[1]); err != nil {
-		t.Fatal(err)
+	// A buyer's owner reads its tenant's records; the supplier its own; the viewer none.
+	count := func(pr principal) int {
+		var n int
+		tenancy.Tx(ctx, e.app, pr.p, func(tx *sql.Tx) error { //nolint:errcheck
+			return tx.QueryRow(`SELECT count(*) FROM audit.log`).Scan(&n)
+		})
+		return n
 	}
-	if bad := verify(); !bad.Valid || bad.Int64 != seqs[1] {
-		t.Fatalf("tampering with entry %d reported at %v", seqs[1], bad)
+	if n := count(principals[0]); n != 2 {
+		t.Errorf("A's owner sees %d records, want 2", n)
 	}
-	// A buyer's owner reads its tenant's entries; the supplier its own.
-	var n int
-	tenancy.Tx(ctx, e.app, principals[0].p, func(tx *sql.Tx) error { //nolint:errcheck
-		return tx.QueryRow(`SELECT count(*) FROM pqr.audit_log`).Scan(&n)
-	})
-	if n != 2 {
-		t.Errorf("A's owner sees %d entries, want 2", n)
+	if n := count(principals[2]); n != 0 {
+		t.Errorf("A's viewer sees %d records", n)
+	}
+	if n := count(principals[4]); n != 2 { // its own and the signer's grade
+		t.Errorf("S1's contact sees %d records, want 2", n)
 	}
 }
 
@@ -893,8 +914,8 @@ func TestPlantedWeaknessesAreCaught(t *testing.T) {
 		{"any buyer sees every discovered endpoint", `DROP POLICY e_read ON pqr.endpoint;
 			CREATE POLICY e_read ON pqr.endpoint FOR SELECT TO pqr_app USING ((tenant_id = pqr.cur_tenant() AND pqr.buyer_reads())
 			  OR (tenant_id IS NULL AND pqr.buyer_reads()) OR pqr.is_service())`},
-		{"an audit entry may name another tenant", `DROP POLICY l_ins ON pqr.audit_log;
-			CREATE POLICY l_ins ON pqr.audit_log FOR INSERT TO pqr_app WITH CHECK (pqr.cur_tenant() IS NOT NULL OR pqr.cur_supplier() IS NOT NULL)`},
+		{"an audit entry may name another tenant", `DROP POLICY l_ins ON audit.log;
+			CREATE POLICY l_ins ON audit.log FOR INSERT TO pqr_app WITH CHECK (pqr.cur_tenant() IS NOT NULL OR pqr.cur_supplier() IS NOT NULL)`},
 		// (Dropping the revoked_at test from an_buyer alone is not a hole: the
 		// subquery reads release_grant under its own policy, which hides revoked
 		// grants. So the planted weakness here releases drafts instead.)

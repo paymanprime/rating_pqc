@@ -28,7 +28,7 @@ import (
 )
 
 // Flags are the per-tenant features.
-var Flags = []string{"import", "campaigns", "monitoring", "ratings", "evidence", "handshake", "exports", "api", "sso", "method10", "connector"}
+var Flags = []string{"import", "campaigns", "monitoring", "ratings", "evidence", "handshake", "exports", "api", "sso", "method10", "connector", "profiles", "dsync", "audit_export", "onprem"}
 
 // Run carries out one tenant command.
 func Run(ctx context.Context, db *sql.DB, args []string, out io.Writer) error {
@@ -173,7 +173,7 @@ func asOwner(ctx context.Context, db *sql.DB, f func(*sql.Tx) error) error {
 }
 
 func audit(ctx context.Context, tx *sql.Tx, tenant, actor, action, object, detail string) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO pqr.audit_log (tenant_id, actor, action, object, detail, prev, hash) VALUES ($1, $2, $3, $4, $5, '', '')`,
+	_, err := tx.ExecContext(ctx, `INSERT INTO audit.log (tenant_id, actor, action, object, detail) VALUES ($1, $2, $3, $4, $5)`,
 		tenant, actor, action, object, detail)
 	return err
 }

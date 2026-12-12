@@ -178,7 +178,14 @@ type LambdaSigner struct {
 
 // SignRequest and SignResponse are the signing service's wire format.
 type SignRequest struct {
-	Manifest string `json:"manifest"` // base64 of the canonical manifest
+	Manifest   string `json:"manifest,omitempty"`   // base64 of the canonical manifest
+	Checkpoint string `json:"checkpoint,omitempty"` // base64 of an audit checkpoint message (Stage 6)
+}
+
+// CheckpointResponse carries a checkpoint's signatures: ML-DSA-65 under the
+// audit context, and Ed25519 beside it when the service has that key.
+type CheckpointResponse struct {
+	Signatures []SignResponse `json:"signatures"`
 }
 
 type SignResponse struct {
@@ -203,4 +210,27 @@ func (l LambdaSigner) SignManifest(ctx context.Context, msg []byte) (manifest.Si
 		return manifest.Signature{}, errors.New("export: signing service: malformed answer")
 	}
 	return manifest.Signature{Alg: r.Alg, KeyID: r.KeyID, Sig: sig}, nil
+}
+
+// SignCheckpoint asks the signing service to sign an audit checkpoint
+// message (Stage 6).
+func (l LambdaSigner) SignCheckpoint(ctx context.Context, msg []byte) ([]manifest.Signature, error) {
+	req, _ := json.Marshal(SignRequest{Checkpoint: base64.StdEncoding.EncodeToString(msg)})
+	b, err := l.C.Invoke(ctx, l.Function, req)
+	if err != nil {
+		return nil, err
+	}
+	var r CheckpointResponse
+	if err := json.Unmarshal(b, &r); err != nil || len(r.Signatures) == 0 {
+		return nil, errors.New("export: signing service: malformed checkpoint answer")
+	}
+	var out []manifest.Signature
+	for _, x := range r.Signatures {
+		sig, err := base64.StdEncoding.DecodeString(x.Sig)
+		if err != nil || x.Alg == "" || x.KeyID == "" {
+			return nil, errors.New("export: signing service: malformed checkpoint answer")
+		}
+		out = append(out, manifest.Signature{Alg: x.Alg, KeyID: x.KeyID, Sig: sig})
+	}
+	return out, nil
 }

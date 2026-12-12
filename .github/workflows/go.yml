@@ -94,8 +94,11 @@ jobs:
           go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
           "$(go env GOPATH)/bin/staticcheck" ./...
 
+      # Stage 6: the route matrix (every route, principal and identifier) and
+      # the exhaustive grant test take minutes under the race detector, so
+      # the package limit is 30 minutes rather than the default 10.
       - name: Tests with the race detector
-        run: go test -race -count=1 ./...
+        run: go test -race -count=1 -timeout 30m ./...
 
       # The race detector's runtime cannot start under the converter's
       # address-space limit, so the limits are checked in a normal build.
@@ -149,6 +152,9 @@ jobs:
           ./probe/mtc FuzzClassify
           ./probe/samlmeta FuzzParse
           ./probe/idpfind FuzzFromHTML
+          ./auditlog FuzzParse
+          ./dirsync FuzzParseEvent
+          ./offline FuzzUpload
           LIST
 
       - name: probing.txt expires at least 90 days ahead

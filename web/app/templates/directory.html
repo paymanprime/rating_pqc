@@ -1,0 +1,49 @@
+{{template "head" .}}
+{{$d := .Data}}
+<h1>Directory sync</h1>
+<p>Link the directory your identity provider (Okta, Microsoft Entra and others) provisions through our single sign-on broker, and your directory becomes the source of truth: people you add, change or remove there are added, changed or removed here within five minutes. Removing someone ends their sessions and revokes the API keys they created; service keys stay. Single sign-on still signs people in, but no longer adds people or changes roles from its claims.</p>
+{{with $d.Dir}}
+<table class="list">
+<tr><th>Directory</th><td>{{if .Name}}{{.Name}}{{else}}<code>{{.ID}}</code>{{end}}{{if .Provider}} ({{.Provider}}){{end}}</td></tr>
+<tr><th>State</th><td>{{if eq .State "active"}}linked {{date .LinkedAt}}{{else if eq .State "deleted"}}<strong>deleted at the broker</strong>: everyone it provisioned was removed{{else}}unlinked{{end}}</td></tr>
+<tr><th>Last change</th><td>{{if .LastEvent.Valid}}{{date .LastEvent.Time}}{{else}}none yet{{end}}</td></tr>
+<tr><th>Nightly check</th><td>{{if .Checked.Valid}}{{date .Checked.Time}}: {{if .DriftLast}}{{.DriftLast}} differences from the directory repaired{{else}}no differences{{end}}{{else}}not yet{{end}}</td></tr>
+<tr><th>People with access from it</th><td>{{index $d.Roles "owner"}} owners, {{index $d.Roles "analyst"}} analysts, {{index $d.Roles "viewer"}} viewers</td></tr>
+</table>
+{{if .Paused.Valid}}
+<h2>Removals paused</h2>
+<p><strong>On {{date .Paused.Time}} your directory removed more than a fifth of your people at once, so we stopped removing anyone.</strong> They keep their access until you apply the removals. If your directory removed them by mistake, fix it there: anyone it gives a role again leaves this list by itself.</p>
+<table class="list"><tr><th>Person</th><th>Why</th><th>Held since</th></tr>
+{{range $d.Held}}<tr><td>{{.Email}}</td><td>{{.Why}}</td><td>{{date .At}}</td></tr>{{end}}
+</table>
+<form method="post" action="/app/settings/directory/resume"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Apply these removals and resume</button></form>
+{{end}}
+{{if eq .State "active"}}
+<h2>Groups and roles</h2>
+<p>Each person gets the highest role any of their groups grants; someone in no mapped group has no access. A group can grant viewer, analyst or owner. Granting owner needs another owner's approval, because it lets your directory create owners.</p>
+{{if $d.Groups}}
+<table class="list"><tr><th>Group</th><th>Active members</th><th>Role</th><th></th></tr>
+{{range $d.Groups}}<tr><td>{{if .Name}}{{.Name}}{{else}}<code>{{.ID}}</code>{{end}}</td><td>{{.Members}}</td>
+<td>{{if .Role}}{{.Role}}{{if eq .State "pending"}} — <strong>waiting for another owner</strong> (asked by {{.Requester}}){{end}}{{else}}none{{end}}</td>
+<td><form method="post" action="/app/settings/directory/groups/{{.ID}}" class="row"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+<select name="role"><option value="" {{if not .Role}}selected{{end}}>none</option><option {{if eq .Role "viewer"}}selected{{end}}>viewer</option><option {{if eq .Role "analyst"}}selected{{end}}>analyst</option><option {{if eq .Role "owner"}}selected{{end}}>owner</option></select>
+<button>Save</button></form>
+{{if and (eq .State "pending") (not .Mine)}}<form method="post" action="/app/settings/directory/groups/{{.ID}}/approve" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Approve owner</button></form>{{end}}</td></tr>{{end}}
+</table>
+{{else}}<p>No groups yet. They appear within a few minutes of linking.</p>{{end}}
+{{if $d.Local}}
+<h2>People not in your directory</h2>
+<p>These people were here before the directory was linked, and your directory does not list them. They keep their access; remove them on the <a href="/app/users">users page</a> if they should not have it.</p>
+<ul>{{range $d.Local}}<li>{{.Email}} ({{.Role}})</li>{{end}}</ul>
+{{end}}
+<form method="post" action="/app/settings/directory/unlink"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="link">Unlink the directory</button> People keep the access they have, and you manage them here again.</form>
+{{end}}
+{{end}}
+{{if or (not $d.Dir) (ne $d.Dir.State "active")}}
+<h2>Link your directory</h2>
+{{if not $d.Linking}}<p>Directory sync is not available just now.</p>
+{{else if not $d.Conns}}<p>Set up <a href="/app/settings/sso">single sign-on</a> first: the directory is linked through the same organisation at the broker.</p>
+{{else}}<p>Set up the directory in the broker's admin portal (your account team sends the link), then link it here. We link the directory of the organisation your single sign-on belongs to.</p>
+<form method="post" action="/app/settings/directory/link"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Link our directory</button></form>{{end}}
+{{end}}
+{{template "foot" .}}

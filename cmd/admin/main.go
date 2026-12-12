@@ -36,6 +36,11 @@
 //	                                                       Stage 5's double grading: a week's review; the sample reproduced
 //	admin drill point|compare|rehearse ...                 Stage 5's restore drill (internal/tools/drill)
 //	admin controls check | stale -as-of D -evidence FILE   Stage 5's SOC 2 control matrix and its evidence's freshness
+//	admin controls period -from D -to D -instances F -events F -holidays F
+//	                                                       Stage 6's Type II populations and their holes
+//	admin audit check | checkpoint                         Stage 6's audit chains: verify every one; sign the heads now
+//	admin platform add|key|revoke-key|disable|list ...     Stage 6's data API: register platforms and their keys
+//	admin meter run | reconcile -month YYYY-MM             Stage 6's metering: cut and send now; compare a month with Stripe
 package main
 
 import (
@@ -79,7 +84,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: admin migrate | flag list | flag set NAME VALUE | review list | review resolve | rerun | lab-check | status | keys | tenant ... | ratings recompute ... | event publish ... | cbom ... | backtest ... | method11 notify ... | residency ... | tenant move ... | grading review|check ... | drill point|compare|rehearse ... | controls check|stale ... | v2 ... | v3 ... | v4 ... | v5 | v6 ... | v7 ...")
+	fmt.Fprintln(os.Stderr, "usage: admin migrate | flag list | flag set NAME VALUE | review list | review resolve | rerun | lab-check | status | keys | tenant ... | ratings recompute ... | event publish ... | cbom ... | backtest ... | method11 notify ... | residency ... | tenant move ... | grading review|check ... | drill point|compare|rehearse ... | controls check|stale|period ... | audit check|checkpoint | platform ... | meter run|reconcile ... | v2 ... | v3 ... | v4 ... | v5 | v6 ... | v7 ...")
 	os.Exit(2)
 }
 
@@ -166,6 +171,15 @@ func run(cmd string, args []string) error {
 	}
 	if cmd == "grading" {
 		return gradingCmd(ctx, db, d.TokenKey, args)
+	}
+	if cmd == "audit" {
+		return auditCmd(ctx, db, &appenv.App{AWS: awsapi.NewClient(appenv.Get("AWS_REGION"))}, args)
+	}
+	if cmd == "platform" {
+		return platformCmd(ctx, db, args)
+	}
+	if cmd == "meter" {
+		return meterCmd(ctx, db, args)
 	}
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 	by := fs.String("by", "", "who is making the change")

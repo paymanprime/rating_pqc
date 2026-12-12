@@ -85,22 +85,25 @@ locals {
 
   svc_env = {
     web = merge({
-      PQR_EXPORT_KEYS = jsonencode(local.export_keys)
+      PQR_EXPORT_KEYS         = jsonencode(local.export_keys)
+      PQR_AUDIT_ED25519_KEYS  = jsonencode(local.audit_keys)
+      PQR_AUDIT_DELIVERY_ROLE = aws_iam_role.service["worker"].arn
+      PQR_ONPREM_IMAGE        = local.onprem_env.PQR_ONPREM_IMAGE
       }, local.eu.workos_client_id != "" ? {
       PQR_WORKOS_CLIENT_ID = local.eu.workos_client_id
     } : {})
     worker = merge({
       PQR_DISPUTE_ALERTS = local.cfg.contacts.security
       PQR_GRADING_ALERTS = local.cfg.people.c.email
-      }, local.packsigner_on ? {
+      }, local.meter_env, local.packsigner_on ? {
       PQR_EXPORT_SIGNER_FUNCTION = aws_lambda_function.packsigner[0].function_name
     } : {})
     # The admin task subscribes to the US stack's publication as the US
     # replication role (admin residency subscribe -name from_us).
-    admin = {
+    admin = merge({
       PQR_REPLICATION_PEER_HOST   = data.aws_db_instance.us.address
       PQR_REPLICATION_PEER_SECRET = data.aws_secretsmanager_secret.us_replication.arn
-    }
+    }, local.meter_env)
   }
 
   # Credentials, injected by ECS through the execution role: the migrate
@@ -466,6 +469,9 @@ resource "aws_ecs_service" "web" {
   launch_type                       = "FARGATE"
   health_check_grace_period_seconds = 60
   propagate_tags                    = "SERVICE"
+  # Stage 6 (A-1): new tasks start before the old ones drain.
+  deployment_minimum_healthy_percent = 100
+  deployment_maximum_percent         = 200
 
   network_configuration {
     subnets          = aws_subnet.private[*].id

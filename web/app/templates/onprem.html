@@ -1,0 +1,37 @@
+{{template "head" .}}
+{{$d := .Data}}
+<h1>On-premises verifier</h1>
+<p>For endpoints we cannot reach from the internet: internal APIs, private links, appliances. We issue a batch of challenges, signed with our export key; you run our bundle inside your network, where it connects only to the addresses in the batch and makes one signed TLS handshake per challenge; you upload its run log before the deadline. An accepted upload proves that a server holding a key valid for each name completed a TLS 1.3 handshake answering our challenge, with the group and certificate chain recorded. {{if .Supplier}}Your own run is graded E3: evidence you supplied.{{else}}Your run is graded E4.{{end}}</p>
+<p>The log holds the handshake bytes and the handshake traffic secrets, which decrypt the server's certificate messages and nothing else. No application data is sent or received. Read it before you upload it.</p>
+<h2>Running a batch</h2>
+<ol>
+<li>Download the batch and its signature below, and our signing keys (<a href="/export-keys.json">export-keys.json</a>).</li>
+<li>Pull the bundle{{if $d.Image}} (<code>{{$d.Image}}</code>){{end}} and check our signature without network access: <code>cosign verify --key pqr.pub --offline --local-image DIR</code>.</li>
+<li>Run it: <code>pqr-onprem run -batch batch.json -sig batch.sig -keys export-keys.json -out run.jsonl</code>. It refuses a batch whose signature fails.</li>
+<li>Upload <code>run.jsonl</code> here. Every challenge must be accounted for: an upload missing any is refused whole, and nothing is spent.</li>
+</ol>
+{{if $d.Batches}}
+<h2>Batches</h2>
+<table class="list"><tr><th>Batch</th><th>Supplier</th><th>Endpoints</th><th>Run by</th><th>State</th><th></th></tr>
+{{range $d.Batches}}<tr><td><code>{{slice .ID 0 8}}</code></td><td>{{.Supplier}}</td><td>{{.Endpoints}} × {{.Attempts}}</td><td>{{.Operator}}</td>
+<td>{{if eq .State "signing"}}being signed{{else if eq .State "issued"}}run by {{date .Expires}}, upload by {{date .Deadline}}{{else if eq .State "accepted"}}accepted {{date .Uploaded.Time}}{{else}}lapsed{{end}}
+{{if and .Refusals (ne .State "accepted")}}<br>{{.Refusals}} uploads refused; the last: {{.Refusal}}{{end}}</td>
+<td>{{if or (eq .State "issued") (eq .State "accepted")}}<a href="{{$d.Base}}/{{.ID}}/batch.json">batch</a> · <a href="{{$d.Base}}/{{.ID}}/batch.sig">signature</a>{{end}}
+{{if and (eq .State "issued") $d.CanIssue}}<form method="post" action="{{$d.Base}}/{{.ID}}/upload" enctype="multipart/form-data" class="row"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="file" name="log" required><button>Upload the run log</button></form>{{end}}</td></tr>
+{{if .Results}}<tr><td></td><td colspan="5"><ul>{{range .Results}}<li>{{.Endpoint}}:{{.Port}}: {{if .Succeeded}}{{.GroupName}}, {{.Succeeded}} of {{.Attempts}} attempts{{if .Chain}} ({{range $i, $k := .Chain}}{{if $i}}, {{end}}{{$k}}{{end}}){{end}}, E{{.Grade}}{{else}}unreachable in {{.Attempts}} attempts{{end}}</li>{{end}}</ul></td></tr>{{end}}
+{{end}}
+</table>
+{{end}}
+{{if $d.CanIssue}}
+<h2>Ask for a batch</h2>
+<form method="post" action="{{$d.Base}}">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+{{if not .Supplier}}<label>Supplier <select name="supplier">{{range $d.Suppliers}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></label>{{end}}
+<label>Endpoints, one a line: the name (with :port if not 443), then the address to dial inside your network if it differs<br>
+<textarea name="endpoints" rows="8" cols="70" placeholder="erp.internal.example&#10;payments.internal.example:8443 10.20.0.15:8443"></textarea></label>
+<label>Attempts per endpoint <select name="attempts"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select></label>
+<label>Days to run it <select name="days"><option>7</option><option selected>14</option></select></label>
+<button>Ask for a batch</button>
+</form>
+{{end}}
+{{template "foot" .}}

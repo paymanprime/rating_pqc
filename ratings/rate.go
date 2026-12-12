@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/paymanprime/rating_pqc/internal/jobq"
+	"github.com/paymanprime/rating_pqc/profileadmin"
 	"github.com/paymanprime/rating_pqc/score"
 	"github.com/paymanprime/rating_pqc/webhook"
 )
@@ -191,7 +192,7 @@ func Recompute(ctx context.Context, q interface {
 	if err := json.Unmarshal(body, &snap); err != nil {
 		return stored, "", err
 	}
-	p, err := score.LookupProfile(profile)
+	p, err := profileadmin.LoadRated(ctx, q, profile, hash)
 	if err != nil {
 		return stored, "", err
 	}
