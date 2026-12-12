@@ -209,13 +209,24 @@ func TestLimitMode(t *testing.T) {
 	if err := Limit([]string{"-as", "x"}); err == nil {
 		t.Fatal("bad arguments accepted")
 	}
-	// The child really runs under the limits: ulimit reports them.
+	// The child really runs under the limits: ulimit reports them. Not under
+	// the race detector, whose runtime reserves more address space than the
+	// limit allows before the exec (the converter is never built with it).
+	if raceEnabled {
+		t.Skip("the race detector's runtime cannot start under a 1 GB address-space limit")
+	}
 	self, _ := os.Executable()
 	out, err := exec.Command(self, LimitArg, "-as", "1073741824", "-cpu", "7", "--", "/bin/sh", "-c", "ulimit -v; ulimit -t; ulimit -n").CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
-	if got := strings.Fields(string(out)); len(got) != 3 || got[0] != "1048576" || got[1] != "7" || got[2] != "64" {
+	var got []string
+	for _, l := range strings.Split(string(out), "\n") {
+		if l = strings.TrimSpace(l); l != "" && strings.Trim(l, "0123456789") == "" {
+			got = append(got, l)
+		}
+	}
+	if len(got) != 3 || got[0] != "1048576" || got[1] != "7" || got[2] != "64" {
 		t.Fatalf("limits in the child: %q", out)
 	}
 }

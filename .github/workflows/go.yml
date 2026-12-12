@@ -80,6 +80,11 @@ jobs:
       - name: Tests with the race detector
         run: go test -race -count=1 ./...
 
+      # The race detector's runtime cannot start under the converter's
+      # address-space limit, so the limits are checked in a normal build.
+      - name: Converter resource limits (without the race detector)
+        run: go test -count=1 -run 'TestLimitMode' -v ./convert
+
       - name: Golden ClientHello (pinned TLS behaviour)
         env:
           PQR_GOLDEN_OUT: ${{ runner.temp }}/golden
