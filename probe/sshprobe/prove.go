@@ -182,15 +182,18 @@ func verifySig(ks, sigBlob, H []byte) (*HostKey, error) {
 			h crypto.Hash
 		}{"nistp256": {elliptic.P256(), crypto.SHA256}, "nistp384": {elliptic.P384(), crypto.SHA384}, "nistp521": {elliptic.P521(), crypto.SHA512}}
 		cv := curves[key.Curve]
-		x, y := elliptic.Unmarshal(cv.c, q)
-		if x == nil || alg != key.Type {
+		if cv.c == nil || alg != key.Type {
+			return nil, errors.New("bad ECDSA host key")
+		}
+		pk := ecdsaKey(cv.c, q)
+		if pk == nil {
 			return nil, errors.New("bad ECDSA host key")
 		}
 		inner := &rd{b: sig}
 		rb, sb := inner.str(), inner.str()
 		d := cv.h.New()
 		d.Write(H)
-		if inner.bad || !ecdsa.Verify(&ecdsa.PublicKey{Curve: cv.c, X: x, Y: y}, d.Sum(nil), new(big.Int).SetBytes(rb), new(big.Int).SetBytes(sb)) {
+		if inner.bad || !ecdsa.Verify(pk, d.Sum(nil), new(big.Int).SetBytes(rb), new(big.Int).SetBytes(sb)) {
 			return nil, errors.New("host-key signature does not verify")
 		}
 	case "ssh-rsa":
