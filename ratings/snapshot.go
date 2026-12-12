@@ -88,15 +88,22 @@ func EndpointID(host string, port int, protocol string) string {
 }
 
 func buildEndpoints(ctx context.Context, tx *sql.Tx, in *Input, tenant, supplier string) error {
+	// Signed-handshake evidence (Stage 4, E4) stands in for an endpoint our
+	// probes cannot reach: passing, not contradicted by outside probes, and
+	// fresher than e4.Fresh at the snapshot's date.
 	rs, err := tx.QueryContext(ctx, `SELECT e.host, e.port, e.protocol, e.role, e.attribution, e.tenant_id IS NOT NULL, e.edge, e.browser_facing,
-		e.origin_leg, os.majority, os.observed_at, df.x_years::float8
+		e.origin_leg, os.majority, os.observed_at, df.x_years::float8, ev.observation, ev.checked_at
 		FROM pqr.endpoint e
 		LEFT JOIN pqr.target t ON t.host = e.host AND t.port = e.port AND t.protocol = e.protocol
 		LEFT JOIN pqr.observation_state os ON os.target_id = t.id
 		LEFT JOIN pqr.data_flow df ON df.endpoint_id = e.id AND df.tenant_id = $1
+		LEFT JOIN LATERAL (SELECT he.observation, he.checked_at FROM pqr.handshake_evidence he
+		  WHERE he.supplier_id = e.supplier_id AND he.host = e.host AND he.port = e.port AND he.protocol = e.protocol
+		    AND he.passed AND he.agrees IS NOT FALSE AND he.checked_at <= $3 AND he.checked_at > $3 - interval '45 days'
+		  ORDER BY he.checked_at DESC LIMIT 1) ev ON true
 		WHERE e.supplier_id = $2 AND e.removed_at IS NULL AND (e.tenant_id IS NULL OR e.tenant_id = $1)
 		  AND NOT EXISTS (SELECT 1 FROM pqr.endpoint_exclusion x WHERE x.tenant_id = $1 AND x.endpoint_id = e.id)
-		ORDER BY e.host, e.port, e.protocol, e.tenant_id NULLS FIRST`, tenant, supplier)
+		ORDER BY e.host, e.port, e.protocol, e.tenant_id NULLS FIRST`, tenant, supplier, in.Snapshot.AsOf)
 	if err != nil {
 		return err
 	}
@@ -106,10 +113,11 @@ func buildEndpoints(ctx context.Context, tx *sql.Tx, in *Input, tenant, supplier
 		var host, proto, role, attr string
 		var port, originLeg int
 		var declared, edge, browser bool
-		var majority []byte
-		var observed sql.NullTime
+		var majority, signed []byte
+		var observed, signedAt sql.NullTime
 		var flow sql.NullFloat64
-		if err := rs.Scan(&host, &port, &proto, &role, &attr, &declared, &edge, &browser, &originLeg, &majority, &observed, &flow); err != nil {
+		if err := rs.Scan(&host, &port, &proto, &role, &attr, &declared, &edge, &browser, &originLeg, &majority, &observed, &flow,
+			&signed, &signedAt); err != nil {
 			return err
 		}
 		e := score.Endpoint{ID: EndpointID(host, port, proto), Omega: evidence.Omega(role), Attribution: evidence.Attribution(attr),
@@ -121,6 +129,15 @@ func buildEndpoints(ctx context.Context, tx *sql.Tx, in *Input, tenant, supplier
 			}
 			if !monitor.Failed(o.Class) && o.KEX != nil {
 				e.KEX, e.Chain, e.ObservedAt = o.KEX, o.Chain, observed.Time
+			}
+		}
+		if e.KEX == nil && len(signed) > 0 && signedAt.Valid {
+			var o monitor.Obs
+			if err := json.Unmarshal(signed, &o); err != nil {
+				return err
+			}
+			if o.KEX != nil {
+				e.KEX, e.Chain, e.ObservedAt = o.KEX, o.Chain, signedAt.Time
 			}
 		}
 		// The same host found by discovery and declared by the buyer is one

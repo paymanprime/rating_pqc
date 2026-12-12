@@ -66,9 +66,12 @@ type pair struct {
 	Supplier string `json:"supplier"`
 }
 
-type supplierArgs struct {
+// SupplierArgs names the supplier whose ratings a KindRescoreSupplier job recomputes.
+type SupplierArgs struct {
 	Supplier string `json:"supplier"`
 }
+
+type supplierArgs = SupplierArgs
 
 type notifyArgs struct {
 	Tenant, Supplier, Rating, Name, From, To, Reason, Band string

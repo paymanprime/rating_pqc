@@ -24,7 +24,7 @@ import (
 )
 
 // Flags are the per-tenant features.
-var Flags = []string{"import", "campaigns", "monitoring", "ratings"}
+var Flags = []string{"import", "campaigns", "monitoring", "ratings", "evidence", "handshake", "exports", "api", "sso", "method10"}
 
 // Run carries out one tenant command.
 func Run(ctx context.Context, db *sql.DB, args []string, out io.Writer) error {

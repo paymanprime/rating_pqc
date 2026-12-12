@@ -4,14 +4,19 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/paymanprime/rating_pqc/freecheck"
+	"github.com/paymanprime/rating_pqc/internal/jobq"
 	"github.com/paymanprime/rating_pqc/ratings"
 	"github.com/paymanprime/rating_pqc/store"
+	"github.com/paymanprime/rating_pqc/verify/e4"
 	"github.com/paymanprime/rating_pqc/web/app"
 )
 
@@ -67,6 +72,7 @@ func (a *App) AppServer(ctx context.Context, insecure bool) (*app.Server, error)
 		}
 		return out, err
 	}
+	s.Evidence = a.Evidence()
 	dsn, err := GraderDSN()
 	if err != nil {
 		return nil, err
@@ -91,6 +97,28 @@ func (a *App) AppServer(ctx context.Context, insecure bool) (*app.Server, error)
 			Allowed: allowed, Key: derive(a.Secrets.CSRFKey, "staff-session"), Insecure: insecure}
 	}
 	return s, nil
+}
+
+// Evidence is the signed-handshake side (Stage 4): uploads are kept in the
+// results bucket under evidence/, a passing record re-scores the supplier,
+// and the global flag signed_handshake turns it on.
+//
+//	PQR_EVIDENCE_IMAGE   the container image by digest, for the command line suppliers run
+func (a *App) Evidence() *app.Evidence {
+	db := a.Deps.DB
+	svc := &e4.Service{DB: db, Rescore: func(ctx context.Context, tx *sql.Tx, supplier string) error {
+		_, err := jobq.Insert(ctx, tx, ratings.KindRescoreSupplier, "e4:"+supplier+":"+fmt.Sprint(time.Now().Unix()/60),
+			ratings.SupplierArgs{Supplier: supplier}, time.Time{})
+		return err
+	}}
+	if b := Get("PQR_RESULTS_BUCKET"); b != "" {
+		bucket := Bucket{a.AWS, b}
+		svc.Store = func(ctx context.Context, k string, body []byte) error {
+			return bucket.Put(ctx, k, "application/json", body)
+		}
+	}
+	return &app.Evidence{Service: svc, Image: Get("PQR_EVIDENCE_IMAGE"), Upload: strings.TrimSuffix(a.Deps.BaseURL, "/") + "/evidence/v1/records",
+		On: func(ctx context.Context) (bool, error) { return freecheck.BoolFlag(ctx, db, "signed_handshake") }}
 }
 
 // derive gives each use of a secret key its own key.

@@ -1,0 +1,8 @@
+{{template "head" .}}
+{{$d := .Data}}
+<h1>Signed-handshake challenge for {{$d.Supplier}}</h1>
+<p>Send this to {{$d.Supplier}}. It proves, once, what <strong>{{$d.Endpoint}}</strong> negotiates, signed by the server's own key. It expires {{$d.Expires.UTC.Format "2 Jan 2006 15:04 UTC"}}; the result appears on the supplier's page, labelled "capability on this endpoint at this time".</p>
+<p><code>{{$d.Command}}</code></p>
+<p>The challenge alone authorises one upload. Anyone who holds it can use it once, for this endpoint and this supplier only.</p>
+<p><a href="/app/suppliers">Back to suppliers</a></p>
+{{template "foot" .}}

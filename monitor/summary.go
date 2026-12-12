@@ -114,15 +114,20 @@ func summarizeTLS(proto string, o probemsg.MonObs, certs map[string][]byte) Obs 
 		}
 		return Obs{Class: failure(out), Summary: "no handshake: " + strings.ReplaceAll(out, "_", " ")}
 	}
-	g := hello.Group(o.TLS.CurveID)
-	chain := ChainKeys(o.TLS.Chain, certs)
+	return TLSObs(proto, hello.Group(o.TLS.CurveID), tlsLine(o.TLS.Result), ChainKeys(o.TLS.Chain, certs))
+}
+
+// TLSObs is the observation of a TLS handshake that chose group g and sent
+// chain: what monitoring records, and what a signed handshake from inside a
+// supplier's network (Stage 4, E4) records for an endpoint we cannot reach.
+func TLSObs(proto string, g hello.Group, line string, chain []score.Key) Obs {
 	keys := make([]string, len(chain))
 	for i, k := range chain {
 		keys[i] = keyName(k)
 	}
 	ob := Obs{
 		Class:   proto + "|" + KexClass(g) + ":" + g.String() + "|" + strings.Join(keys, ">"),
-		Summary: tlsLine(o.TLS.Result),
+		Summary: line,
 		KEX:     &score.KEX{Protocol: "tls", Group: g.String()},
 		Chain:   chain,
 	}
@@ -158,7 +163,7 @@ func init() {
 
 // ChainKeys reads the signature keys of a chain as sent, leaf first.
 func ChainKeys(hashes []string, certs map[string][]byte) []score.Key {
-	var out []score.Key
+	var cs []*x509.Certificate
 	for _, h := range hashes {
 		der, ok := certs[h]
 		if !ok {
@@ -168,6 +173,15 @@ func ChainKeys(hashes []string, certs map[string][]byte) []score.Key {
 		if err != nil {
 			continue
 		}
+		cs = append(cs, c)
+	}
+	return KeysOf(cs)
+}
+
+// KeysOf reads the signature keys of parsed certificates, in order.
+func KeysOf(cs []*x509.Certificate) []score.Key {
+	var out []score.Key
+	for _, c := range cs {
 		k := score.Key{CA: c.IsCA}
 		switch c.SignatureAlgorithm {
 		case x509.SHA1WithRSA, x509.ECDSAWithSHA1, x509.DSAWithSHA1:
@@ -214,17 +228,27 @@ func summarizeSSH(o probemsg.MonObs) Obs {
 	if o.SSH == nil || len(o.SSH.Offer.Kex) == 0 {
 		return Obs{Class: failure(o.Outcome), Summary: "no SSH offer: " + strings.ReplaceAll(o.Outcome, "_", " ")}
 	}
+	keyType, bits := "", 0
+	if o.SSH.Key != nil {
+		keyType, bits = o.SSH.Key.Type, o.SSH.Key.Bits
+	}
+	return SSHObs(o.SSH.Offer.Kex, o.SSH.Offer.Strict, keyType, bits, o.SSH.ServerVersion)
+}
+
+// SSHObs is the observation of an SSH server's key-exchange offer and host
+// key: from our probe, or from the signed offer in a Stage 4 record.
+func SSHObs(kex []string, strict bool, keyType string, bits int, server string) Obs {
 	var offered []string
-	for _, k := range o.SSH.Offer.Kex {
+	for _, k := range kex {
 		if !sshMarkers[k] {
 			offered = append(offered, k)
 		}
 	}
 	key := "no host key"
-	if o.SSH.Key != nil {
-		key = o.SSH.Key.Type
-		if o.SSH.Key.Bits > 0 {
-			key += fmt.Sprintf(" %d", o.SSH.Key.Bits)
+	if keyType != "" {
+		key = keyType
+		if bits > 0 {
+			key += fmt.Sprintf(" %d", bits)
 		}
 	}
 	first := ""
@@ -235,7 +259,7 @@ func summarizeSSH(o probemsg.MonObs) Obs {
 		Class:   "ssh|" + strings.Join(offered, ",") + "|" + key,
 		Summary: first + " first of " + fmt.Sprint(len(offered)) + " methods; " + key,
 		KEX:     &score.KEX{Protocol: "ssh", Offered: offered},
-		Facts:   map[string]any{"strict_kex": o.SSH.Offer.Strict, "server": o.SSH.ServerVersion},
+		Facts:   map[string]any{"strict_kex": strict, "server": server},
 	}
 }
 

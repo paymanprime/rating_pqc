@@ -6,6 +6,15 @@
 SET LOCAL ROLE pqr_owner;
 SET LOCAL search_path = pqr, pg_catalog;
 
+-- ---------------------------------------------------------------- flags
+
+-- R2's features turn on per tenant (Stage 4 plan, "Release R2"): evidence
+-- and disputes on a buyer's pages (R2a), signed-handshake requests, regulator
+-- packs, the API and single sign-on (R2b), and ratings by method 1.0 (R2).
+ALTER TABLE tenant_flag DROP CONSTRAINT tenant_flag_flag_check;
+ALTER TABLE tenant_flag ADD CONSTRAINT tenant_flag_flag CHECK (flag IN ('import', 'campaigns', 'monitoring', 'ratings',
+  'evidence', 'handshake', 'exports', 'api', 'sso', 'method10'));
+
 -- ---------------------------------------------------------------- grades from verifiers
 
 -- A grade now says where it came from. The signer grades E0 to E2; E3 comes
@@ -90,6 +99,8 @@ CREATE TABLE handshake_evidence (
   record_key   text NOT NULL,                             -- the upload, in the results bucket
   record_sha256 text NOT NULL,
   observation  jsonb,                                     -- the snapshot's endpoint observation (monitor.Obs)
+  outside      text,                                      -- the class our probes hold for the endpoint, if they reach it
+  agrees       boolean,                                   -- false: the handshake disagrees with outside probes
   CHECK (NOT passed OR observation IS NOT NULL)
 );
 CREATE INDEX handshake_evidence_supplier ON handshake_evidence (supplier_id, endpoint, checked_at DESC);
@@ -681,8 +692,13 @@ CREATE FUNCTION correction_recipients(p_supplier uuid) RETURNS TABLE (tenant_id 
    WHERE is_service() AND ts.supplier_id = p_supplier AND u.role IN ('owner', 'analyst') AND u.removed_at IS NULL
    ORDER BY u.tenant_id, u.email $$;
 
+-- A supplier's contacts, for the evidence requests the scheduler sends (the service).
+CREATE FUNCTION supplier_contact_emails(p_supplier uuid) RETURNS TABLE (email text)
+  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pqr, pg_catalog AS $$
+  SELECT email FROM app_user WHERE is_service() AND supplier_id = p_supplier AND removed_at IS NULL ORDER BY email $$;
+
 DO $$ DECLARE f text; BEGIN
-  FOREACH f IN ARRAY ARRAY['challenge_issue(bytea, uuid, text, text, interval)', 'challenge_spend(bytea, text)',
+  FOREACH f IN ARRAY ARRAY['supplier_contact_emails(uuid)', 'challenge_issue(bytea, uuid, text, text, interval)', 'challenge_spend(bytea, text)',
       'grade_verified(uuid, boolean, boolean)', 'api_key_lookup(text)', 'api_key_used(text)', 'webhook_secrets(uuid)',
       'passkey_for(bytea)', 'passkeys_of(text)', 'passkey_used(bytea, bigint, bytea)', 'webauthn_challenge_put(bytea, text, text, bytea)',
       'webauthn_challenge_take(bytea, text, bytea)', 'sso_provision(text, text, text, text[])',
@@ -707,3 +723,9 @@ GRANT EXECUTE ON FUNCTION grade_assessed(uuid, text, numeric, text, text) TO pqr
 
 RESET ROLE;
 RESET search_path;
+
+-- Global switches for what runs on every supplier's uploads, off until R2a
+-- and R2b (admin flag set NAME true).
+INSERT INTO flag (name, value, changed_by) VALUES ('verifiers', 'false', 'migration 0007'), ('agent', 'false', 'migration 0007'),
+  ('signed_handshake', 'false', 'migration 0007'), ('office_conversion', 'false', 'migration 0007')
+  ON CONFLICT (name) DO NOTHING;

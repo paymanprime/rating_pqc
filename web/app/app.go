@@ -83,6 +83,7 @@ type Server struct {
 	Converter Converter
 	Staff     *StaffAuth // the signer's single sign-on; nil turns the staff routes off
 	Impact    Impact     // how a grade would move buyers' bands; nil skips the check
+	Evidence  *Evidence  // signed-handshake evidence; nil turns it off
 	Bank      *evidence.Bank
 	Now       func() time.Time
 	Log       *slog.Logger
@@ -193,7 +194,8 @@ func Bad(format string, a ...any) error {
 // Routes is the route table. The route suite reads it.
 func (s *Server) Routes() []Route {
 	var rs []Route
-	for _, g := range [][]Route{s.signinRoutes(), s.buyerRoutes(), s.triageRoutes(), s.portalRoutes(), s.staffRoutes()} {
+	for _, g := range [][]Route{s.signinRoutes(), s.buyerRoutes(), s.triageRoutes(), s.portalRoutes(), s.staffRoutes(),
+		s.evidenceRoutes()} {
 		rs = append(rs, g...)
 	}
 	return rs

@@ -63,6 +63,7 @@ type Evidence struct {
 	Retried            bool
 	Chain              []string // key type of each certificate, leaf first
 	Leaf               *x509.Certificate
+	Certs              []*x509.Certificate // the chain as sent, leaf first
 	At                 time.Time
 }
 
@@ -166,7 +167,7 @@ func check(r *Record, s Store, now time.Time) (*Evidence, error) {
 		return nil, errors.New("leaf certificate not valid now")
 	}
 	ev := &Evidence{Supplier: ch.Supplier, Endpoint: ch.Endpoint, Group: hello.Group(res.Group), Suite: res.Suite,
-		Retried: res.Retried, Leaf: res.Leaf, At: now}
+		Retried: res.Retried, Leaf: res.Leaf, Certs: res.Chain, At: now}
 	for _, c := range res.Chain {
 		ev.Chain = append(ev.Chain, c.PublicKeyAlgorithm.String())
 	}
