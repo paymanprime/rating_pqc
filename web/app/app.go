@@ -498,9 +498,10 @@ var funcs = template.FuncMap{
 		}
 		return ""
 	},
-	"pct": func(f float64) string { return fmt.Sprintf("%.0f%%", 100*f) },
-	"f1":  func(f float64) string { return fmt.Sprintf("%.1f", f) },
-	"f2":  func(f float64) string { return fmt.Sprintf("%.2f", f) },
+	"pct":   func(f float64) string { return fmt.Sprintf("%.0f%%", 100*f) },
+	"roles": func() []string { return []string{"data", "auth", "portal", "admin", "mail", "marketing"} },
+	"f1":    func(f float64) string { return fmt.Sprintf("%.1f", f) },
+	"f2":    func(f float64) string { return fmt.Sprintf("%.2f", f) },
 	"grade": func(g int) string {
 		if g < 0 {
 			return ""

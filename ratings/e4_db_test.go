@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -109,5 +111,59 @@ func TestModuleCertificateInSnapshot(t *testing.T) {
 	x(`UPDATE pqr.cmvp_certificate SET status = 'Historical' WHERE cert = 5301`)
 	if it := item(); it.Kind != "module-cert" || it.Active {
 		t.Errorf("historical: %+v", it)
+	}
+}
+
+// Method 1.0 for a tenant whose "method10" flag is on: an unconfirmed
+// discovered endpoint weighs at most 0.3; the buyer's confirmation of its
+// role lifts the cap; the observed and attested parts are stored; and both
+// methods' ratings recompute bit for bit.
+func TestMethod10Ratings(t *testing.T) {
+	su, _, d, _ := setup(t)
+	x := func(q string, args ...any) {
+		t.Helper()
+		if _, err := su.Exec(q, args...); err != nil {
+			t.Fatalf("%v\n%s", err, q)
+		}
+	}
+	// A discovered data endpoint, observed with a strong configuration.
+	x(`INSERT INTO pqr.endpoint (supplier_id, host, port, protocol, role, source, attribution) VALUES ($1, 'files.payroll-co.com', 443, 'tls', 'data', 'discovered', 'own')`, sup)
+	x(`INSERT INTO pqr.target (host, port, protocol) VALUES ('files.payroll-co.com', 443, 'tls')`)
+	x(`INSERT INTO pqr.observation_state (target_id, class, majority, observed_at, confirmed_at)
+		SELECT id, 'c', $1, now() - interval '1 day', now() FROM pqr.target WHERE host = 'files.payroll-co.com'`, majority("SecP384r1MLKEM1024", "P-384"))
+	r09 := rate(t, d, tA)
+	x(`INSERT INTO pqr.tenant_flag (tenant_id, flag, enabled, changed_by) VALUES ($1, 'method10', true, 'test')
+		ON CONFLICT (tenant_id, flag) DO UPDATE SET enabled = true`, tA)
+	r10 := rate(t, d, tA)
+	if r09.Rating.Method != "0.9.0" || r10.Rating.Method != "1.0.0" || r10.Rating.Score >= r09.Rating.Score {
+		t.Errorf("0.9 %.2f, 1.0 %.2f", r09.Rating.Score, r10.Rating.Score)
+	}
+	var role bool
+	for _, f := range r10.Rating.Findings {
+		role = role || (f.Code == "ROLE" && strings.HasPrefix(f.Ref, "files.payroll-co.com"))
+	}
+	if !role {
+		t.Errorf("no ROLE finding: %+v", r10.Rating.Findings)
+	}
+	// Alpha confirms the role: the cap no longer applies.
+	x(`INSERT INTO pqr.endpoint_role (tenant_id, endpoint_id, role, confirmed_by)
+		SELECT $1, id, 'data', '00000000-0000-4000-8000-0000000000a1' FROM pqr.endpoint WHERE host = 'files.payroll-co.com' AND tenant_id IS NULL`, tA)
+	rc := rate(t, d, tA)
+	// (Not 0.9's figure: the discovered login host is still unconfirmed.)
+	if rc.Rating.Score <= r10.Rating.Score {
+		t.Errorf("confirmed %.4f; unconfirmed %.4f; 0.9 %.4f", rc.Rating.Score, r10.Rating.Score, r09.Rating.Score)
+	}
+	var obs, att float64
+	if err := su.QueryRow(`SELECT observed_part, attested_part FROM pqr.rating WHERE id = $1`, rc.ID).Scan(&obs, &att); err != nil {
+		t.Fatal(err)
+	}
+	if math.Abs(obs+att-rc.Rating.Score) > 1e-9 || obs <= 0 {
+		t.Errorf("parts %.4f + %.4f, score %.4f", obs, att, rc.Rating.Score)
+	}
+	for _, id := range []string{r09.ID, r10.ID, rc.ID} {
+		stored, again, err := Recompute(context.Background(), su, id)
+		if err != nil || stored != again {
+			t.Errorf("rating %s: %v %s %s", id, err, stored, again)
+		}
 	}
 }

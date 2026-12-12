@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -59,6 +60,23 @@ func (d *Deps) method() score.Method {
 		return *d.Method
 	}
 	return score.Method09()
+}
+
+// methodFor is the method a tenant's ratings use: 1.0 once its "method10"
+// flag is on (R2), 0.9 before. A Deps.Method set in tests wins.
+func (d *Deps) methodFor(ctx context.Context, tx *sql.Tx, tenant string) (score.Method, error) {
+	if d.Method != nil {
+		return *d.Method, nil
+	}
+	var on bool
+	err := tx.QueryRowContext(ctx, `SELECT enabled FROM pqr.tenant_flag WHERE tenant_id = $1 AND flag = 'method10'`, tenant).Scan(&on)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return score.Method{}, err
+	}
+	if on {
+		return score.Method10(), nil
+	}
+	return score.Method09(), nil
 }
 
 type pair struct {

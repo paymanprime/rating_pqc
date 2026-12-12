@@ -176,3 +176,23 @@ func TestDisputePages(t *testing.T) {
 	must(t, xm.get("/portal/disputes/"+w.ids["dX"]+"/records/1"), http.StatusNotFound)
 	must(t, sup.get("/portal/disputes/"+w.ids["dX"]+"/records/0"), http.StatusNotFound)
 }
+
+// Method 1.0: a buyer confirms a discovered endpoint's role; the page shows
+// the cap until then, and the confirmation is the buyer's own.
+func TestConfirmRole(t *testing.T) {
+	w := newWorld(t)
+	owner := w.as(w.person("uAo"))
+	page := owner.get("/app/suppliers/" + w.sup[gSX])
+	must(t, page, http.StatusOK, "role unconfirmed: counts at most 0.3", "Confirm the role", "Observed", "Attested")
+	must(t, owner.post("/app/endpoints/"+w.ids["eSX"]+"/role", url.Values{"role": {"root"}}), http.StatusBadRequest, "Choose a role")
+	must(t, owner.post("/app/endpoints/"+w.ids["eSX"]+"/role", url.Values{"role": {"data"}}), http.StatusSeeOther, "Role+confirmed")
+	must(t, owner.get("/app/suppliers/"+w.sup[gSX]), http.StatusOK, "role data, confirmed")
+	// Beta's view of the same endpoint is unchanged.
+	must(t, w.as(w.person("uBo")).get("/app/suppliers/"+w.sup[gSX]), http.StatusOK, "role unconfirmed")
+	var n int
+	w.su.QueryRow(`SELECT count(*) FROM pqr.endpoint_role WHERE endpoint_id = $1 AND tenant_id = $2 AND role = 'data'`, w.ids["eSX"], w.tenant[gA]).Scan(&n) //nolint:errcheck
+	if n != 1 {
+		t.Errorf("%d confirmations", n)
+	}
+	must(t, w.as(w.person("uAv")).post("/app/endpoints/"+w.ids["eSX"]+"/role", url.Values{"role": {"auth"}}), http.StatusForbidden)
+}

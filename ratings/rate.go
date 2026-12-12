@@ -37,7 +37,10 @@ func Rate(ctx context.Context, tx *sql.Tx, d *Deps, tenant, supplier string, asO
 	if err != nil {
 		return nil, err
 	}
-	m := d.method()
+	m, err := d.methodFor(ctx, tx, tenant)
+	if err != nil {
+		return nil, err
+	}
 	r, err := score.Score(in.Snapshot, in.Profile, m)
 	if err != nil {
 		return nil, err
@@ -76,10 +79,10 @@ func Rate(ctx context.Context, tx *sql.Tx, d *Deps, tenant, supplier string, asO
 		}
 	}
 	err = tx.QueryRowContext(ctx, `INSERT INTO pqr.rating (tenant_id, supplier_id, score, lo, hi, band, coverage, covered, applicable, s, neff,
-		findings, bits, method, profile, profile_hash, snapshot, triage_class, triage_reason, priority, as_of, observed_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22) RETURNING id::text`,
+		findings, bits, method, profile, profile_hash, snapshot, triage_class, triage_reason, priority, as_of, observed_at, observed_part, attested_part)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24) RETURNING id::text`,
 		tenant, supplier, r.Score, r.Lo, r.Hi, r.Band, r.Coverage, r.Covered, r.Applicable, s, r.Neff, findings, Bits(r),
-		r.Method, r.Profile, r.ProfileHash, r.Snapshot, pl.Class, pl.Reason, pl.Priority, in.Snapshot.AsOf, observed).Scan(&res.ID)
+		r.Method, r.Profile, r.ProfileHash, r.Snapshot, pl.Class, pl.Reason, pl.Priority, in.Snapshot.AsOf, observed, r.Observed, r.Attested).Scan(&res.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -115,9 +118,9 @@ func Recompute(ctx context.Context, q interface {
 	if p.Hash() != hash {
 		return stored, "", fmt.Errorf("profile %s has changed since the rating (hash %s, now %s)", profile, hash, p.Hash())
 	}
-	m := score.Method09()
-	if m.Version != method {
-		return stored, "", fmt.Errorf("rating used method %s; this build has %s", method, m.Version)
+	m, err := score.LookupMethod(method)
+	if err != nil {
+		return stored, "", err
 	}
 	r, err := score.Score(snap, p, m)
 	if err != nil {

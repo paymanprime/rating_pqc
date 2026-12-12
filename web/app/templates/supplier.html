@@ -15,7 +15,8 @@
 <h2>Endpoints</h2>
 <table class="list"><tr><th>Endpoint</th><th>Role</th><th>Source</th><th>Majority of three regions</th><th>Worst region</th><th>Observed</th><th>Data flow (years)</th><th></th></tr>
 {{range $d.Endpoints}}<tr{{if .Excluded}} class="excluded"{{end}}><td>{{.Host}}:{{.Port}}/{{.Protocol}}{{if .Edge}} <small>CDN</small>{{end}}</td><td>{{.Role}}</td>
-<td>{{if .Declared}}declared by you{{else}}discovered ({{.Attribution}}){{end}}</td><td>{{.Majority}}</td><td>{{if ne .Worst .Majority}}{{.Worst}}{{end}}</td><td>{{date .ObservedAt}}</td>
+<td>{{if .Declared}}declared by you{{else}}discovered ({{.Attribution}}){{if $d.Method10}}{{if .ConfirmedRole}}; role {{.ConfirmedRole}}, confirmed{{else}}; <span class="flag">role unconfirmed: counts at most 0.3</span>{{end}}
+{{if $w}}<form method="post" action="/app/endpoints/{{.ID}}/role" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><select name="role">{{$r := or .ConfirmedRole .Role}}{{range $o := roles}}<option value="{{$o}}" {{if eq $o $r}}selected{{end}}>{{$o}}</option>{{end}}</select><button class="link">Confirm the role</button></form>{{end}}{{end}}{{end}}</td><td>{{.Majority}}</td><td>{{if ne .Worst .Majority}}{{.Worst}}{{end}}</td><td>{{date .ObservedAt}}</td>
 <td>{{if $w}}<form method="post" action="/app/endpoints/{{.ID}}/flow" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input name="years" size="3" value="{{if .FlowYears.Valid}}{{.FlowYears.Float64}}{{end}}"><button class="link">Set</button></form>{{else if .FlowYears.Valid}}{{.FlowYears.Float64}}{{end}}</td>
 <td>{{if $w}}{{if .Excluded}}<form method="post" action="/app/endpoints/{{.ID}}/include" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="link">Include</button></form> <small>excluded: {{.ExcludeReason}}</small>
 {{else}}<form method="post" action="/app/endpoints/{{.ID}}/exclude" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input name="reason" placeholder="reason" size="12"><button class="link">Exclude</button></form>{{end}}
@@ -56,7 +57,9 @@
 <td>{{.Decision}}{{if .Correction}} <strong>Corrected:</strong> {{.Correction}}{{end}}</td></tr>{{end}}
 </table>{{else}}<p>The supplier has disputed nothing.</p>{{end}}{{end}}
 
-{{with $d.Ratings}}<h2>Rating history</h2><table class="list"><tr><th>Date</th><th>Band</th><th>Score</th><th>Interval</th><th>Coverage</th><th>Triage</th></tr>
-{{range .}}<tr><td>{{date .At}}</td><td>{{.Band}}</td><td>{{f1 .Score}}</td><td>{{f1 .Lo}}–{{f1 .Hi}}</td><td>{{pct .Coverage}}</td><td>{{.Class}}</td></tr>{{end}}</table>{{end}}
+{{with $d.Ratings}}<h2>Rating history</h2><table class="list"><tr><th>Date</th><th>Band</th><th>Score</th><th>Observed</th><th>Attested</th><th>Interval</th><th>Coverage</th><th>Triage</th><th>Method</th></tr>
+{{range .}}<tr><td>{{date .At}}</td><td>{{.Band}}</td><td>{{f1 .Score}}</td><td>{{if .Observed.Valid}}{{f1 .Observed.Float64}}{{end}}</td><td>{{if .Attested.Valid}}{{f1 .Attested.Float64}}{{end}}</td>
+<td>{{f1 .Lo}}–{{f1 .Hi}}</td><td>{{pct .Coverage}}</td><td>{{.Class}}</td><td>{{.Method}}</td></tr>{{end}}</table>
+<p><small>Observed: what our probes measured (dimensions 1 and 2, and responses to dated events). Attested: the supplier's answers, weighted by their evidence grade. They add up to the score.</small></p>{{end}}
 {{if $w}}<form method="post" action="/app/suppliers/{{$d.ID}}/remove"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="link">Remove from my list</button></form>{{end}}
 {{template "foot" .}}

@@ -91,9 +91,10 @@ func buildEndpoints(ctx context.Context, tx *sql.Tx, in *Input, tenant, supplier
 	// Signed-handshake evidence (Stage 4, E4) stands in for an endpoint our
 	// probes cannot reach: passing, not contradicted by outside probes, and
 	// fresher than e4.Fresh at the snapshot's date.
-	rs, err := tx.QueryContext(ctx, `SELECT e.host, e.port, e.protocol, e.role, e.attribution, e.tenant_id IS NOT NULL, e.edge, e.browser_facing,
-		e.origin_leg, os.majority, os.observed_at, df.x_years::float8, ev.observation, ev.checked_at
+	rs, err := tx.QueryContext(ctx, `SELECT e.host, e.port, e.protocol, coalesce(er.role, e.role), e.attribution, e.tenant_id IS NOT NULL, e.edge, e.browser_facing,
+		e.origin_leg, os.majority, os.observed_at, df.x_years::float8, ev.observation, ev.checked_at, er.role IS NOT NULL
 		FROM pqr.endpoint e
+		LEFT JOIN pqr.endpoint_role er ON er.endpoint_id = e.id AND er.tenant_id = $1
 		LEFT JOIN pqr.target t ON t.host = e.host AND t.port = e.port AND t.protocol = e.protocol
 		LEFT JOIN pqr.observation_state os ON os.target_id = t.id
 		LEFT JOIN pqr.data_flow df ON df.endpoint_id = e.id AND df.tenant_id = $1
@@ -112,16 +113,16 @@ func buildEndpoints(ctx context.Context, tx *sql.Tx, in *Input, tenant, supplier
 	for rs.Next() {
 		var host, proto, role, attr string
 		var port, originLeg int
-		var declared, edge, browser bool
+		var declared, edge, browser, confirmed bool
 		var majority, signed []byte
 		var observed, signedAt sql.NullTime
 		var flow sql.NullFloat64
 		if err := rs.Scan(&host, &port, &proto, &role, &attr, &declared, &edge, &browser, &originLeg, &majority, &observed, &flow,
-			&signed, &signedAt); err != nil {
+			&signed, &signedAt, &confirmed); err != nil {
 			return err
 		}
 		e := score.Endpoint{ID: EndpointID(host, port, proto), Omega: evidence.Omega(role), Attribution: evidence.Attribution(attr),
-			Declared: declared, Edge: edge, OriginLeg: score.Grade(originLeg), BrowserFacing: browser && proto == "tls"}
+			Declared: declared, Confirmed: confirmed, Edge: edge, OriginLeg: score.Grade(originLeg), BrowserFacing: browser && proto == "tls"}
 		if len(majority) > 0 && observed.Valid {
 			var o monitor.Obs
 			if err := json.Unmarshal(majority, &o); err != nil {

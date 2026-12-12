@@ -36,6 +36,7 @@ func (s *Server) buyerRoutes() []Route {
 		{"POST", "/app/endpoints/{id}/include", BuyerWrite, "", s.endpointInclude},
 		{"POST", "/app/endpoints/{id}/remove", BuyerWrite, "", s.endpointRemove},
 		{"POST", "/app/endpoints/{id}/flow", BuyerWrite, "", s.endpointFlow},
+		{"POST", "/app/endpoints/{id}/role", BuyerWrite, "method10", s.endpointRole},
 		{"GET", "/app/artefacts/{id}/pages/{n}", BuyerRead, "", s.artefactPage},
 		{"GET", "/app/campaigns", BuyerRead, "campaigns", s.campaigns},
 		{"POST", "/app/campaigns", BuyerWrite, "campaigns", s.campaignCreate},
@@ -167,6 +168,7 @@ type endpointRow struct {
 	ID, Host, Protocol, Role, Source, Attribution string
 	Port                                          int
 	Declared, Edge, Excluded                      bool
+	ConfirmedRole                                 string // this buyer's confirmation of a discovered endpoint's role (method 1.0)
 	ExcludeReason                                 string
 	FlowYears                                     sql.NullFloat64
 	Class, Majority, Worst                        string
@@ -190,6 +192,7 @@ type ratingRow struct {
 	Score, Lo, Hi, Coverage float64
 	Band, Class, Reason     string
 	Profile, Method         string
+	Observed, Attested      sql.NullFloat64 // method 1.0's split display
 }
 
 type artefactRow struct {
@@ -216,6 +219,7 @@ type supplierFile struct {
 	Evidence      []evidenceRow
 	Disputes      []disputeRow
 	E4Label       string
+	Method10      bool // the tenant rates by method 1.0
 }
 
 func (s *Server) supplierFile(c *Call) error {
@@ -235,6 +239,9 @@ func (s *Server) supplierFile(c *Call) error {
 			return err
 		}
 		f.Endpoints = eps
+		if f.Method10, err = s.flag(c, "method10"); err != nil {
+			return err
+		}
 		answers := map[string]itemRow{}
 		rs, err := tx.Query(`SELECT a.question_id, a.body, a.status, a.not_applicable, a.na_reason, a.dated_at,
 			g.grade, g.rubric, g.graded_at,
@@ -277,7 +284,8 @@ func (s *Server) supplierFile(c *Call) error {
 			}
 			f.Items = append(f.Items, it)
 		}
-		rs, err = tx.Query(`SELECT computed_at, score::float8, lo::float8, hi::float8, coverage::float8, band, triage_class, triage_reason, profile, method, findings
+		rs, err = tx.Query(`SELECT computed_at, score::float8, lo::float8, hi::float8, coverage::float8, band, triage_class, triage_reason, profile, method, findings,
+			observed_part, attested_part
 			FROM pqr.rating WHERE tenant_id = $1 AND supplier_id = $2 ORDER BY computed_at DESC LIMIT 30`, c.P.Tenant, id)
 		if err != nil {
 			return err
@@ -285,7 +293,8 @@ func (s *Server) supplierFile(c *Call) error {
 		for rs.Next() {
 			var r ratingRow
 			var findings []byte
-			if err := rs.Scan(&r.At, &r.Score, &r.Lo, &r.Hi, &r.Coverage, &r.Band, &r.Class, &r.Reason, &r.Profile, &r.Method, &findings); err != nil {
+			if err := rs.Scan(&r.At, &r.Score, &r.Lo, &r.Hi, &r.Coverage, &r.Band, &r.Class, &r.Reason, &r.Profile, &r.Method, &findings,
+				&r.Observed, &r.Attested); err != nil {
 				rs.Close()
 				return err
 			}
@@ -337,9 +346,11 @@ func (s *Server) supplierFile(c *Call) error {
 // their latest confirmed (majority) and worst observations.
 func loadEndpoints(tx *sql.Tx, tenant, supplier string) ([]endpointRow, error) {
 	rs, err := tx.Query(`SELECT e.id::text, e.host, e.port, e.protocol, e.role, e.source, e.attribution, e.tenant_id IS NOT NULL, e.edge,
-		x.reason, df.x_years::float8, coalesce(st.class, ''), coalesce(st.majority->>'summary', ''), coalesce(st.worst->>'summary', ''), st.observed_at
+		x.reason, df.x_years::float8, coalesce(st.class, ''), coalesce(st.majority->>'summary', ''), coalesce(st.worst->>'summary', ''), st.observed_at,
+		coalesce(er.role, '')
 		FROM pqr.endpoint e
 		LEFT JOIN pqr.endpoint_exclusion x ON x.endpoint_id = e.id AND x.tenant_id = $1
+		LEFT JOIN pqr.endpoint_role er ON er.endpoint_id = e.id AND er.tenant_id = $1
 		LEFT JOIN pqr.data_flow df ON df.endpoint_id = e.id AND df.tenant_id = $1
 		LEFT JOIN pqr.target t ON t.host = e.host AND t.port = e.port AND t.protocol = e.protocol
 		LEFT JOIN pqr.observation_state st ON st.target_id = t.id
@@ -353,7 +364,7 @@ func loadEndpoints(tx *sql.Tx, tenant, supplier string) ([]endpointRow, error) {
 		var e endpointRow
 		var reason sql.NullString
 		if err := rs.Scan(&e.ID, &e.Host, &e.Port, &e.Protocol, &e.Role, &e.Source, &e.Attribution, &e.Declared, &e.Edge,
-			&reason, &e.FlowYears, &e.Class, &e.Majority, &e.Worst, &e.ObservedAt); err != nil {
+			&reason, &e.FlowYears, &e.Class, &e.Majority, &e.Worst, &e.ObservedAt, &e.ConfirmedRole); err != nil {
 			return nil, err
 		}
 		e.Excluded, e.ExcludeReason = reason.Valid, reason.String
@@ -504,6 +515,42 @@ func (s *Server) endpointExclude(c *Call) error {
 		return err
 	}
 	return c.redirect("/app/suppliers/"+sup, "Excluded from the rating.")
+}
+
+// endpointRole records the buyer's confirmation of a discovered endpoint's
+// role. Under method 1.0 an unconfirmed discovered endpoint weighs at most
+// 0.3, whatever role discovery guessed.
+func (s *Server) endpointRole(c *Call) error {
+	id, role := c.R.PathValue("id"), c.R.PostFormValue("role")
+	switch role {
+	case "data", "auth", "portal", "admin", "mail", "marketing":
+	default:
+		return Bad("Choose a role.")
+	}
+	var sup string
+	err := c.Tx(func(tx *sql.Tx) error {
+		var declared bool
+		var err error
+		if sup, declared, err = endpointSupplier(tx, id); err != nil {
+			return err
+		}
+		if declared {
+			return Bad("You declared this endpoint: its role is yours already.")
+		}
+		if _, err := tx.Exec(`INSERT INTO pqr.endpoint_role (tenant_id, endpoint_id, role, confirmed_by) VALUES ($1, $2, $3, $4)
+			ON CONFLICT (tenant_id, endpoint_id) DO UPDATE SET role = EXCLUDED.role, confirmed_by = EXCLUDED.confirmed_by, confirmed_at = now()`,
+			c.P.Tenant, id, role, c.P.User); err != nil {
+			return err
+		}
+		if _, err := jobq.Insert(c.R.Context(), tx, KindRescoreSupplier, sup+":role:"+id+":"+role, map[string]string{"supplier": sup}, time.Time{}); err != nil {
+			return err
+		}
+		return tenancy.Audit(c.R.Context(), tx, c.P, "endpoint.role", "endpoint:"+id, role)
+	})
+	if err != nil {
+		return err
+	}
+	return c.redirect("/app/suppliers/"+sup, "Role confirmed: the rating is being recomputed.")
 }
 
 func (s *Server) endpointInclude(c *Call) error {
