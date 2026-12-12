@@ -37,6 +37,7 @@ type Question struct {
 	Evidence   string   `json:"evidence"`
 	Prefill    string   `json:"prefill,omitempty"` // kex or chain: what monitoring has seen, shown to confirm or correct
 	NotFor     []string `json:"not_for,omitempty"` // service kinds it does not apply to
+	Roadmap    bool     `json:"roadmap,omitempty"` // the answer also gives the planned date for post-quantum key establishment (triage)
 }
 
 // Observed is an item computed from scans, never asked.

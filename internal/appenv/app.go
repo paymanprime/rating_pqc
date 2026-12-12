@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/paymanprime/rating_pqc/ratings"
 	"github.com/paymanprime/rating_pqc/store"
 	"github.com/paymanprime/rating_pqc/web/app"
 )
@@ -56,6 +57,15 @@ func (a *App) AppServer(ctx context.Context, insecure bool) (*app.Server, error)
 	}
 	if b := Get("PQR_CONVERTED_BUCKET"); b != "" {
 		s.Pages = Bucket{a.AWS, b}
+	}
+	rd := &ratings.Deps{DB: a.Deps.DB}
+	s.Impact = func(ctx context.Context, queueID string, rubric float64, grade int) ([]app.BandChange, error) {
+		cs, err := rd.Impact(ctx, queueID, rubric, grade)
+		out := make([]app.BandChange, len(cs))
+		for i, c := range cs {
+			out[i] = app.BandChange{From: c.From, To: c.To}
+		}
+		return out, err
 	}
 	dsn, err := GraderDSN()
 	if err != nil {

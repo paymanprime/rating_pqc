@@ -2,9 +2,11 @@
 // the job queue, the minute watchdog, the hourly canary, the daily purge, and
 // the consumer of the results-events queue, which turns each probe result
 // written to the results bucket into an ingest job. From Stage 3 it also
-// sends campaigns and reminders, discovers imported suppliers, and consumes
-// SES delivery events (PQR_SES_EVENTS_QUEUE) and the sandbox's conversion
-// results (PQR_CONVERSION_RESULTS_QUEUE).
+// sends campaigns and reminders, discovers imported suppliers, plans,
+// dispatches and ingests monitoring, rates suppliers (on a confirmed change,
+// a grade, and daily) and mails triage changes, and consumes SES delivery
+// events (PQR_SES_EVENTS_QUEUE) and the sandbox's conversion results
+// (PQR_CONVERSION_RESULTS_QUEUE).
 //
 //	worker          run
 //	worker health   exit 0 if the local health endpoint answers (container health check)
@@ -34,6 +36,7 @@ import (
 	"github.com/paymanprime/rating_pqc/monitor"
 	"github.com/paymanprime/rating_pqc/pki/cdnranges"
 	"github.com/paymanprime/rating_pqc/probe/probemsg"
+	"github.com/paymanprime/rating_pqc/ratings"
 )
 
 const healthAddr = "127.0.0.1:8081"
@@ -81,8 +84,10 @@ func run(log *slog.Logger) error {
 	if mon != nil {
 		mon.Register(q)
 	}
+	rt := &ratings.Deps{DB: d.DB, Mail: ev.Mail, BaseURL: d.BaseURL, Log: log}
+	rt.Register(q)
 
-	go schedule(ctx, d, ev, mon, log)
+	go schedule(ctx, d, ev, mon, rt, log)
 	go consumeEvents(ctx, app, mon, log)
 	if queue := appenv.Get("PQR_SES_EVENTS_QUEUE"); queue != "" {
 		go consume(ctx, app, log, queue, func(body []byte) error {
@@ -119,10 +124,10 @@ func run(log *slog.Logger) error {
 
 // schedule enqueues the periodic jobs. Every worker does this; the job keys
 // (the minute, the hour, the day) make each run happen once.
-func schedule(ctx context.Context, d *freecheck.Deps, ev *evidence.Deps, mon *monitor.Deps, log *slog.Logger) {
+func schedule(ctx context.Context, d *freecheck.Deps, ev *evidence.Deps, mon *monitor.Deps, rt *ratings.Deps, log *slog.Logger) {
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
-	fs := []func(context.Context) error{d.ScheduleWatchdog, d.ScheduleCanary, d.SchedulePurge, ev.ScheduleCampaigns}
+	fs := []func(context.Context) error{d.ScheduleWatchdog, d.ScheduleCanary, d.SchedulePurge, ev.ScheduleCampaigns, rt.Schedule}
 	if mon != nil {
 		fs = append(fs, mon.Schedule)
 	}

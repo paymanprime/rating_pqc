@@ -16,6 +16,7 @@
 </fieldset>{{end}}
 <label>Answer <textarea name="body" rows="8" maxlength="20000">{{$d.Body}}</textarea></label>
 <label>Dated <input type="date" name="dated" value="{{$d.Dated}}"></label>
+{{if $d.Q.Roadmap}}<label>Planned date for post-quantum key establishment <input type="date" name="planned_for" value="{{$d.PlannedFor}}"></label>{{end}}
 <label>Signed or approved by (name and role) <input name="signed_by" value="{{$d.SignedBy}}" maxlength="200"></label>
 <label>Supporting upload <select name="artefact"><option value="">None</option>{{range $d.Artefacts}}<option value="{{.ID}}" {{if eq .ID $d.Artefact}}selected{{end}}>{{.Filename}} ({{.State}})</option>{{end}}</select> <a href="/portal/uploads">Upload a document</a></label>
 <label><input type="checkbox" name="na" value="1" {{if $d.NA}}checked{{end}}> Not applicable to our service</label>

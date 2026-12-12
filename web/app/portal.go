@@ -163,19 +163,20 @@ func (s *Server) portalHome(c *Call) error {
 }
 
 type questionPage struct {
-	Q         evidence.Question
-	Body      string
-	NA        bool
-	NAReason  string
-	NoAction  bool
-	Dated     string
-	SignedBy  string
-	Artefact  string
-	Status    string
-	Prefill   []endpointRow
-	Confirmed sql.NullBool
-	Artefacts []artefactRow
-	AskedBy   []string
+	Q          evidence.Question
+	Body       string
+	NA         bool
+	NAReason   string
+	NoAction   bool
+	Dated      string
+	PlannedFor string
+	SignedBy   string
+	Artefact   string
+	Status     string
+	Prefill    []endpointRow
+	Confirmed  sql.NullBool
+	Artefacts  []artefactRow
+	AskedBy    []string
 }
 
 // asked reports whether a campaign sent to the supplier asks the question.
@@ -200,16 +201,19 @@ func (s *Server) portalQuestion(c *Call) error {
 		if !ok {
 			return ErrNotFound
 		}
-		var dated sql.NullTime
+		var dated, planned sql.NullTime
 		var art sql.NullString
-		err = tx.QueryRow(`SELECT body, not_applicable, na_reason, no_action, dated_at, signed_by, artefact_id::text, status, prefill_confirmed
+		err = tx.QueryRow(`SELECT body, not_applicable, na_reason, no_action, dated_at, planned_for, signed_by, artefact_id::text, status, prefill_confirmed
 			FROM pqr.answer WHERE supplier_id = $1 AND question_id = $2`, c.P.Supplier, q.ID).
-			Scan(&p.Body, &p.NA, &p.NAReason, &p.NoAction, &dated, &p.SignedBy, &art, &p.Status, &p.Confirmed)
+			Scan(&p.Body, &p.NA, &p.NAReason, &p.NoAction, &dated, &planned, &p.SignedBy, &art, &p.Status, &p.Confirmed)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
 		if dated.Valid {
 			p.Dated = dated.Time.Format("2006-01-02")
+		}
+		if planned.Valid {
+			p.PlannedFor = planned.Time.Format("2006-01-02")
 		}
 		p.Artefact = art.String
 		if q.Prefill != "" {
@@ -267,6 +271,14 @@ func (s *Server) portalAnswer(c *Call) error {
 		}
 		dated = d
 	}
+	var planned any
+	if v := f("planned_for"); v != "" && q.Roadmap {
+		d, err := time.Parse("2006-01-02", v)
+		if err != nil || d.Year() < 2024 || d.Year() > 2045 {
+			return Bad("The planned date should look like 2028-06-30.")
+		}
+		planned = d
+	}
 	var art any
 	if v := f("artefact"); v != "" {
 		if !uuidLike(v) {
@@ -294,12 +306,13 @@ func (s *Server) portalAnswer(c *Call) error {
 		}
 		// Editing a submitted answer makes it a draft again until the next submission.
 		_, err = tx.Exec(`INSERT INTO pqr.answer (supplier_id, question_id, body, not_applicable, na_reason, no_action, dated_at, signed_by,
-			artefact_id, prefill_confirmed, status, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'draft', now())
+			artefact_id, prefill_confirmed, planned_for, status, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'draft', now())
 			ON CONFLICT (supplier_id, question_id) DO UPDATE SET body = EXCLUDED.body, not_applicable = EXCLUDED.not_applicable,
 			  na_reason = EXCLUDED.na_reason, no_action = EXCLUDED.no_action, dated_at = EXCLUDED.dated_at, signed_by = EXCLUDED.signed_by,
-			  artefact_id = EXCLUDED.artefact_id, prefill_confirmed = EXCLUDED.prefill_confirmed, status = 'draft', updated_at = now()`,
+			  artefact_id = EXCLUDED.artefact_id, prefill_confirmed = EXCLUDED.prefill_confirmed, planned_for = EXCLUDED.planned_for,
+			  status = 'draft', updated_at = now()`,
 			c.P.Supplier, q.ID, body, f("na") == "1", strings.TrimSpace(f("na_reason")), f("no_action") == "1", dated,
-			strings.TrimSpace(f("signed_by")), art, confirmed)
+			strings.TrimSpace(f("signed_by")), art, confirmed, planned)
 		return err
 	})
 	if err != nil {
