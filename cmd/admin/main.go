@@ -128,7 +128,17 @@ func run(cmd string, args []string) error {
 	case "migrate ":
 		applied, err := store.Migrate(ctx, db)
 		fmt.Println("applied:", strings.Join(applied, ", "))
-		return err
+		if err != nil {
+			return err
+		}
+		// Stage 3: the login roles' passwords, injected from Secrets Manager.
+		if err := store.SetRolePasswords(ctx, db, os.Getenv("PQR_DB_APP_PASSWORD"), os.Getenv("PQR_DB_GRADER_PASSWORD")); err != nil {
+			return err
+		}
+		if os.Getenv("PQR_DB_APP_PASSWORD") != "" {
+			fmt.Println("pqr_app and pqr_grader passwords set from their secrets")
+		}
+		return nil
 	case "flag list":
 		rows, err := db.QueryContext(ctx, `SELECT name, value::text, changed_by, changed_at FROM flag ORDER BY name`)
 		if err != nil {

@@ -14,7 +14,10 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/paymanprime/rating_pqc/store"
 )
@@ -68,6 +71,11 @@ const (
 	GraderPassword = "pqr-test-grader"
 )
 
+var (
+	rolesOnce sync.Once
+	rolesErr  error
+)
+
 var userRE = regexp.MustCompile(`user=\S+`)
 var passwordRE = regexp.MustCompile(`password=\S+`)
 
@@ -81,10 +89,25 @@ func Roles(t testing.TB, db *sql.DB) (app, grader *sql.DB) {
 	if err := db.QueryRowContext(ctx, `SELECT current_database()`).Scan(&name); err != nil {
 		t.Fatal(err)
 	}
-	for _, r := range [][2]string{{"pqr_app", AppPassword}, {"pqr_grader", GraderPassword}} {
-		if _, err := db.ExecContext(ctx, fmt.Sprintf("ALTER ROLE %s LOGIN PASSWORD '%s'", r[0], r[1])); err != nil {
-			t.Fatal(err)
+	// Once per test process; packages run in parallel processes, so a
+	// concurrent ALTER ROLE from another one is retried.
+	rolesOnce.Do(func() {
+		for _, r := range [][2]string{{"pqr_app", AppPassword}, {"pqr_grader", GraderPassword}} {
+			for try := 0; ; try++ {
+				_, err := db.ExecContext(ctx, fmt.Sprintf("ALTER ROLE %s LOGIN PASSWORD '%s'", r[0], r[1]))
+				if err == nil {
+					break
+				}
+				if try == 20 || !strings.Contains(err.Error(), "concurrently") {
+					rolesErr = err
+					return
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
 		}
+	})
+	if rolesErr != nil {
+		t.Fatal(rolesErr)
 	}
 	open := func(user, pw string) *sql.DB {
 		dsn := dbnameRE.ReplaceAllString(os.Getenv("PQR_TEST_DATABASE_URL"), "dbname="+name)

@@ -30,3 +30,23 @@ func TestMigrate(t *testing.T) {
 		t.Fatal("an unknown state was accepted")
 	}
 }
+
+func TestSetRolePasswords(t *testing.T) {
+	db := storetest.New(t)
+	ctx := context.Background()
+	// Roles are cluster-wide and other packages' tests connect as them in
+	// parallel, so this sets the shared test passwords; the quoting is
+	// format's %L, checked here on a value that needs it.
+	if err := store.SetRolePasswords(ctx, db, storetest.AppPassword, storetest.GraderPassword); err != nil {
+		t.Fatal(err)
+	}
+	var stmt string
+	if err := db.QueryRowContext(ctx, `SELECT format('ALTER ROLE %I LOGIN PASSWORD %L', 'pqr_app', $1::text)`, `it's a \ test`).Scan(&stmt); err != nil ||
+		stmt != `ALTER ROLE pqr_app LOGIN PASSWORD E'it''s a \\ test'` {
+		t.Fatalf("quoting: %q %v", stmt, err)
+	}
+	var can bool
+	if err := db.QueryRowContext(ctx, `SELECT rolcanlogin FROM pg_roles WHERE rolname = 'pqr_app'`).Scan(&can); err != nil || !can {
+		t.Fatalf("pqr_app cannot log in: %v", err)
+	}
+}

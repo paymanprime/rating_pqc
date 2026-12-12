@@ -92,16 +92,26 @@ func DSN(ctx context.Context, c *awsapi.Client) (string, error) {
 	if u := Get("PQR_DATABASE_URL"); u != "" {
 		return u, nil
 	}
-	if err := Require("PQR_DB_SECRET_ID", "PQR_DB_HOST", "PQR_DB_NAME"); err != nil {
-		return "", err
-	}
-	raw, err := c.GetSecretString(ctx, Get("PQR_DB_SECRET_ID"))
-	if err != nil {
-		return "", err
-	}
 	var cred struct{ Username, Password string }
-	if err := json.Unmarshal([]byte(raw), &cred); err != nil {
-		return "", err
+	if Get("PQR_DB_USER") != "" && os.Getenv("PQR_DB_PASSWORD") != "" {
+		// Stage 3: ECS injects the credentials from Secrets Manager through the
+		// execution role, so the task role never reads a database secret. Web
+		// and worker get pqr_app's; only the migrate container gets the master's.
+		if err := Require("PQR_DB_HOST", "PQR_DB_NAME"); err != nil {
+			return "", err
+		}
+		cred.Username, cred.Password = Get("PQR_DB_USER"), os.Getenv("PQR_DB_PASSWORD")
+	} else {
+		if err := Require("PQR_DB_SECRET_ID", "PQR_DB_HOST", "PQR_DB_NAME"); err != nil {
+			return "", err
+		}
+		raw, err := c.GetSecretString(ctx, Get("PQR_DB_SECRET_ID"))
+		if err != nil {
+			return "", err
+		}
+		if err := json.Unmarshal([]byte(raw), &cred); err != nil {
+			return "", err
+		}
 	}
 	q := url.Values{"sslmode": {"verify-full"}}
 	if root := Get("PQR_DB_SSLROOTCERT"); root != "" {
