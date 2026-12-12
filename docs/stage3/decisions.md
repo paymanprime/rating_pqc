@@ -149,6 +149,15 @@ left open, and why. The decisions for Stages 0, 1 and 2 still hold.
   tests under arm64 emulation, and a separate `arm64` job runs the engine,
   scheduler, message and evidence tests natively on an arm64 runner. The
   converter image is built on that runner too.
+- **Lab configuration 36 is characterised, not specified.** The plan
+  expected Postfix's defaults on OpenSSL 3.5 to negotiate X25519MLKEM768
+  after a retry, which is Postfix 3.11's default group list. The lab builds
+  Debian trixie's Postfix 3.10, whose defaults gave X25519 with no retry in
+  the first run. That is worth knowing about the mail servers buyers'
+  suppliers run, so 36 records it, as `awaiting` until C checks it with
+  `openssl s_client -starttls smtp` and signs it off. The retry is tested
+  against a Go server limited to P-384. The other 39 configurations passed
+  as specified on their first run.
 - **The lab job is renamed** `lab, configurations 1 to 40`. Configurations
   32 to 40 now gate. The required check for `main` must be updated by name
   (manual steps).

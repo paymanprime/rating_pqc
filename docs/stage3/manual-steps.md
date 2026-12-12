@@ -137,6 +137,19 @@ the results bucket (`pqr-results-<app account>`); copy files in and out with
 4. Set each class's a_e in `evidence.Attribution` to the report's value, in
    a pull request with a method note.
 
+## Lab configuration 36 (by Thursday 28 January)
+
+C checks configuration 36 (Postfix 3.10's defaults) independently, with
+OpenSSL's own client offering the hybrid first:
+```sh
+docker compose -f lab/stage2/compose.yaml up -d --build lab36
+docker compose -f lab/stage2/compose.yaml exec lab36 \
+  openssl s_client -starttls smtp -connect localhost:25 -groups X25519MLKEM768:X25519 -brief </dev/null
+```
+If the negotiated group agrees with the lab run's (X25519, no retry),
+C writes `smtp.group` and `smtp.hrr` into `lab/stage2/expected/36.json`,
+sets `status` to `frozen` with `signed_off` (initials and date), and merges.
+
 ## R1b (Thursday 28 and Friday 29 January)
 
 1. **V4 analysis, Thursday 28** (the last round ends at 00:00 UTC):

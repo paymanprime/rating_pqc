@@ -98,7 +98,7 @@ func Handshake(c net.Conn, helo string) (*Session, error) {
 // reply reads one possibly multi-line SMTP reply (RFC 5321, Section 4.2).
 func reply(br *bufio.Reader) (int, []string, error) {
 	var lines []string
-	n := 0
+	n, first := 0, 0
 	for {
 		l, err := br.ReadString('\n')
 		if err != nil {
@@ -111,10 +111,19 @@ func reply(br *bufio.Reader) (int, []string, error) {
 		if len(l) < 3 {
 			return 0, nil, fmt.Errorf("malformed reply line %q", l)
 		}
-		var code int
-		if _, err := fmt.Sscanf(l[:3], "%d", &code); err != nil {
-			return 0, nil, fmt.Errorf("malformed reply code %q", l)
+		// Exactly three digits (RFC 5321, 4.2), the same on every line of
+		// a multi-line reply. ("-01" once parsed as -1.)
+		code := 0
+		for _, c := range []byte(l[:3]) {
+			if c < '0' || c > '9' {
+				return 0, nil, fmt.Errorf("malformed reply code %q", l)
+			}
+			code = 10*code + int(c-'0')
 		}
+		if len(lines) > 0 && code != first {
+			return 0, nil, fmt.Errorf("reply code changed within a reply: %q", l)
+		}
+		first = code
 		lines = append(lines, strings.TrimSpace(l[min(4, len(l)):]))
 		if len(l) == 3 || l[3] == ' ' {
 			return code, lines, nil
