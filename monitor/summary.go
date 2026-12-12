@@ -12,6 +12,7 @@ import (
 	"github.com/paymanprime/rating_pqc/probe/codecprobe"
 	"github.com/paymanprime/rating_pqc/probe/hello"
 	"github.com/paymanprime/rating_pqc/probe/probemsg"
+	"github.com/paymanprime/rating_pqc/probe/sshprobe"
 	"github.com/paymanprime/rating_pqc/probe/tlsprobe"
 	"github.com/paymanprime/rating_pqc/score"
 )
@@ -84,7 +85,7 @@ func Summarize(o probemsg.MonObs, certs map[string][]byte) Obs {
 	case probemsg.ProbeOIDC:
 		return summarizeOIDC(o)
 	case codecprobe.JobP4:
-		return Obs{Summary: "P4", Facts: map[string]any{"pq_supported": P4Supports(o.Codec)}}
+		return Obs{Summary: "P4", Facts: map[string]any{"pq_supported": P4Supports(o.Codec), "p4": P4Answers(o.Codec)}}
 	case codecprobe.JobP2:
 		f := map[string]any{}
 		for _, s := range o.P2 {
@@ -114,15 +115,35 @@ func summarizeTLS(proto string, o probemsg.MonObs, certs map[string][]byte) Obs 
 		}
 		return Obs{Class: failure(out), Summary: "no handshake: " + strings.ReplaceAll(out, "_", " ")}
 	}
-	g := hello.Group(o.TLS.CurveID)
-	chain := ChainKeys(o.TLS.Chain, certs)
+	ob := TLSObs(proto, hello.Group(o.TLS.CurveID), tlsLine(o.TLS.Result), ChainKeys(o.TLS.Chain, certs))
+	if len(o.TLS.Chain) > 0 {
+		// The certificates' SHA-256, as sent: a CBOM's fingerprints are checked against them (Stage 4).
+		if ob.Facts == nil {
+			ob.Facts = map[string]any{}
+		}
+		ob.Facts["chain_sha256"] = o.TLS.Chain
+	}
+	if o.TLS.RecordDigest != "" {
+		// A recorded handshake (a dispute's re-measurement): records/r1/<digest>.json.
+		if ob.Facts == nil {
+			ob.Facts = map[string]any{}
+		}
+		ob.Facts["record"] = o.TLS.RecordDigest
+	}
+	return ob
+}
+
+// TLSObs is the observation of a TLS handshake that chose group g and sent
+// chain: what monitoring records, and what a signed handshake from inside a
+// supplier's network (Stage 4, E4) records for an endpoint we cannot reach.
+func TLSObs(proto string, g hello.Group, line string, chain []score.Key) Obs {
 	keys := make([]string, len(chain))
 	for i, k := range chain {
 		keys[i] = keyName(k)
 	}
 	ob := Obs{
 		Class:   proto + "|" + KexClass(g) + ":" + g.String() + "|" + strings.Join(keys, ">"),
-		Summary: tlsLine(o.TLS.Result),
+		Summary: line,
 		KEX:     &score.KEX{Protocol: "tls", Group: g.String()},
 		Chain:   chain,
 	}
@@ -158,7 +179,7 @@ func init() {
 
 // ChainKeys reads the signature keys of a chain as sent, leaf first.
 func ChainKeys(hashes []string, certs map[string][]byte) []score.Key {
-	var out []score.Key
+	var cs []*x509.Certificate
 	for _, h := range hashes {
 		der, ok := certs[h]
 		if !ok {
@@ -168,6 +189,15 @@ func ChainKeys(hashes []string, certs map[string][]byte) []score.Key {
 		if err != nil {
 			continue
 		}
+		cs = append(cs, c)
+	}
+	return KeysOf(cs)
+}
+
+// KeysOf reads the signature keys of parsed certificates, in order.
+func KeysOf(cs []*x509.Certificate) []score.Key {
+	var out []score.Key
+	for _, c := range cs {
 		k := score.Key{CA: c.IsCA}
 		switch c.SignatureAlgorithm {
 		case x509.SHA1WithRSA, x509.ECDSAWithSHA1, x509.DSAWithSHA1:
@@ -208,23 +238,26 @@ func ChainKeys(hashes []string, certs map[string][]byte) []score.Key {
 	return out
 }
 
-var sshMarkers = map[string]bool{"kex-strict-s-v00@openssh.com": true, "ext-info-s": true, "ext-info-c": true, "kex-strict-c-v00@openssh.com": true}
-
 func summarizeSSH(o probemsg.MonObs) Obs {
 	if o.SSH == nil || len(o.SSH.Offer.Kex) == 0 {
 		return Obs{Class: failure(o.Outcome), Summary: "no SSH offer: " + strings.ReplaceAll(o.Outcome, "_", " ")}
 	}
-	var offered []string
-	for _, k := range o.SSH.Offer.Kex {
-		if !sshMarkers[k] {
-			offered = append(offered, k)
-		}
-	}
-	key := "no host key"
+	keyType, bits := "", 0
 	if o.SSH.Key != nil {
-		key = o.SSH.Key.Type
-		if o.SSH.Key.Bits > 0 {
-			key += fmt.Sprintf(" %d", o.SSH.Key.Bits)
+		keyType, bits = o.SSH.Key.Type, o.SSH.Key.Bits
+	}
+	return SSHObs(o.SSH.Offer.Kex, o.SSH.Offer.Strict, keyType, bits, o.SSH.ServerVersion)
+}
+
+// SSHObs is the observation of an SSH server's key-exchange offer and host
+// key: from our probe, or from the signed offer in a Stage 4 record.
+func SSHObs(kex []string, strict bool, keyType string, bits int, server string) Obs {
+	offered := sshprobe.Methods(kex)
+	key := "no host key"
+	if keyType != "" {
+		key = keyType
+		if bits > 0 {
+			key += fmt.Sprintf(" %d", bits)
 		}
 	}
 	first := ""
@@ -235,7 +268,7 @@ func summarizeSSH(o probemsg.MonObs) Obs {
 		Class:   "ssh|" + strings.Join(offered, ",") + "|" + key,
 		Summary: first + " first of " + fmt.Sprint(len(offered)) + " methods; " + key,
 		KEX:     &score.KEX{Protocol: "ssh", Offered: offered},
-		Facts:   map[string]any{"strict_kex": o.SSH.Offer.Strict, "server": o.SSH.ServerVersion},
+		Facts:   map[string]any{"strict_kex": strict, "server": server},
 	}
 }
 
@@ -292,6 +325,19 @@ func summarizeOIDC(o probemsg.MonObs) Obs {
 	}
 	sort.Strings(keys)
 	return Obs{Class: "oidc|" + strings.Join(keys, ","), Summary: "signing keys: " + strings.Join(keys, ", "), Facts: map[string]any{"oidc": o.OIDC}}
+}
+
+// P4Answers is each P4 hello's answer (policy.Answer's string form), for the
+// configuration verifier (Stage 4, E3) to compare with a prediction.
+func P4Answers(obs []codecprobe.Observation) map[string]string {
+	out := map[string]string{}
+	for i := range obs {
+		switch obs[i].Probe {
+		case codecprobe.H1, codecprobe.H2, codecprobe.H3, codecprobe.H4:
+			out[strings.TrimPrefix(obs[i].Probe, "P4-")] = codecprobe.AnswerOf(&obs[i]).String()
+		}
+	}
+	return out
 }
 
 // P4Supports reports whether P4 found a hybrid the server accepts when

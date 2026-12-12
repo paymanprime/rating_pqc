@@ -95,8 +95,15 @@ func TestIdentify(t *testing.T) {
 		{append([]byte("PK\x03\x04"), []byte("....some.zip")...), Other},
 		{[]byte{0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1, 0}, Office},
 		{[]byte("MZ\x90\x00"), Other},
-		{[]byte("<html>%PDF-1.7"), Other}, // a name or a late signature never counts
+		{[]byte("<html>%PDF-1.7"), Text}, // a name or a late signature never counts: this is text
 		{nil, Other},
+		{[]byte("\xEF\xBB\xBF{\"bomFormat\": \"CycloneDX\"}\n"), JSON},
+		{[]byte("  [1, 2]"), JSON},
+		{[]byte("{\"truncated\": "), Text},
+		{[]byte("ssl_ecdh_curve X25519MLKEM768:X25519;\r\n\tssl_prefer_server_ciphers on;\n"), Text},
+		{[]byte("kexalgorithms \x1b[31m"), Other}, // a terminal escape
+		{[]byte("caf\xe9"), Other},                // Latin-1, not UTF-8
+		{[]byte("a\u0085b"), Other},               // a C1 control
 	} {
 		if got := Identify(c.b); got != c.want {
 			t.Errorf("Identify(%q) = %s, want %s", c.b, got, c.want)
@@ -199,9 +206,15 @@ func TestOtherFiles(t *testing.T) {
 	if r.State != NeedsPDF {
 		t.Fatalf("xlsx: %+v", r)
 	}
+	// A script is text: passed on unchanged for a verifier to read as an
+	// export (it finds no setting), never run. A binary is refused.
 	r, _ = Convert(context.Background(), []byte("#!/bin/sh\nrm -rf /\n"), Options{})
-	if r.State != Rejected {
+	if r.State != Converted || r.Type != Text || len(r.Pages) != 0 {
 		t.Fatalf("script: %+v", r)
+	}
+	r, _ = Convert(context.Background(), []byte("\x7fELF\x02\x01\x01\x00"), Options{})
+	if r.State != Rejected {
+		t.Fatalf("binary: %+v", r)
 	}
 }
 

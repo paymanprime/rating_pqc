@@ -10,15 +10,54 @@
 <p>Dated {{date $d.Dated}}; signed by {{if $d.SignedBy}}{{$d.SignedBy}}{{else}}nobody named{{end}}.{{if $d.Confirmed.Valid}} Observation {{if $d.Confirmed.Bool}}confirmed{{else}}disputed{{end}}.{{end}}</p>
 {{with $d.Contradictions}}<p class="flag">Contradicts an observation: {{range .}}observed “{{.Observed}}”; claimed “{{.Claimed}}”. {{end}}</p>{{end}}
 {{if $d.Pages}}<h2>{{$d.Filename}}</h2><div class="pages">{{range $d.Pages}}<a href="/staff/items/{{$d.ID}}/pages/{{.}}"><img src="/staff/items/{{$d.ID}}/pages/{{.}}" alt="page {{.}}" loading="lazy"></a>{{end}}</div>{{end}}
+{{with $d.Verification}}<h2>Verifier</h2>
+<p>{{$d.Verifier}}{{if $d.Assessor}}, assessed by {{$d.Assessor}}{{end}}: {{.Summary}}</p>
+{{with .Findings}}<ul class="findings">{{range .}}<li><strong>{{.Kind}}</strong>{{if .Endpoint}} {{.Endpoint}}{{end}}: {{.Detail}}</li>{{end}}</ul>{{end}}{{end}}
+{{if $d.Verified}}
+<h2>{{if eq $d.State "queued"}}Proposed grade{{else}}Applied grade, in the review sample{{end}}</h2>
+<p>Rubric {{if $d.ProposedRubric.Valid}}{{$d.ProposedRubric.Float64}}{{end}}, E{{$d.Proposed.Int64}}, from {{$d.Source}} {{$d.Verifier}}{{$d.Assessor}}.
+{{if eq $d.State "queued"}}It would move a buyer's band, so it waits for you. You confirm it or decline it; you do not change it.{{else}}It was applied without you; one in ten such grades is sampled for review.{{end}}</p>
+{{if or (eq $d.State "queued") (and $d.Sample (not $d.Reviewed))}}
+<form method="post" action="/staff/items/{{$d.ID}}">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>Reason, one line (needed to decline) <input name="reason" maxlength="300"></label>
+{{if eq $d.State "queued"}}<button name="action" value="confirm">Confirm the grade and the band change</button>{{else}}<button name="action" value="reviewed">The grade stands</button>{{end}}
+<button name="action" value="decline">Decline: grade it by hand</button>
+</form>{{end}}
+{{else}}
+{{if eq $d.Q.ID "X2"}}<h2>Independent assessment (E4)</h2>
+{{with $d.Assessment}}<p class="flag">This report cannot be E4:</p><ul class="findings">{{range .Findings}}{{if ne .Kind "info"}}<li><strong>{{.Kind}}</strong>: {{.Detail}}</li>{{end}}{{end}}</ul><p>Grade it E0 to E2 below.</p>{{end}}
+<form method="post" action="/staff/items/{{$d.ID}}">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>Assessor, as named in the report <input name="assessor" maxlength="200" required></label>
+<label><input type="checkbox" name="independent" value="1"> A third party assessed (PQCMM option B), not the supplier itself</label>
+<label>Date of the report <input name="date" type="date" required></label>
+<label>Scope, as the report states it <input name="scope" maxlength="500" required></label>
+<label>The supplier's product, as we know it <input name="product" maxlength="200"></label>
+<label>Level <select name="level"><option value="0">0, None</option><option value="1">1, Initial</option><option value="2">2, Foundational</option><option value="3">3, Advanced</option><option value="4">4, Managed</option><option value="5">5, Optimized</option></select></label>
+<label><input type="checkbox" name="exclusions" value="1"> The report excludes part of the product</label>
+<label><input type="checkbox" name="certificate_only" value="1"> The level rests on a certification (FIPS 140-3, Common Criteria) alone</label>
+<label>PKI Consortium certificate, if any <input name="certificate" maxlength="100"></label>
+<button name="action" value="assess">Record the assessment</button>
+</form>{{end}}
+{{with $d.Proposals}}<h2>The agent's proposals</h2>
+<p>Machine proposals, checked by the guard: every quote is in the document, and no proposal is above E2. They are not grades; read the pages.</p>
+{{range .}}<div class="proposal"><p><strong>Rubric {{.Rubric}}, {{.Grade}}</strong> ({{.State}}; {{.Model}}, prompt {{.Prompt}}): {{.Reason}}</p>
+<ul>{{range .Quotes}}<li><q>{{.}}</q></li>{{end}}</ul>
+{{if eq .State "proposed"}}<p><a href="/staff/items/{{$d.ID}}?proposal={{.ID}}">Start from this proposal</a></p>
+<form method="post" action="/staff/items/{{$d.ID}}"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="proposal" value="{{.ID}}"><button name="action" value="reject_proposal">Reject the proposal</button></form>{{end}}</div>
+{{end}}{{end}}
 <h2>Grade</h2>
 <form method="post" action="/staff/items/{{$d.ID}}">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
+{{if $d.From}}<input type="hidden" name="proposal" value="{{$d.From}}"><p class="notice">Filled in from the agent's proposal: check it against the pages.</p>{{end}}
 <fieldset><legend>Rubric level</legend>
-<label><input type="radio" name="rubric" value="1" required> 1, meets</label><label><input type="radio" name="rubric" value="0.5"> 0.5, partly</label><label><input type="radio" name="rubric" value="0"> 0, does not</label></fieldset>
+<label><input type="radio" name="rubric" value="1" required {{if eq $d.Rubric "1"}}checked{{end}}> 1, meets</label><label><input type="radio" name="rubric" value="0.5" {{if eq $d.Rubric "0.5"}}checked{{end}}> 0.5, partly</label><label><input type="radio" name="rubric" value="0" {{if eq $d.Rubric "0"}}checked{{end}}> 0, does not</label></fieldset>
 <fieldset><legend>Evidence grade</legend>
-<label><input type="radio" name="grade" value="2" required> E2, dated and signed document</label><label><input type="radio" name="grade" value="1"> E1, document or specific statement</label><label><input type="radio" name="grade" value="0"> E0, unsupported</label></fieldset>
-<label>Passage relied on (page and line) <input name="passage" maxlength="200"></label>
-<label>Reason, one line <input name="reason" required maxlength="300"></label>
+<label><input type="radio" name="grade" value="2" required {{if eq $d.Grade "2"}}checked{{end}}> E2, dated and signed document</label><label><input type="radio" name="grade" value="1" {{if eq $d.Grade "1"}}checked{{end}}> E1, document or specific statement</label><label><input type="radio" name="grade" value="0" {{if eq $d.Grade "0"}}checked{{end}}> E0, unsupported</label></fieldset>
+<label>Passage relied on (page and line) <input name="passage" maxlength="200" value="{{$d.Passage}}"></label>
+<label>Reason, one line <input name="reason" required maxlength="300" value="{{$d.Reason}}"></label>
 <button>Record grade</button>
 </form>
+{{end}}
 {{template "foot" .}}

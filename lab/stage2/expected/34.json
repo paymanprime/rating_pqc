@@ -15,8 +15,10 @@
       "port": 22,
       "sni": "lab34.lab.test",
       "expect": {
-        "ssh.kex": "sntrup761x25519-sha512"
-      }
+        "ssh.kex": "sntrup761x25519-sha512",
+        "config.e3": "true"
+      },
+      "export": "OpenSSH_10.0p1 Debian\nKexAlgorithms sntrup761x25519-sha512\n"
     }
   ]
 }

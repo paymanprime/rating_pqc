@@ -88,15 +88,23 @@ func EndpointID(host string, port int, protocol string) string {
 }
 
 func buildEndpoints(ctx context.Context, tx *sql.Tx, in *Input, tenant, supplier string) error {
-	rs, err := tx.QueryContext(ctx, `SELECT e.host, e.port, e.protocol, e.role, e.attribution, e.tenant_id IS NOT NULL, e.edge, e.browser_facing,
-		e.origin_leg, os.majority, os.observed_at, df.x_years::float8
+	// Signed-handshake evidence (Stage 4, E4) stands in for an endpoint our
+	// probes cannot reach: passing, not contradicted by outside probes, and
+	// fresher than e4.Fresh at the snapshot's date.
+	rs, err := tx.QueryContext(ctx, `SELECT e.host, e.port, e.protocol, coalesce(er.role, e.role), e.attribution, e.tenant_id IS NOT NULL, e.edge, e.browser_facing,
+		e.origin_leg, os.majority, os.observed_at, df.x_years::float8, ev.observation, ev.checked_at, er.role IS NOT NULL
 		FROM pqr.endpoint e
+		LEFT JOIN pqr.endpoint_role er ON er.endpoint_id = e.id AND er.tenant_id = $1
 		LEFT JOIN pqr.target t ON t.host = e.host AND t.port = e.port AND t.protocol = e.protocol
 		LEFT JOIN pqr.observation_state os ON os.target_id = t.id
 		LEFT JOIN pqr.data_flow df ON df.endpoint_id = e.id AND df.tenant_id = $1
+		LEFT JOIN LATERAL (SELECT he.observation, he.checked_at FROM pqr.handshake_evidence he
+		  WHERE he.supplier_id = e.supplier_id AND he.host = e.host AND he.port = e.port AND he.protocol = e.protocol
+		    AND he.passed AND he.agrees IS NOT FALSE AND he.checked_at <= $3 AND he.checked_at > $3 - interval '45 days'
+		  ORDER BY he.checked_at DESC LIMIT 1) ev ON true
 		WHERE e.supplier_id = $2 AND e.removed_at IS NULL AND (e.tenant_id IS NULL OR e.tenant_id = $1)
 		  AND NOT EXISTS (SELECT 1 FROM pqr.endpoint_exclusion x WHERE x.tenant_id = $1 AND x.endpoint_id = e.id)
-		ORDER BY e.host, e.port, e.protocol, e.tenant_id NULLS FIRST`, tenant, supplier)
+		ORDER BY e.host, e.port, e.protocol, e.tenant_id NULLS FIRST`, tenant, supplier, in.Snapshot.AsOf)
 	if err != nil {
 		return err
 	}
@@ -105,15 +113,16 @@ func buildEndpoints(ctx context.Context, tx *sql.Tx, in *Input, tenant, supplier
 	for rs.Next() {
 		var host, proto, role, attr string
 		var port, originLeg int
-		var declared, edge, browser bool
-		var majority []byte
-		var observed sql.NullTime
+		var declared, edge, browser, confirmed bool
+		var majority, signed []byte
+		var observed, signedAt sql.NullTime
 		var flow sql.NullFloat64
-		if err := rs.Scan(&host, &port, &proto, &role, &attr, &declared, &edge, &browser, &originLeg, &majority, &observed, &flow); err != nil {
+		if err := rs.Scan(&host, &port, &proto, &role, &attr, &declared, &edge, &browser, &originLeg, &majority, &observed, &flow,
+			&signed, &signedAt, &confirmed); err != nil {
 			return err
 		}
 		e := score.Endpoint{ID: EndpointID(host, port, proto), Omega: evidence.Omega(role), Attribution: evidence.Attribution(attr),
-			Declared: declared, Edge: edge, OriginLeg: score.Grade(originLeg), BrowserFacing: browser && proto == "tls"}
+			Declared: declared, Confirmed: confirmed, Edge: edge, OriginLeg: score.Grade(originLeg), BrowserFacing: browser && proto == "tls"}
 		if len(majority) > 0 && observed.Valid {
 			var o monitor.Obs
 			if err := json.Unmarshal(majority, &o); err != nil {
@@ -121,6 +130,15 @@ func buildEndpoints(ctx context.Context, tx *sql.Tx, in *Input, tenant, supplier
 			}
 			if !monitor.Failed(o.Class) && o.KEX != nil {
 				e.KEX, e.Chain, e.ObservedAt = o.KEX, o.Chain, observed.Time
+			}
+		}
+		if e.KEX == nil && len(signed) > 0 && signedAt.Valid {
+			var o monitor.Obs
+			if err := json.Unmarshal(signed, &o); err != nil {
+				return err
+			}
+			if o.KEX != nil {
+				e.KEX, e.Chain, e.ObservedAt = o.KEX, o.Chain, signedAt.Time
 			}
 		}
 		// The same host found by discovery and declared by the buyer is one
@@ -155,15 +173,19 @@ func buildItems(ctx context.Context, tx *sql.Tx, bank *evidence.Bank, in *Input,
 		rubric                    sql.NullFloat64
 		grade                     sql.NullInt64
 		contradicted              bool
+		cmvpStatus                sql.NullString
 	}
 	answers := map[string]ans{}
 	rs, err := tx.QueryContext(ctx, `SELECT a.id::text, a.question_id, a.body, a.not_applicable, a.na_reason, a.no_action, a.dated_at, a.planned_for,
 		a.submitted_at, a.artefact_id::text, g.rubric::float8, g.grade,
 		EXISTS (SELECT 1 FROM pqr.contradiction x WHERE x.answer_id = a.id
-		        AND (x.resolved_at IS NULL OR lower(x.resolution) NOT LIKE 'claim upheld%'))
+		        AND (x.resolved_at IS NULL OR lower(x.resolution) NOT LIKE 'claim upheld%')),
+		c.status
 		FROM pqr.answer a
-		LEFT JOIN LATERAL (SELECT rubric, grade FROM pqr.grade_queue q WHERE q.answer_id = a.id AND q.state = 'graded'
+		LEFT JOIN LATERAL (SELECT rubric, grade, verification_id FROM pqr.grade_queue q WHERE q.answer_id = a.id AND q.state = 'graded'
 		                   ORDER BY graded_at DESC LIMIT 1) g ON true
+		LEFT JOIN pqr.verification v ON v.id = g.verification_id AND v.kind = 'cmvp'
+		LEFT JOIN pqr.cmvp_certificate c ON c.cert = v.cmvp_cert
 		WHERE a.supplier_id = $1 AND a.status = 'submitted'`, supplier)
 	if err != nil {
 		return err
@@ -172,7 +194,7 @@ func buildItems(ctx context.Context, tx *sql.Tx, bank *evidence.Bank, in *Input,
 		var a ans
 		var qid string
 		if err := rs.Scan(&a.id, &qid, &a.body, &a.na, &a.naReason, &a.noAction, &a.dated, &a.planned, &a.submitted, &a.artefact,
-			&a.rubric, &a.grade, &a.contradicted); err != nil {
+			&a.rubric, &a.grade, &a.contradicted, &a.cmvpStatus); err != nil {
 			rs.Close()
 			return err
 		}
@@ -208,6 +230,11 @@ func buildItems(ctx context.Context, tx *sql.Tx, bank *evidence.Bank, in *Input,
 				if a.grade.Valid {
 					it.Grade = score.Grade(a.grade.Int64)
 					it.Rubric = a.rubric.Float64
+				}
+				if a.cmvpStatus.Valid {
+					// Validated-module evidence counts while NIST lists the
+					// certificate as active, and not at all once it does not.
+					it.Kind, it.Active = "module-cert", strings.EqualFold(a.cmvpStatus.String, "active")
 				}
 			}
 			if q.Roadmap && a.planned.Valid && a.grade.Valid {

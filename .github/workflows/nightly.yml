@@ -17,10 +17,11 @@ jobs:
   # Stage 1: ten minutes of fuzzing on each parser the plan names (the
   # normaliser, the certificate-search answer, the transcript parser, the CSV
   # writer), and 2,000 random hierarchies for the classifier. Stage 2 adds the
-  # hello codec's parser (U-03).
+  # hello codec's parser (U-03). Stage 4 adds the signed-handshake checkers
+  # (W-02, W-03) and the passkey verifier.
   fuzz:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 120
     permissions:
       contents: read
     env:
@@ -51,6 +52,9 @@ jobs:
           ./report FuzzCSV
           ./probe/hello FuzzRead
           ./probe/record FuzzVerify
+          ./probe/e4tls FuzzCheck
+          ./probe/sshprobe FuzzCheck
+          ./web/webauthn FuzzParse
           LIST
 
   # Stage 2: the static OpenSSL the prober image carries for V1(b) still

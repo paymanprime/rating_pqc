@@ -53,7 +53,11 @@ func (d *Deps) Impact(ctx context.Context, queueID string, rubric float64, grade
 			if err != nil {
 				return err
 			}
-			before, err := score.Score(in.Snapshot, in.Profile, d.method())
+			m, err := d.methodFor(ctx, tx, t)
+			if err != nil {
+				return err
+			}
+			before, err := score.Score(in.Snapshot, in.Profile, m)
 			if err != nil {
 				return err
 			}
@@ -64,7 +68,7 @@ func (d *Deps) Impact(ctx context.Context, queueID string, rubric float64, grade
 					it.Answered, it.Rubric, it.Grade = true, rubric, score.Grade(grade)
 				}
 			}
-			after, err := score.Score(in.Snapshot, in.Profile, d.method())
+			after, err := score.Score(in.Snapshot, in.Profile, m)
 			if err != nil {
 				return err
 			}

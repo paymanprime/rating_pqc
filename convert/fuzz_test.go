@@ -7,7 +7,8 @@ import (
 )
 
 // FuzzImages: any bytes are identified, and an image is either refused or
-// re-encoded as a PNG within the pixel limit, never a panic.
+// re-encoded as a PNG within the pixel limit, never a panic; text and JSON
+// pass through unchanged, with no pages.
 func FuzzImages(f *testing.F) {
 	f.Add(pngHeader(10, 10))
 	f.Add(pngHeader(100000, 100000))
@@ -21,6 +22,12 @@ func FuzzImages(f *testing.F) {
 		r, err := Convert(context.Background(), b, Options{MaxPixels: 1 << 20})
 		if err != nil {
 			t.Fatal(err)
+		}
+		if r.State == Converted && (ty == Text || ty == JSON) {
+			if len(r.Pages) != 0 || !bytes.Equal(r.Structured, b) {
+				t.Fatalf("%s: structured upload changed", ty)
+			}
+			return
 		}
 		if r.State == Converted {
 			if len(r.Pages) != 1 || !bytes.HasPrefix(r.Pages[0].PNG, []byte("\x89PNG")) {

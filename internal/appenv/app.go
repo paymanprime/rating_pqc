@@ -4,14 +4,24 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"database/sql"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/paymanprime/rating_pqc/agent"
+	"github.com/paymanprime/rating_pqc/evidence"
+	"github.com/paymanprime/rating_pqc/freecheck"
+	"github.com/paymanprime/rating_pqc/internal/jobq"
 	"github.com/paymanprime/rating_pqc/ratings"
 	"github.com/paymanprime/rating_pqc/store"
+	"github.com/paymanprime/rating_pqc/verify/cmvp"
+	"github.com/paymanprime/rating_pqc/verify/e3"
+	"github.com/paymanprime/rating_pqc/verify/e4"
 	"github.com/paymanprime/rating_pqc/web/app"
 )
 
@@ -26,6 +36,10 @@ import (
 //	PQR_MAX_UPLOAD_MB                               default 25
 //	PQR_STAFF_ISSUER, PQR_STAFF_CLIENT_ID, PQR_STAFF_CLIENT_SECRET, PQR_STAFF_EMAILS
 //	                                                the signer's single sign-on; unset turns the staff routes off
+//	PQR_WORKOS_CLIENT_ID                            buyers' single sign-on through WorkOS (the API key is the
+//	                                                secret's workos_api_key); unset turns it off
+//	PQR_REQUIRE_PASSKEYS                            "false" lets owners act without a passkey (development only)
+//	PQR_STAFF_V3_GRADERS                            V3's outside graders: they sign in like signers, to the blind view only
 func (a *App) AppServer(ctx context.Context, insecure bool) (*app.Server, error) {
 	cfg := app.Config{
 		BaseURL:          a.Deps.BaseURL,
@@ -67,6 +81,17 @@ func (a *App) AppServer(ctx context.Context, insecure bool) (*app.Server, error)
 		}
 		return out, err
 	}
+	s.Evidence = a.Evidence()
+	s.RequirePasskeys = Get("PQR_REQUIRE_PASSKEYS") != "false"
+	if id := Get("PQR_WORKOS_CLIENT_ID"); id != "" {
+		if a.Secrets.WorkOS == "" {
+			return nil, errors.New("PQR_WORKOS_CLIENT_ID is set but the secret has no workos_api_key")
+		}
+		s.SSO = &app.SSO{ClientID: id, Secret: a.Secrets.WorkOS, LookupTXT: net.DefaultResolver.LookupTXT}
+	}
+	if s.Exports, err = a.Exports(); err != nil {
+		return nil, err
+	}
 	dsn, err := GraderDSN()
 	if err != nil {
 		return nil, err
@@ -86,11 +111,97 @@ func (a *App) AppServer(ctx context.Context, insecure bool) (*app.Server, error)
 				allowed[e] = true
 			}
 		}
+		// Stage 4: V3's outside graders sign in like signers and may use
+		// only the blind-grading view.
+		s.V3Graders = map[string]bool{}
+		for _, e := range strings.Split(Get("PQR_STAFF_V3_GRADERS"), ",") {
+			if e = strings.ToLower(strings.TrimSpace(e)); e != "" {
+				allowed[e], s.V3Graders[e] = true, true
+			}
+		}
 		s.Staff = &app.StaffAuth{Issuer: Get("PQR_STAFF_ISSUER"), ClientID: Get("PQR_STAFF_CLIENT_ID"),
 			ClientSecret: os.Getenv("PQR_STAFF_CLIENT_SECRET"), RedirectURL: cfg.BaseURL + "/staff/callback",
 			Allowed: allowed, Key: derive(a.Secrets.CSRFKey, "staff-session"), Insecure: insecure}
 	}
 	return s, nil
+}
+
+// Evidence is the signed-handshake side (Stage 4): uploads are kept in the
+// results bucket under evidence/, a passing record re-scores the supplier,
+// and the global flag signed_handshake turns it on.
+//
+//	PQR_EVIDENCE_IMAGE   the container image by digest, for the command line suppliers run
+func (a *App) Evidence() *app.Evidence {
+	db := a.Deps.DB
+	svc := &e4.Service{DB: db, Rescore: func(ctx context.Context, tx *sql.Tx, supplier string) error {
+		_, err := jobq.Insert(ctx, tx, ratings.KindRescoreSupplier, "e4:"+supplier+":"+fmt.Sprint(time.Now().Unix()/60),
+			ratings.SupplierArgs{Supplier: supplier}, time.Time{})
+		return err
+	}}
+	if b := Get("PQR_RESULTS_BUCKET"); b != "" {
+		bucket := Bucket{a.AWS, b}
+		svc.Store = func(ctx context.Context, k string, body []byte) error {
+			return bucket.Put(ctx, k, "application/json", body)
+		}
+	}
+	return &app.Evidence{Service: svc, Image: Get("PQR_EVIDENCE_IMAGE"), Upload: strings.TrimSuffix(a.Deps.BaseURL, "/") + "/evidence/v1/records",
+		On: func(ctx context.Context) (bool, error) { return freecheck.BoolFlag(ctx, db, "signed_handshake") }}
+}
+
+// Verifiers is the E3 side (Stage 4): structured uploads are read from the
+// converted bucket, certificate pages are fetched from NIST, a grade that
+// would move a buyer's band waits for the signer, and an applied grade
+// re-scores the supplier.
+//
+//	PQR_CONVERTED_BUCKET   the sandbox's output, read for structured/<artefact>
+//	PQR_CMVP_MIRROR        the unofficial mirror for the cross-check; "-" turns it off
+func (a *App) Verifiers() *e3.Service {
+	db := a.Deps.DB
+	rd := &ratings.Deps{DB: db}
+	svc := &e3.Service{DB: db, Log: a.Log,
+		CMVP: &cmvp.Client{Mirror: Get("PQR_CMVP_MIRROR")},
+		Moves: func(ctx context.Context, queueID string, rubric float64, grade int) (bool, error) {
+			cs, err := rd.Impact(ctx, queueID, rubric, grade)
+			return len(cs) > 0, err
+		},
+		Rescore: func(ctx context.Context, tx *sql.Tx, supplier string) error {
+			_, err := jobq.Insert(ctx, tx, ratings.KindRescoreSupplier, "e3:"+supplier+":"+fmt.Sprint(time.Now().Unix()/60),
+				ratings.SupplierArgs{Supplier: supplier}, time.Time{})
+			return err
+		}}
+	if b := Get("PQR_CONVERTED_BUCKET"); b != "" {
+		svc.Get = Bucket{a.AWS, b}.Get
+	} else {
+		svc.Get = func(context.Context, string) ([]byte, error) {
+			return nil, errors.New("PQR_CONVERTED_BUCKET is not set")
+		}
+	}
+	return svc
+}
+
+// Agent is the extraction agent (Stage 4), or nil until a model is
+// configured: the bake-off chooses it, under zero-data-retention terms.
+//
+//	PQR_MODEL_API     messages or chat (the API's wire format)
+//	PQR_MODEL_URL     the model API's https address
+//	PQR_MODEL_NAME    the model
+//	PQR_MODEL_KEY     its key (from Secrets Manager)
+func (a *App) Agent() *agent.Service {
+	api, url, name, key := Get("PQR_MODEL_API"), Get("PQR_MODEL_URL"), Get("PQR_MODEL_NAME"), os.Getenv("PQR_MODEL_KEY")
+	if api == "" || url == "" || name == "" || key == "" {
+		return nil
+	}
+	svc := &agent.Service{DB: a.Deps.DB, Log: a.Log, Bank: evidence.Default(),
+		Model: &agent.HTTPModel{API: api, URL: url, Model: name, Key: key},
+		On:    func(ctx context.Context) (bool, error) { return freecheck.BoolFlag(ctx, a.Deps.DB, "agent") }}
+	if b := Get("PQR_CONVERTED_BUCKET"); b != "" {
+		svc.Get = Bucket{a.AWS, b}.Get
+	} else {
+		svc.Get = func(context.Context, string) ([]byte, error) {
+			return nil, errors.New("PQR_CONVERTED_BUCKET is not set")
+		}
+	}
+	return svc
 }
 
 // derive gives each use of a secret key its own key.

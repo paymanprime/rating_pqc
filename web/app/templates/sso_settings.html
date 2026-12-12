@@ -1,0 +1,21 @@
+{{template "head" .}}
+{{$d := .Data}}
+<h1>Single sign-on</h1>
+<p>People sign in through your identity provider, by SAML or OIDC, via our broker. On first sign-in we make their account, with the role their group names; a group we do not know gives the connection's default role. Sign-in is refused for an email domain you have not verified here.</p>
+<h2>Connections</h2>
+<table class="list"><tr><th>Connection</th><th>Organisation</th><th>Groups and roles</th><th>Default role</th><th>State</th></tr>
+{{range $d.Connections}}<tr><td><code>{{.ID}}</code></td><td><code>{{.Organization}}</code></td><td><code>{{.Groups}}</code></td><td>{{.DefaultRole}}</td><td>{{if .Disabled.Valid}}off{{else}}on{{end}}</td></tr>
+{{else}}<tr><td colspan="5">No connection yet. Ask us to set one up: we send you a link to configure your identity provider.</td></tr>{{end}}
+</table>
+<h2>Email domains</h2>
+<form method="post" action="/app/settings/sso/domains" class="row">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>Domain <input name="domain" required maxlength="253" placeholder="example.com"></label>
+<button>Add</button>
+</form>
+<table class="list"><tr><th>Domain</th><th>TXT record to publish</th><th>State</th></tr>
+{{range $d.Domains}}<tr><td>{{.Domain}}</td><td><code>{{verifyname .Domain}}</code> TXT <code>{{.Token}}</code></td>
+<td>{{if .Verified.Valid}}verified {{date .Verified}}{{else}}<form method="post" action="/app/settings/sso/domains/verify" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="domain" value="{{.Domain}}"><button class="link">Verify now</button></form>{{end}}</td></tr>
+{{else}}<tr><td colspan="3">No domains yet.</td></tr>{{end}}
+</table>
+{{template "foot" .}}

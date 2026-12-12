@@ -1,0 +1,8 @@
+{{template "head" .}}
+<h1>Blind grading (V3)</h1>
+<p>Each pair is a claim and its evidence from the grading queue. Grade it as you would in the queue. You do not see the original grade, the agent's suggestions or the other grader's grade, and your grade is final once saved.</p>
+<table class="list"><tr><th>Run</th><th>Pairs</th><th>You have graded</th><th></th></tr>
+{{range .Data}}<tr><td>{{.Run}}</td><td>{{.Pairs}}</td><td>{{.Mine}}</td><td>{{if .Next}}<a href="/staff/v3/pairs/{{.Next}}">Grade the next pair</a>{{else}}done{{end}}</td></tr>
+{{else}}<tr><td colspan="4">No run has been drawn.</td></tr>{{end}}
+</table>
+{{template "foot" .}}

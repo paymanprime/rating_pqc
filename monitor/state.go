@@ -232,14 +232,21 @@ func Recompute(ctx context.Context, tx *sql.Tx, target int64, now time.Time) err
 // enrichTLS adds P4's and P2's latest findings to a TLS majority.
 func enrichTLS(ctx context.Context, tx *sql.Tx, target int64, now time.Time, major *Obs) error {
 	var supported sql.NullBool
-	err := tx.QueryRowContext(ctx, `SELECT (detail->'facts'->>'pq_supported')::boolean FROM pqr.observation
-		WHERE target_id = $1 AND probe = 'P4' AND outcome = 'ok' AND at > $2 ORDER BY at DESC LIMIT 1`, target, now.Add(-14*24*time.Hour)).Scan(&supported)
+	var answers []byte
+	err := tx.QueryRowContext(ctx, `SELECT (detail->'facts'->>'pq_supported')::boolean, detail->'facts'->'p4' FROM pqr.observation
+		WHERE target_id = $1 AND probe = 'P4' AND outcome = 'ok' AND at > $2 ORDER BY at DESC LIMIT 1`, target, now.Add(-14*24*time.Hour)).Scan(&supported, &answers)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
 	if supported.Valid && supported.Bool {
 		major.KEX.PQSupported = true
 		major.Summary += "; a hybrid is supported when offered"
+	}
+	if len(answers) > 0 && string(answers) != "null" {
+		if major.Facts == nil {
+			major.Facts = map[string]any{}
+		}
+		major.Facts["p4"] = json.RawMessage(answers)
 	}
 	rs, err := tx.QueryContext(ctx, `SELECT DISTINCT ON (key) key, value FROM pqr.observation, jsonb_each(detail->'facts'->'p2')
 		WHERE target_id = $1 AND probe = 'P2' AND at > $2 ORDER BY key, at DESC`, target, now.Add(-14*24*time.Hour))
@@ -264,6 +271,36 @@ func enrichTLS(ctx context.Context, tx *sql.Tx, target int64, now time.Time, maj
 	}
 	return rs.Err()
 }
+
+// Reprobe asks every region to probe a target again now, with the probe that
+// sets its state; TLS keeps the handshake record (Stage 4: a dispute's
+// re-measurement). It returns the target, or sql.ErrNoRows if nothing
+// monitors the endpoint. The table's key allows one such re-probe per
+// region and day.
+func Reprobe(ctx context.Context, tx *sql.Tx, host string, port int, protocol string, now time.Time) (int64, error) {
+	var target int64
+	if err := tx.QueryRowContext(ctx, `SELECT id FROM pqr.target WHERE host = $1 AND port = $2 AND protocol = $3`, host, port, protocol).Scan(&target); err != nil {
+		return 0, err
+	}
+	probe, ok := classProbe[protocol]
+	if !ok {
+		return 0, fmt.Errorf("monitor: no probe for %s", protocol)
+	}
+	arg := ""
+	if probe == "P1a" {
+		arg = probemsg.ArgRecord
+	}
+	for _, r := range sched.Regions {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO pqr.mon_job (target_id, day, probe, region, arg, at, conns, reprobe)
+			VALUES ($1, $2::date, $3, $4, $5, $6, 1, true) ON CONFLICT DO NOTHING`, target, now.UTC().Format("2006-01-02"), probe, r, arg, now); err != nil {
+			return 0, err
+		}
+	}
+	return target, nil
+}
+
+// ClassProbe names the probe whose observations set a protocol's state.
+func ClassProbe(protocol string) string { return classProbe[protocol] }
 
 // reprobe asks the two regions other than the one that saw the change to
 // probe again now. The table's key allows one re-probe per region, probe and

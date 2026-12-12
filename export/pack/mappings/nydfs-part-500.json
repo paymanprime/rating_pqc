@@ -1,0 +1,16 @@
+{
+ "id": "nydfs-part-500",
+ "title": "New York DFS Cybersecurity Regulation, 23 NYCRR Part 500 (as amended November 2023)",
+ "version": "0.1.0",
+ "status": "draft: written for review with counsel; not approved",
+ "source": "https://www.dfs.ny.gov/industry_guidance/cybersecurity",
+ "notice": "This mapping shows where in the pack a supervisor will find evidence relevant to a provision. It does not state or imply compliance with it.",
+ "requirements": [
+  {"ref": "500.11", "topic": "Third-party service provider security policy", "parts": ["triage", "evidence", "actions"],
+   "note": "The triage list ranks each supplier; the evidence index lists what each rating rests on; open actions list what is outstanding."},
+  {"ref": "500.15", "topic": "Encryption of nonpublic information", "parts": ["evidence", "triage"],
+   "note": "Observed key establishment and certificate chains for each supplier endpoint, and the suppliers' graded answers on cryptography."},
+  {"ref": "500.9", "topic": "Risk assessment", "parts": ["method", "portfolio", "triage"],
+   "note": "The method summary states how ratings are computed; the portfolio figures and triage list give the results as of the pack's date."}
+ ]
+}

@@ -20,6 +20,7 @@ import (
 	"github.com/paymanprime/rating_pqc/probe/mailprobe"
 	"github.com/paymanprime/rating_pqc/probe/oidcprobe"
 	"github.com/paymanprime/rating_pqc/probe/probemsg"
+	"github.com/paymanprime/rating_pqc/probe/record"
 	"github.com/paymanprime/rating_pqc/probe/sshprobe"
 	"github.com/paymanprime/rating_pqc/probe/tlsconfig"
 	"github.com/paymanprime/rating_pqc/probe/tlsprobe"
@@ -127,9 +128,29 @@ func (p *Prober) runMonitor(ctx context.Context, g probemsg.Group, r *probemsg.R
 				fail(tlsprobe.ConnectTimeout, err)
 				break
 			}
-			res := tp.Run(ctx, probeByName(j.Probe), target)
+			var res tlsprobe.Result
+			var capture *tlsprobe.Capture
+			if j.Arg == probemsg.ArgRecord && j.Probe == "P1a" {
+				res, capture = tp.RunRecorded(ctx, probeByName(j.Probe), target)
+			} else {
+				res = tp.Run(ctx, probeByName(j.Probe), target)
+			}
 			release()
 			o.TLS, o.Outcome = tlsObs(res), res.Outcome
+			if capture != nil {
+				rec := &record.Record{
+					Target:   record.Target{Host: m.Host, Addr: m.Addr, Port: m.Port, Region: p.Region, ProberVersion: Version, ObservedAt: res.StartedAt},
+					Claim:    record.Claim{Group: res.CurveID, Version: res.Version, Chain: record.ChainFingerprint(res.Chain)},
+					ToServer: capture.ToServer, ToClient: capture.ToClient, KeyLog: capture.KeyLog,
+				}
+				if b, digest, err := rec.Encode(); err != nil {
+					p.log().Warn("record not encoded", "err", err)
+				} else if err := p.Store.PutRecord(ctx, record.Key(record.KindR1, digest), b); err != nil {
+					p.log().Warn("record not stored", "err", err)
+				} else {
+					o.TLS.RecordDigest = digest
+				}
+			}
 		case codecprobe.JobP4, "P6":
 			jobs := []string{j.Probe}
 			if j.Probe == "P6" {

@@ -60,6 +60,7 @@ type Secrets struct {
 	CSRFKey     []byte `json:"csrf_key"`  // base64
 	Turnstile   string `json:"turnstile_secret"`
 	CertSpotter string `json:"certspotter_api_key"`
+	WorkOS      string `json:"workos_api_key,omitempty"` // Stage 4: single sign-on through the broker
 }
 
 // LoadSecrets reads PQR_APP_SECRET_ID (Secrets Manager) or, for local
@@ -385,6 +386,25 @@ func (a *App) Close() {
 	if a.Deps != nil && a.Deps.DB != nil {
 		a.Deps.DB.Close()
 	}
+}
+
+// LoadAgent assembles the extraction agent's few dependencies (Stage 4):
+// the database as pqr_app and an AWS client for the converted bucket. It
+// reads no application secret: the agent holds nothing it does not need.
+func LoadAgent(ctx context.Context, log *slog.Logger) (*App, error) {
+	if err := Require("AWS_REGION", "PQR_BASE_URL"); err != nil {
+		return nil, err
+	}
+	c := awsapi.NewClient(Get("AWS_REGION"))
+	dsn, err := DSN(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	db, err := store.Open(ctx, dsn)
+	if err != nil {
+		return nil, fmt.Errorf("database: %w", err)
+	}
+	return &App{AWS: c, Log: log, Deps: &freecheck.Deps{DB: db, BaseURL: Get("PQR_BASE_URL"), Log: log}}, nil
 }
 
 // Load assembles the dependencies. The web service needs fewer of them;

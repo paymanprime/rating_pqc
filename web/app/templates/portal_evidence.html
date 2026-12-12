@@ -1,0 +1,43 @@
+{{template "head" .}}
+{{$d := .Data}}
+<h1>Verified evidence</h1>
+<p>Evidence that code checks before it counts. A CBOM, a configuration export or a validated-module certificate number given with an answer is checked against what our probes observe (grade E3). For an endpoint we cannot reach, you can prove what it negotiates: run our evidence container inside your network against a one-time challenge, and the server's own key signs the handshake (grade E4). Each result is labelled "{{$d.Label}}".</p>
+{{if $d.Off}}<p class="notice">Signed-handshake evidence is not switched on yet.</p>{{else}}
+<h2>Prove an endpoint</h2>
+<form method="post" action="/portal/evidence/challenges" class="row">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>Protocol <select name="protocol"><option value="tls">TLS</option><option value="ssh">SSH</option></select></label>
+<label>Host <input name="host" required maxlength="253" placeholder="sftp.example.com" list="known"></label>
+<label>Port <input name="port" inputmode="numeric" maxlength="5" placeholder="443 or 22"></label>
+<button>Issue a challenge</button>
+</form>
+<datalist id="known">{{range $d.Endpoints}}<option value="{{.}}">{{end}}</datalist>
+<p>A challenge lasts 24 hours and can be used once. The container connects only to the endpoint and to our upload address; it stops before any application data exists. Its source and image digest are published with the method.</p>
+<h2>Challenges</h2>
+<table class="list"><tr><th>Endpoint</th><th>Protocol</th><th>State</th><th>Run</th></tr>
+{{range $d.Challenges}}<tr><td>{{.Endpoint}}{{if .ByBuyer}} (asked by a buyer){{end}}</td><td>{{.Protocol}}</td>
+<td>{{if .Used}}used{{else if .Command}}open until {{.Expires.UTC.Format "2 Jan 15:04 UTC"}}{{else}}expired{{end}}</td>
+<td>{{if .Command}}<code>{{.Command}}</code>{{end}}</td></tr>
+{{else}}<tr><td colspan="4">No challenges yet.</td></tr>{{end}}
+</table>
+<h2>Upload a record file</h2>
+<form method="post" action="/portal/evidence/records" enctype="multipart/form-data" class="row">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>Record (from <code>-out</code>) <input type="file" name="record" required accept="application/json"></label>
+<button>Check it</button>
+</form>
+{{end}}
+<h2>Signed-handshake results</h2>
+<table class="list"><tr><th>When</th><th>Endpoint</th><th>Result</th><th>Outside probes</th></tr>
+{{range $d.Evidence}}<tr><td>{{.At.UTC.Format "2 Jan 2006 15:04"}}</td><td>{{.Endpoint}} ({{.Protocol}})</td>
+<td>{{if .Passed}}E4: {{.KEX}}{{if .HostKey}}, host key {{.HostKey}}{{end}}{{else}}refused: {{.Reason}}{{end}}</td>
+<td>{{if .Agrees.Valid}}{{if .Agrees.Bool}}agree{{else}}disagree{{end}}{{else}}cannot reach it{{end}}</td></tr>
+{{else}}<tr><td colspan="4">None yet.</td></tr>{{end}}
+</table>
+<h2>Checked documents</h2>
+<table class="list"><tr><th>When</th><th>Question</th><th>Checked</th><th>Result</th></tr>
+{{range $d.Verified}}<tr><td>{{.At.UTC.Format "2 Jan 2006"}}</td><td>{{.Question}}</td><td>{{.Kind}}</td>
+<td>{{if .Passed}}E{{.Grade.Int64}}{{else}}not verified{{end}}: {{.Summary}}</td></tr>
+{{else}}<tr><td colspan="4">None yet.</td></tr>{{end}}
+</table>
+{{template "foot" .}}

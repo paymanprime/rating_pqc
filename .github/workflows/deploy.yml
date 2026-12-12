@@ -28,14 +28,14 @@ jobs:
       matrix:
         include:
           - stack: app
-            images: '["refdata","denylist","ctsmoke","certrenew","web","worker","admin"]'
+            images: '["refdata","denylist","ctsmoke","certrenew","web","worker","admin","agent","packsigner"]'
           # Stage 3: staging is the app stack in the staging account, in the
           # "staging" workspace, with the same images; it is applied first.
           - stack: staging
             dir: app
             account: staging
             workspace: staging
-            images: '["refdata","denylist","ctsmoke","certrenew","web","worker","admin"]'
+            images: '["refdata","denylist","ctsmoke","certrenew","web","worker","admin","agent","packsigner"]'
           - stack: probe
             images: '["responder","certrenew","prober","lab"]'
           - stack: sandbox

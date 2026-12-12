@@ -445,3 +445,48 @@ func (c *Client) SendEmail(ctx context.Context, e Email) (string, error) {
 	}
 	return out.MessageID, nil
 }
+
+// ---------------------------------------------------------------- KMS ML-DSA and Lambda (Stage 4)
+
+// KMSSign signs msg with a KMS key: for ML-DSA, messageType EXTERNAL_MU (a
+// 64-byte mu) or RAW, and algorithm ML_DSA_SHAKE_256.
+func (c *Client) KMSSign(ctx context.Context, keyID string, msg []byte, messageType, algorithm string) ([]byte, error) {
+	var out struct{ Signature []byte }
+	err := c.jsonCall(ctx, "kms", "1.1", "TrentService.Sign", map[string]any{
+		"KeyId": keyID, "Message": msg, "MessageType": messageType, "SigningAlgorithm": algorithm,
+	}, &out)
+	if err == nil && len(out.Signature) == 0 {
+		err = errors.New("awsapi: KMS returned an empty signature")
+	}
+	return out.Signature, err
+}
+
+// KMSPublicKey returns a key's public half (DER SubjectPublicKeyInfo) and spec.
+func (c *Client) KMSPublicKey(ctx context.Context, keyID string) ([]byte, string, error) {
+	var out struct {
+		PublicKey []byte
+		KeySpec   string
+	}
+	err := c.jsonCall(ctx, "kms", "1.1", "TrentService.GetPublicKey", map[string]any{"KeyId": keyID}, &out)
+	return out.PublicKey, out.KeySpec, err
+}
+
+// Invoke calls a Lambda function synchronously and returns its response. A
+// function error (X-Amz-Function-Error) is an error.
+func (c *Client) Invoke(ctx context.Context, function string, payload []byte) ([]byte, error) {
+	hdr := http.Header{}
+	hdr.Set("Content-Type", "application/json")
+	hdr.Set("X-Amz-Invocation-Type", "RequestResponse")
+	resp, b, err := c.do(ctx, "lambda", c.Region, http.MethodPost,
+		c.endpoint("lambda", c.Region)+"/2015-03-31/functions/"+url.PathEscape(function)+"/invocations", hdr, payload)
+	if err != nil {
+		return nil, err
+	}
+	if fe := resp.Header.Get("X-Amz-Function-Error"); fe != "" {
+		if len(b) > 500 {
+			b = b[:500]
+		}
+		return nil, fmt.Errorf("awsapi: lambda %s: %s: %s", function, fe, b)
+	}
+	return b, nil
+}

@@ -86,8 +86,9 @@ func run(log *slog.Logger) error {
 	}
 	rt := &ratings.Deps{DB: d.DB, Mail: ev.Mail, BaseURL: d.BaseURL, Log: log}
 	rt.Register(q)
+	more := stage4(app, q, ev.Mail, log)
 
-	go schedule(ctx, d, ev, mon, rt, log)
+	go schedule(ctx, d, ev, mon, rt, log, more...)
 	go consumeEvents(ctx, app, mon, log)
 	if queue := appenv.Get("PQR_SES_EVENTS_QUEUE"); queue != "" {
 		go consume(ctx, app, log, queue, func(body []byte) error {
@@ -124,10 +125,11 @@ func run(log *slog.Logger) error {
 
 // schedule enqueues the periodic jobs. Every worker does this; the job keys
 // (the minute, the hour, the day) make each run happen once.
-func schedule(ctx context.Context, d *freecheck.Deps, ev *evidence.Deps, mon *monitor.Deps, rt *ratings.Deps, log *slog.Logger) {
+func schedule(ctx context.Context, d *freecheck.Deps, ev *evidence.Deps, mon *monitor.Deps, rt *ratings.Deps, log *slog.Logger,
+	more ...func(context.Context) error) {
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
-	fs := []func(context.Context) error{d.ScheduleWatchdog, d.ScheduleCanary, d.SchedulePurge, ev.ScheduleCampaigns, rt.Schedule}
+	fs := append([]func(context.Context) error{d.ScheduleWatchdog, d.ScheduleCanary, d.SchedulePurge, ev.ScheduleCampaigns, rt.Schedule}, more...)
 	if mon != nil {
 		fs = append(fs, mon.Schedule)
 	}

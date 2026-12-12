@@ -3,6 +3,7 @@ package score
 import (
 	"crypto/sha256"
 	"encoding/binary"
+	"fmt"
 	"math"
 	"math/bits"
 	"math/rand/v2"
@@ -26,6 +27,9 @@ type Method struct {
 	PLo, PHi  float64    // percentiles
 	Bands     []BandEdge // descending
 	RhoContra float64    // reliability of other claims on a contradicted artefact
+	// DiscoveredOmega caps the role weight of an endpoint discovery found
+	// until a buyer confirms its role (method 1.0); 0 means no cap (0.9).
+	DiscoveredOmega float64
 }
 
 type BandEdge struct {
@@ -56,6 +60,35 @@ func Method09() Method {
 		Bands:     []BandEdge{{80, "A"}, {65, "B"}, {50, "C"}, {35, "D"}, {math.Inf(-1), "E"}},
 		RhoContra: 0.5,
 	}
+}
+
+// SigmaR10 is method 1.0's grader spread. 0.15 stands until V3 measures it
+// (sigma_r = sd(r1 - r2) / sqrt 2 over 200 blind pairs); the measured value
+// is published with the method and replaces this one before release, as a
+// new method version if any rating has used 1.0.0.
+const SigmaR10 = 0.15
+
+// Method10 is version 1.0 (Stage 4 plan, "Method paper 1.0"): 0.9's
+// structure and constants, with discovered endpoints at role weight 0.3 at
+// most until a buyer confirms their role, and the score shown as an observed
+// and an attested part.
+func Method10() Method {
+	m := Method09()
+	m.Version = "1.0.0"
+	m.SigmaR = SigmaR10
+	m.DiscoveredOmega = 0.3
+	return m
+}
+
+// LookupMethod returns a method by the version a rating names, so a stored
+// rating recomputes under the method it was made with.
+func LookupMethod(version string) (Method, error) {
+	for _, m := range []Method{Method09(), Method10()} {
+		if m.Version == version {
+			return m, nil
+		}
+	}
+	return Method{}, fmt.Errorf("score: no method %q in this build", version)
 }
 
 // kindFor gives the default freshness type of an item from its grade.

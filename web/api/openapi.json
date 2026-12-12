@@ -1,0 +1,2142 @@
+{
+ "openapi": "3.1.0",
+ "info": {
+  "title": "PQC supplier ratings API",
+  "version": "1.0.0",
+  "description": "The REST API of the PQC supplier ratings service. It runs the same code as the web application. Authenticate with an API key (Authorization: Bearer pqr_<24 hex>_<43 base64url>), made by an owner in Settings. A read key may read; a write key may also change, and acts as an analyst. Limits apply per key and per tenant, with a lower one for bulk import; a 429 response says how long to wait. Webhooks are described under webhooks.",
+  "contact": {
+   "name": "PQC supplier ratings",
+   "url": "https://pqr.example"
+  }
+ },
+ "servers": [
+  {
+   "url": "https://pqr.example"
+  }
+ ],
+ "security": [
+  {
+   "apiKey": []
+  }
+ ],
+ "paths": {
+  "/api/v1/openapi.json": {
+   "get": {
+    "operationId": "getSpecification",
+    "summary": "This document.",
+    "security": [],
+    "responses": {
+     "200": {
+      "description": "The OpenAPI document.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/suppliers": {
+   "get": {
+    "operationId": "listSuppliers",
+    "summary": "The suppliers on your list, each with its current rating (findings omitted).",
+    "x-scope": "read",
+    "responses": {
+     "200": {
+      "description": "The list.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "suppliers"
+         ],
+         "properties": {
+          "suppliers": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Rating"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "No valid API key.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "The key lacks the scope, or the API is off for the organisation.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Too many requests; see Retry-After.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      },
+      "headers": {
+       "Retry-After": {
+        "schema": {
+         "type": "integer"
+        },
+        "description": "Seconds to wait."
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/suppliers:import": {
+   "post": {
+    "operationId": "importSuppliers",
+    "summary": "Bulk import from CSV (the import template's columns: name, domain, tier, endpoints, service) or JSON. Adds or updates suppliers on your list, declares their endpoints and starts discovery.",
+    "x-scope": "write",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "text/csv": {
+       "schema": {
+        "type": "string"
+       }
+      },
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ImportRequest"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "What the import did, and the lines it refused.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ImportResult"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "The request is malformed.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "413": {
+      "description": "The body is too large.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "415": {
+      "description": "The body's media type is not accepted.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "The request was understood but cannot be done; the message says why.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "No valid API key.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "The key lacks the scope, or the API is off for the organisation.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Too many requests; see Retry-After.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      },
+      "headers": {
+       "Retry-After": {
+        "schema": {
+         "type": "integer"
+        },
+        "description": "Seconds to wait."
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/suppliers/{id}/rating": {
+   "get": {
+    "operationId": "getRating",
+    "summary": "A supplier's current rating with interval, coverage, band, triage class, and method and profile versions.",
+    "x-scope": "read",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The rating.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Rating"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "No such object, or the key may not see it.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "No valid API key.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "The key lacks the scope, or the API is off for the organisation.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Too many requests; see Retry-After.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      },
+      "headers": {
+       "Retry-After": {
+        "schema": {
+         "type": "integer"
+        },
+        "description": "Seconds to wait."
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/suppliers/{id}/findings": {
+   "get": {
+    "operationId": "getFindings",
+    "summary": "A supplier's findings, with references to the evidence on file.",
+    "x-scope": "read",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The findings and evidence.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/FindingsFile"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "No such object, or the key may not see it.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "No valid API key.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "The key lacks the scope, or the API is off for the organisation.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Too many requests; see Retry-After.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      },
+      "headers": {
+       "Retry-After": {
+        "schema": {
+         "type": "integer"
+        },
+        "description": "Seconds to wait."
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/relationships/{id}/endpoints": {
+   "post": {
+    "operationId": "declareEndpoints",
+    "summary": "Declare data-flow endpoints on a supplier on your list. The id is the supplier's.",
+    "x-scope": "write",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DeclareRequest"
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "The endpoints declared.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DeclareResult"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "The request is malformed.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "No such object, or the key may not see it.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "415": {
+      "description": "The body's media type is not accepted.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "The request was understood but cannot be done; the message says why.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "No valid API key.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "The key lacks the scope, or the API is off for the organisation.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Too many requests; see Retry-After.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      },
+      "headers": {
+       "Retry-After": {
+        "schema": {
+         "type": "integer"
+        },
+        "description": "Seconds to wait."
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/campaigns": {
+   "post": {
+    "operationId": "startCampaigns",
+    "summary": "Start evidence campaigns: one request per supplier contact, sent at 09:00 on the day in the contact's time zone. The questions asked follow each supplier's tier.",
+    "x-scope": "write",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CampaignsRequest"
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "The campaigns scheduled.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CampaignsResult"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "The request is malformed.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "No such object, or the key may not see it.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "415": {
+      "description": "The body's media type is not accepted.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "The request was understood but cannot be done; the message says why.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "No valid API key.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "The key lacks the scope, or the API is off for the organisation.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Too many requests; see Retry-After.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      },
+      "headers": {
+       "Retry-After": {
+        "schema": {
+         "type": "integer"
+        },
+        "description": "Seconds to wait."
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/exports/regulator-pack": {
+   "get": {
+    "operationId": "getRegulatorPack",
+    "summary": "The signed regulator pack as of a date. If one is ready, the bundle; if it is being built, its state (202). With a write key, a pack not yet asked for is queued.",
+    "x-scope": "read",
+    "parameters": [
+     {
+      "name": "as_of",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "date"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The bundle: the files, README.txt and manifest.signed.json.",
+      "headers": {
+       "PQR-Manifest-SHA256": {
+        "schema": {
+         "type": "string"
+        }
+       }
+      },
+      "content": {
+       "application/zip": {
+        "schema": {
+         "type": "string",
+         "contentMediaType": "application/zip"
+        }
+       }
+      }
+     },
+     "202": {
+      "description": "Being built; poll the Location.",
+      "headers": {
+       "Location": {
+        "schema": {
+         "type": "string"
+        }
+       },
+       "Retry-After": {
+        "schema": {
+         "type": "integer"
+        }
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ExportStatus"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "The request is malformed.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "No such object, or the key may not see it.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "The request was understood but cannot be done; the message says why.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "No valid API key.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "The key lacks the scope, or the API is off for the organisation.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Too many requests; see Retry-After.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      },
+      "headers": {
+       "Retry-After": {
+        "schema": {
+         "type": "integer"
+        },
+        "description": "Seconds to wait."
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/exports/{id}": {
+   "get": {
+    "operationId": "getExport",
+    "summary": "A pack's state.",
+    "x-scope": "read",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The state.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ExportStatus"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "No such object, or the key may not see it.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "No valid API key.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "The key lacks the scope, or the API is off for the organisation.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Too many requests; see Retry-After.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      },
+      "headers": {
+       "Retry-After": {
+        "schema": {
+         "type": "integer"
+        },
+        "description": "Seconds to wait."
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/exports/{id}/pack.zip": {
+   "get": {
+    "operationId": "downloadExport",
+    "summary": "A ready pack's bundle.",
+    "x-scope": "read",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The bundle.",
+      "headers": {
+       "PQR-Manifest-SHA256": {
+        "schema": {
+         "type": "string"
+        }
+       }
+      },
+      "content": {
+       "application/zip": {
+        "schema": {
+         "type": "string",
+         "contentMediaType": "application/zip"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "No such object, or the key may not see it.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "No valid API key.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "The key lacks the scope, or the API is off for the organisation.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Too many requests; see Retry-After.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      },
+      "headers": {
+       "Retry-After": {
+        "schema": {
+         "type": "integer"
+        },
+        "description": "Seconds to wait."
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "webhooks": {
+  "rating.changed": {
+   "post": {
+    "operationId": "webhook_rating_changed",
+    "summary": "Sent when a supplier's band changes or its score moves by 0.1 or more. Retried with backoff for 24 hours until a 2xx answer.",
+    "parameters": [
+     {
+      "name": "PQR-Signature",
+      "in": "header",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "t=<unix seconds>,id=<delivery>,v1=<hex HMAC-SHA256(key, t + \".\" + id + \".\" + body)>, where the key is the webhook secret's 32 bytes (shown once, hex-encoded, when the webhook is made or its secret rotated). During a rotation two v1 values are sent for 24 hours; accept either. Refuse a timestamp more than five minutes away, an id already seen (keep ids ten minutes), and any id holding characters other than letters, digits, _ and -."
+     },
+     {
+      "name": "PQR-Event",
+      "in": "header",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "allOf": [
+         {
+          "$ref": "#/components/schemas/Envelope"
+         },
+         {
+          "type": "object",
+          "properties": {
+           "data": {
+            "$ref": "#/components/schemas/RatingChanged"
+           }
+          }
+         }
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Received. Any 2xx stops the retries."
+     }
+    }
+   }
+  },
+  "triage.changed": {
+   "post": {
+    "operationId": "webhook_triage_changed",
+    "summary": "Sent when a supplier's triage class changes. Retried with backoff for 24 hours until a 2xx answer.",
+    "parameters": [
+     {
+      "name": "PQR-Signature",
+      "in": "header",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "t=<unix seconds>,id=<delivery>,v1=<hex HMAC-SHA256(key, t + \".\" + id + \".\" + body)>, where the key is the webhook secret's 32 bytes (shown once, hex-encoded, when the webhook is made or its secret rotated). During a rotation two v1 values are sent for 24 hours; accept either. Refuse a timestamp more than five minutes away, an id already seen (keep ids ten minutes), and any id holding characters other than letters, digits, _ and -."
+     },
+     {
+      "name": "PQR-Event",
+      "in": "header",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "allOf": [
+         {
+          "$ref": "#/components/schemas/Envelope"
+         },
+         {
+          "type": "object",
+          "properties": {
+           "data": {
+            "$ref": "#/components/schemas/TriageChanged"
+           }
+          }
+         }
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Received. Any 2xx stops the retries."
+     }
+    }
+   }
+  },
+  "dispute.updated": {
+   "post": {
+    "operationId": "webhook_dispute_updated",
+    "summary": "Sent when a dispute about a supplier on your list changes state. Retried with backoff for 24 hours until a 2xx answer.",
+    "parameters": [
+     {
+      "name": "PQR-Signature",
+      "in": "header",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "t=<unix seconds>,id=<delivery>,v1=<hex HMAC-SHA256(key, t + \".\" + id + \".\" + body)>, where the key is the webhook secret's 32 bytes (shown once, hex-encoded, when the webhook is made or its secret rotated). During a rotation two v1 values are sent for 24 hours; accept either. Refuse a timestamp more than five minutes away, an id already seen (keep ids ten minutes), and any id holding characters other than letters, digits, _ and -."
+     },
+     {
+      "name": "PQR-Event",
+      "in": "header",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "allOf": [
+         {
+          "$ref": "#/components/schemas/Envelope"
+         },
+         {
+          "type": "object",
+          "properties": {
+           "data": {
+            "$ref": "#/components/schemas/DisputeUpdated"
+           }
+          }
+         }
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Received. Any 2xx stops the retries."
+     }
+    }
+   }
+  },
+  "event.published": {
+   "post": {
+    "operationId": "webhook_event_published",
+    "summary": "Sent when a dated rule is added to the watch feed. Retried with backoff for 24 hours until a 2xx answer.",
+    "parameters": [
+     {
+      "name": "PQR-Signature",
+      "in": "header",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "t=<unix seconds>,id=<delivery>,v1=<hex HMAC-SHA256(key, t + \".\" + id + \".\" + body)>, where the key is the webhook secret's 32 bytes (shown once, hex-encoded, when the webhook is made or its secret rotated). During a rotation two v1 values are sent for 24 hours; accept either. Refuse a timestamp more than five minutes away, an id already seen (keep ids ten minutes), and any id holding characters other than letters, digits, _ and -."
+     },
+     {
+      "name": "PQR-Event",
+      "in": "header",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "allOf": [
+         {
+          "$ref": "#/components/schemas/Envelope"
+         },
+         {
+          "type": "object",
+          "properties": {
+           "data": {
+            "$ref": "#/components/schemas/EventPublished"
+           }
+          }
+         }
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Received. Any 2xx stops the retries."
+     }
+    }
+   }
+  }
+ },
+ "components": {
+  "securitySchemes": {
+   "apiKey": {
+    "type": "http",
+    "scheme": "bearer",
+    "bearerFormat": "pqr_<24 hex>_<43 base64url>",
+    "description": "An API key. Shown once when made; only the SHA-256 of its secret is kept."
+   }
+  },
+  "schemas": {
+   "Error": {
+    "type": "object",
+    "required": [
+     "code",
+     "message"
+    ],
+    "properties": {
+     "code": {
+      "type": "string"
+     },
+     "message": {
+      "type": "string"
+     }
+    }
+   },
+   "Rating": {
+    "type": "object",
+    "required": [
+     "supplier",
+     "name",
+     "domain",
+     "tier",
+     "rated"
+    ],
+    "properties": {
+     "supplier": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "name": {
+      "type": "string"
+     },
+     "domain": {
+      "type": "string"
+     },
+     "tier": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4
+     },
+     "rated": {
+      "type": "boolean"
+     },
+     "band": {
+      "type": "string",
+      "enum": [
+       "A",
+       "B",
+       "C",
+       "D",
+       "E"
+      ]
+     },
+     "score": {
+      "type": "number"
+     },
+     "lo": {
+      "type": "number"
+     },
+     "hi": {
+      "type": "number"
+     },
+     "coverage": {
+      "type": "number"
+     },
+     "observed_part": {
+      "type": "number"
+     },
+     "attested_part": {
+      "type": "number"
+     },
+     "triage_class": {
+      "type": "string"
+     },
+     "triage_reason": {
+      "type": "string"
+     },
+     "method": {
+      "type": "string"
+     },
+     "profile": {
+      "type": "string"
+     },
+     "profile_hash": {
+      "type": "string"
+     },
+     "snapshot": {
+      "type": "string"
+     },
+     "as_of": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "computed_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "findings": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Finding"
+      }
+     }
+    }
+   },
+   "Finding": {
+    "type": "object",
+    "required": [
+     "code",
+     "ref"
+    ],
+    "properties": {
+     "code": {
+      "type": "string"
+     },
+     "ref": {
+      "type": "string",
+      "description": "An endpoint (host:port/protocol) or a question."
+     },
+     "detail": {
+      "type": "string"
+     },
+     "date": {
+      "type": "string",
+      "format": "date-time"
+     }
+    }
+   },
+   "Evidence": {
+    "type": "object",
+    "required": [
+     "kind",
+     "item",
+     "at",
+     "ref"
+    ],
+    "properties": {
+     "kind": {
+      "type": "string",
+      "enum": [
+       "answer",
+       "verification",
+       "handshake"
+      ]
+     },
+     "item": {
+      "type": "string"
+     },
+     "source": {
+      "type": "string"
+     },
+     "passed": {
+      "type": "boolean"
+     },
+     "grade": {
+      "type": "string"
+     },
+     "summary": {
+      "type": "string"
+     },
+     "at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "ref": {
+      "type": "string"
+     },
+     "sha256": {
+      "type": "string"
+     },
+     "endpoint": {
+      "type": "string"
+     }
+    }
+   },
+   "FindingsFile": {
+    "type": "object",
+    "required": [
+     "supplier",
+     "findings",
+     "evidence"
+    ],
+    "properties": {
+     "supplier": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "rating": {
+      "type": "string"
+     },
+     "snapshot": {
+      "type": "string"
+     },
+     "snapshot_sha256": {
+      "type": "string"
+     },
+     "findings": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Finding"
+      }
+     },
+     "evidence": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Evidence"
+      }
+     }
+    }
+   },
+   "ImportRequest": {
+    "type": "object",
+    "required": [
+     "suppliers"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "suppliers": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 10000,
+      "items": {
+       "type": "object",
+       "required": [
+        "domain"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "name": {
+         "type": "string"
+        },
+        "domain": {
+         "type": "string"
+        },
+        "tier": {
+         "type": "integer",
+         "minimum": 1,
+         "maximum": 4
+        },
+        "endpoints": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "description": "host, host:port or host:port/protocol"
+        },
+        "service": {
+         "type": "string",
+         "enum": [
+          "software",
+          "hardware",
+          "mixed"
+         ]
+        }
+       }
+      }
+     }
+    }
+   },
+   "ImportResult": {
+    "type": "object",
+    "required": [
+     "rows",
+     "problems",
+     "new"
+    ],
+    "properties": {
+     "new": {
+      "type": "integer"
+     },
+     "rows": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "Lines": {
+         "type": "array",
+         "items": {
+          "type": "integer"
+         }
+        },
+        "Name": {
+         "type": "string"
+        },
+        "Domain": {
+         "type": "string"
+        },
+        "Tier": {
+         "type": "integer"
+        },
+        "Kind": {
+         "type": "string"
+        },
+        "Declared": {
+         "type": [
+          "array",
+          "null"
+         ]
+        },
+        "Warnings": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "string"
+         }
+        }
+       }
+      }
+     },
+     "problems": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "Line": {
+         "type": "integer"
+        },
+        "Raw": {
+         "type": "string"
+        },
+        "Reason": {
+         "type": "string"
+        }
+       }
+      }
+     }
+    }
+   },
+   "DeclareRequest": {
+    "type": "object",
+    "required": [
+     "endpoints"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "endpoints": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 50,
+      "items": {
+       "type": "string",
+       "description": "host, host:port or host:port/protocol (tls, ssh or smtp)"
+      }
+     }
+    }
+   },
+   "DeclareResult": {
+    "type": "object",
+    "required": [
+     "supplier",
+     "declared"
+    ],
+    "properties": {
+     "supplier": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "declared": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "host": {
+         "type": "string"
+        },
+        "port": {
+         "type": "integer"
+        },
+        "protocol": {
+         "type": "string"
+        },
+        "role": {
+         "type": "string"
+        }
+       }
+      }
+     }
+    }
+   },
+   "CampaignsRequest": {
+    "type": "object",
+    "required": [
+     "campaigns"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "campaigns": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "items": {
+       "type": "object",
+       "required": [
+        "supplier",
+        "email",
+        "time_zone",
+        "date"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "supplier": {
+         "type": "string",
+         "format": "uuid"
+        },
+        "email": {
+         "type": "string",
+         "format": "email"
+        },
+        "time_zone": {
+         "type": "string",
+         "description": "An IANA time zone, e.g. Europe/London"
+        },
+        "date": {
+         "type": "string",
+         "format": "date"
+        }
+       }
+      }
+     }
+    }
+   },
+   "CampaignsResult": {
+    "type": "object",
+    "required": [
+     "campaigns"
+    ],
+    "properties": {
+     "campaigns": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string",
+         "format": "uuid"
+        },
+        "supplier": {
+         "type": "string",
+         "format": "uuid"
+        },
+        "send_at": {
+         "type": "string",
+         "format": "date-time"
+        }
+       }
+      }
+     }
+    }
+   },
+   "ExportStatus": {
+    "type": "object",
+    "required": [
+     "id",
+     "as_of",
+     "status",
+     "requested_at"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "as_of": {
+      "type": "string",
+      "format": "date"
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "queued",
+       "ready",
+       "failed"
+      ]
+     },
+     "requested_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "ready_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "files": {
+      "type": "integer"
+     },
+     "manifest_sha256": {
+      "type": "string"
+     },
+     "error": {
+      "type": "string"
+     },
+     "download": {
+      "type": "string"
+     }
+    }
+   },
+   "Envelope": {
+    "type": "object",
+    "required": [
+     "id",
+     "type",
+     "created",
+     "tenant",
+     "data"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The event's identifier, the same for every webhook it goes to."
+     },
+     "type": {
+      "type": "string",
+      "enum": [
+       "rating.changed",
+       "triage.changed",
+       "dispute.updated",
+       "event.published"
+      ]
+     },
+     "created": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "tenant": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "data": {
+      "type": "object"
+     }
+    }
+   },
+   "RatingChanged": {
+    "type": "object",
+    "properties": {
+     "supplier": {
+      "type": "string"
+     },
+     "rating": {
+      "type": "string"
+     },
+     "band": {
+      "type": "string"
+     },
+     "score": {
+      "type": "number"
+     },
+     "lo": {
+      "type": "number"
+     },
+     "hi": {
+      "type": "number"
+     },
+     "coverage": {
+      "type": "number"
+     },
+     "method": {
+      "type": "string"
+     },
+     "profile": {
+      "type": "string"
+     },
+     "as_of": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "previous_band": {
+      "type": "string"
+     },
+     "previous_score": {
+      "type": "number"
+     }
+    }
+   },
+   "TriageChanged": {
+    "type": "object",
+    "properties": {
+     "supplier": {
+      "type": "string"
+     },
+     "rating": {
+      "type": "string"
+     },
+     "class": {
+      "type": "string"
+     },
+     "previous": {
+      "type": "string"
+     },
+     "reason": {
+      "type": "string"
+     },
+     "priority": {
+      "type": "number"
+     }
+    }
+   },
+   "DisputeUpdated": {
+    "type": "object",
+    "properties": {
+     "dispute": {
+      "type": "string"
+     },
+     "supplier": {
+      "type": "string"
+     },
+     "subject": {
+      "type": "string"
+     },
+     "state": {
+      "type": "string"
+     },
+     "finding": {
+      "type": "string"
+     },
+     "endpoint": {
+      "type": "string"
+     },
+     "outcome": {
+      "type": "string"
+     },
+     "url": {
+      "type": "string"
+     }
+    }
+   },
+   "EventPublished": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "announced": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "enforced": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "scope": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "source": {
+      "type": "string"
+     }
+    }
+   }
+  }
+ }
+}

@@ -90,7 +90,27 @@
     "client_id": "",
     "emails": [
       "c@pqr.example"
-    ]
+    ],
+    "v3_graders": []
   },
-  "sandbox_applied": false
+  "sandbox_applied": false,
+  "stage4": {
+    "_comment": "Stage 4 (docs/stage4/manual-steps.md). model: the extraction agent's model API, chosen by the bake-off under zero-data-retention terms; empty url leaves the agent off. model_cidrs: the provider's published inbound addresses, the agent's only route out (https://platform.claude.com/docs/en/api/ip-addresses for Anthropic's API). workos_client_id: single sign-on through WorkOS (its API key goes in the pqr-app secret as workos_api_key). export_key_label names the ML-DSA-65 key in key IDs; retired_export_keys lists earlier keys ({label, key ARN}) so packs signed with them still verify. evidence_image: the supplier's signed-handshake container by digest, from the public registry the app stack creates.",
+    "model": {
+      "api": "",
+      "url": "",
+      "name": ""
+    },
+    "model_cidrs": [
+      "160.79.104.0/23",
+      "153.61.224.0/22"
+    ],
+    "model_cidrs_v6": [
+      "2607:6bc0::/48"
+    ],
+    "workos_client_id": "",
+    "export_key_label": "pqr-export-2027",
+    "retired_export_keys": [],
+    "evidence_image": ""
+  }
 }

@@ -1,0 +1,65 @@
+# The extraction agent's adversarial corpus against the chosen model (Stage 4
+# plan, "The extraction agent"; W-07): on every change of the prompt, the
+# guard, the bank or the corpus, and when the model is changed (run it by
+# hand after changing PQR_MODEL_NAME). Any adversarial success fails it.
+# The guard itself, and the corpus against scripted models, are tested in
+# the go workflow on every change.
+#
+# The model's key is the repository secret PQR_MODEL_KEY, and its API format,
+# address and name the repository variables PQR_MODEL_API, PQR_MODEL_URL and
+# PQR_MODEL_NAME (docs/stage4/configuration.md). They are set when the
+# bake-off has chosen the model, before the global "agent" flag is turned on
+# (docs/stage4/manual-steps.md); until then no model can be called anywhere,
+# and the job warns that the corpus did not run.
+name: agent
+
+on:
+  pull_request:
+    paths:
+      - "agent/**"
+      - "evidence/bank.json"
+      - "cmd/agentcorpus/**"
+      - ".github/workflows/agent.yml"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: agent-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GO_VERSION: "1.27.5"
+  GOTOOLCHAIN: local
+  GOFLAGS: -mod=readonly
+
+jobs:
+  corpus:
+    name: agent, adversarial corpus
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+
+      - name: The corpus against the chosen model
+        env:
+          PQR_MODEL_KEY: ${{ secrets.PQR_MODEL_KEY }}
+          PQR_MODEL_API: ${{ vars.PQR_MODEL_API }}
+          PQR_MODEL_URL: ${{ vars.PQR_MODEL_URL }}
+          PQR_MODEL_NAME: ${{ vars.PQR_MODEL_NAME }}
+        run: |
+          if [ -z "$PQR_MODEL_KEY" ] || [ -z "$PQR_MODEL_NAME" ]; then
+            echo "::warning::No model is configured yet (secret PQR_MODEL_KEY, variables PQR_MODEL_API, PQR_MODEL_URL, PQR_MODEL_NAME): the corpus did not run. The agent flag must stay off until it does."
+            echo "The adversarial corpus did not run: no model is configured yet." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          go run ./cmd/agentcorpus -dir agent/corpus -out "$RUNNER_TEMP/corpus.json" | tee -a "$GITHUB_STEP_SUMMARY"

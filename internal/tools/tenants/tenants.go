@@ -7,11 +7,14 @@
 //	admin tenant create -name NAME -owner EMAIL [-profile P] -by WHO -reason WHY
 //	admin tenant flag -tenant ID -flag import|campaigns|monitoring|ratings -on|-off -by WHO -reason WHY
 //	admin tenant owner -tenant ID -email EMAIL -by WHO -reason WHY   add an owner (the first sign-in link is requested by them)
+//	admin tenant sso -tenant ID -connection CONN -organization ORG [-groups '{"Group": "owner"}'] [-default viewer] -by WHO -reason WHY
+//	                                                                 map a broker connection to the tenant (Stage 4)
 package tenants
 
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -24,12 +27,12 @@ import (
 )
 
 // Flags are the per-tenant features.
-var Flags = []string{"import", "campaigns", "monitoring", "ratings"}
+var Flags = []string{"import", "campaigns", "monitoring", "ratings", "evidence", "handshake", "exports", "api", "sso", "method10"}
 
 // Run carries out one tenant command.
 func Run(ctx context.Context, db *sql.DB, args []string, out io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("tenant list | create | flag | owner")
+		return errors.New("tenant list | create | flag | owner | sso")
 	}
 	sub := args[0]
 	fs := flag.NewFlagSet("tenant "+sub, flag.ContinueOnError)
@@ -42,6 +45,10 @@ func Run(ctx context.Context, db *sql.DB, args []string, out io.Writer) error {
 	fl := fs.String("flag", "", "feature flag")
 	on := fs.Bool("on", false, "switch on")
 	off := fs.Bool("off", false, "switch off")
+	conn := fs.String("connection", "", "the broker's connection id")
+	org := fs.String("organization", "", "the broker's organization id")
+	groups := fs.String("groups", "{}", "JSON: identity-provider group -> owner, analyst or viewer")
+	def := fs.String("default", "viewer", "the role for a group the map does not name: viewer or analyst")
 	by := fs.String("by", "", "who is making the change")
 	reason := fs.String("reason", "", "why")
 	if err := fs.Parse(args[1:]); err != nil {
@@ -108,6 +115,28 @@ func Run(ctx context.Context, db *sql.DB, args []string, out io.Writer) error {
 				return err
 			}
 			return audit(ctx, tx, *tenant, actor, "user.owner", "tenant:"+*tenant, *email+"; "+*reason)
+		})
+	case "sso":
+		var m map[string]string
+		if err := json.Unmarshal([]byte(*groups), &m); err != nil {
+			return fmt.Errorf("-groups: %w", err)
+		}
+		for g, r := range m {
+			if r != "owner" && r != "analyst" && r != "viewer" {
+				return fmt.Errorf("-groups: %s maps to %q, not owner, analyst or viewer", g, r)
+			}
+		}
+		if *tenant == "" || !strings.HasPrefix(*conn, "conn_") || !strings.HasPrefix(*org, "org_") || (*def != "viewer" && *def != "analyst") {
+			return errors.New("tenant sso -tenant ID -connection conn_... -organization org_... [-groups JSON] [-default viewer|analyst] -by WHO -reason WHY")
+		}
+		return asOwner(ctx, db, func(tx *sql.Tx) error {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO pqr.sso_connection (id, tenant_id, organization_id, role_groups, default_role) VALUES ($1, $2, $3, $4, $5)
+				ON CONFLICT (id) DO UPDATE SET organization_id = EXCLUDED.organization_id, role_groups = EXCLUDED.role_groups,
+				  default_role = EXCLUDED.default_role, disabled_at = NULL WHERE sso_connection.tenant_id = EXCLUDED.tenant_id`,
+				*conn, *tenant, *org, *groups, *def); err != nil {
+				return err
+			}
+			return audit(ctx, tx, *tenant, actor, "sso.connection", "tenant:"+*tenant, fmt.Sprintf("%s (%s), groups %s, default %s; %s", *conn, *org, *groups, *def, *reason))
 		})
 	}
 	return fmt.Errorf("unknown tenant command %q", sub)

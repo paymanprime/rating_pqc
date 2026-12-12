@@ -23,9 +23,11 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/paymanprime/rating_pqc/evidence"
 	"github.com/paymanprime/rating_pqc/internal/jobq"
+	"github.com/paymanprime/rating_pqc/verify/pqcmm"
 )
 
 // The signer's grading queue (Stage 3 plan, "Grading in January"). The
@@ -463,38 +465,48 @@ func (s *Server) staffSignout(c *Call) error {
 }
 
 type queueRow struct {
-	ID, Question, Supplier string
-	Queued                 time.Time
-	Pages                  int
+	ID, Question, Supplier, Source, Verifier string
+	Queued                                   time.Time
+	Pages                                    int
 }
 
-func (s *Server) staffQueue(c *Call) error {
+func (s *Server) queueRows(c *Call, where string) ([]queueRow, error) {
+	rs, err := s.Grader.QueryContext(c.R.Context(), `SELECT q.id::text, q.question_id, q.supplier_id::text, q.source, coalesce(q.verifier, ''),
+		q.queued_at, coalesce(a.pages, 0)
+		FROM pqr.grade_queue q LEFT JOIN pqr.artefact a ON a.id = q.artefact_id WHERE `+where+` ORDER BY q.queued_at`)
+	if err != nil {
+		return nil, err
+	}
+	defer rs.Close()
 	var rows []queueRow
-	var open int
-	err := func() error {
-		rs, err := s.Grader.QueryContext(c.R.Context(), `SELECT q.id::text, q.question_id, q.supplier_id::text, q.queued_at, coalesce(a.pages, 0)
-			FROM pqr.grade_queue q LEFT JOIN pqr.artefact a ON a.id = q.artefact_id WHERE q.state = 'queued' ORDER BY q.queued_at`)
-		if err != nil {
-			return err
+	for rs.Next() {
+		var r queueRow
+		if err := rs.Scan(&r.ID, &r.Question, &r.Supplier, &r.Source, &r.Verifier, &r.Queued, &r.Pages); err != nil {
+			return nil, err
 		}
-		defer rs.Close()
-		for rs.Next() {
-			var r queueRow
-			if err := rs.Scan(&r.ID, &r.Question, &r.Supplier, &r.Queued, &r.Pages); err != nil {
-				return err
-			}
-			r.Supplier = r.Supplier[:8]
-			rows = append(rows, r)
-		}
-		if err := rs.Err(); err != nil {
-			return err
-		}
-		return s.Grader.QueryRowContext(c.R.Context(), `SELECT count(*) FROM pqr.contradiction WHERE resolved_at IS NULL`).Scan(&open)
-	}()
+		r.Supplier = r.Supplier[:8]
+		rows = append(rows, r)
+	}
+	return rows, rs.Err()
+}
+
+// staffQueue lists what waits for the signer: answers to grade, verified
+// grades that would move a band (Stage 4), and the 10% sample of applied
+// verified grades to review.
+func (s *Server) staffQueue(c *Call) error {
+	rows, err := s.queueRows(c, `q.state = 'queued'`)
 	if err != nil {
 		return err
 	}
-	return c.staffRender("staff_queue", "Grading queue", map[string]any{"Rows": rows, "Contradictions": open})
+	sample, err := s.queueRows(c, `q.state = 'graded' AND q.review_sample AND q.reviewed_at IS NULL`)
+	if err != nil {
+		return err
+	}
+	var open int
+	if err := s.Grader.QueryRowContext(c.R.Context(), `SELECT count(*) FROM pqr.contradiction WHERE resolved_at IS NULL`).Scan(&open); err != nil {
+		return err
+	}
+	return c.staffRender("staff_queue", "Grading queue", map[string]any{"Rows": rows, "Sample": sample, "Contradictions": open})
 }
 
 type gradeItem struct {
@@ -508,7 +520,36 @@ type gradeItem struct {
 	State                                                        string
 	Changes                                                      []BandChange
 	Rubric, Grade, Passage, Reason                               string
+	// Stage 4: where a proposed grade came from, and what the verifier found.
+	Source, Verifier, Assessor string
+	Proposed                   sql.NullInt64
+	ProposedRubric             sql.NullFloat64
+	Sample, Reviewed           bool
+	Verification               *verificationView
+	Assessment                 *pqcmm.Result
+	// The extraction agent's proposals for this question and document,
+	// and the one the signer started from.
+	Proposals []proposalView
+	From      string
 }
+
+type proposalView struct {
+	ID, Grade, Reason, State string
+	Rubric                   float64
+	Quotes                   []string
+	Model, Prompt            string
+}
+
+type verificationView struct {
+	Summary  string
+	Passed   bool
+	Findings []findingView
+}
+
+type findingView struct{ Kind, Endpoint, Detail string }
+
+// Verifier reports an item whose grade a verifier or assessor proposed.
+func (g *gradeItem) Verified() bool { return g.Source != "" && g.Source != "signer" }
 
 func (s *Server) loadGradeItem(c *Call, id string) (*gradeItem, error) {
 	if !uuidLike(id) {
@@ -518,12 +559,26 @@ func (s *Server) loadGradeItem(c *Call, id string) (*gradeItem, error) {
 	var qid string
 	var art sql.NullString
 	var pages int
+	var vsum sql.NullString
+	var vpassed sql.NullBool
+	var vfind []byte
 	err := s.Grader.QueryRowContext(c.R.Context(), `SELECT q.question_id, q.supplier_id::text, q.state, a.body, a.not_applicable, a.na_reason, a.no_action,
-		a.dated_at, a.signed_by, a.prefill_confirmed, q.artefact_id::text, coalesce(f.filename, ''), coalesce(f.pages, 0)
+		a.dated_at, a.signed_by, a.prefill_confirmed, q.artefact_id::text, coalesce(f.filename, ''), coalesce(f.pages, 0),
+		q.source, coalesce(q.verifier, ''), coalesce(q.assessor, ''), q.grade, q.rubric::float8, q.review_sample, q.reviewed_at IS NOT NULL,
+		v.summary, v.passed, v.findings
 		FROM pqr.grade_queue q JOIN pqr.answer a ON a.id = q.answer_id LEFT JOIN pqr.artefact f ON f.id = q.artefact_id AND f.state = 'converted'
-		WHERE q.id = $1`, id).Scan(&qid, &g.Supplier, &g.State, &g.Body, &g.NA, &g.NAReason, &g.NoAction, &g.Dated, &g.SignedBy, &g.Confirmed, &art, &g.Filename, &pages)
+		LEFT JOIN pqr.verification v ON v.id = q.verification_id
+		WHERE q.id = $1`, id).Scan(&qid, &g.Supplier, &g.State, &g.Body, &g.NA, &g.NAReason, &g.NoAction, &g.Dated, &g.SignedBy, &g.Confirmed, &art, &g.Filename, &pages,
+		&g.Source, &g.Verifier, &g.Assessor, &g.Proposed, &g.ProposedRubric, &g.Sample, &g.Reviewed, &vsum, &vpassed, &vfind)
 	if err != nil {
 		return nil, err
+	}
+	if vsum.Valid {
+		g.Verification = &verificationView{Summary: vsum.String, Passed: vpassed.Bool}
+		var fs []findingView
+		if json.Unmarshal(vfind, &fs) == nil {
+			g.Verification.Findings = fs
+		}
 	}
 	q, ok := s.Bank.Get(qid)
 	if !ok {
@@ -534,13 +589,49 @@ func (s *Server) loadGradeItem(c *Call, id string) (*gradeItem, error) {
 		g.Pages = append(g.Pages, i)
 	}
 	g.Contradictions, err = s.contradictions(c, `AND x.answer_id = (SELECT answer_id FROM pqr.grade_queue WHERE id = $1)`, id)
-	return g, err
+	if err != nil || g.ArtefactID == "" {
+		return g, err
+	}
+	rs, err := s.Grader.QueryContext(c.R.Context(), `SELECT p.id::text, p.rubric::float8, p.grade, p.quotes, p.reason, p.state, r.model, r.prompt
+		FROM pqr.agent_proposal p JOIN pqr.agent_run r ON r.id = p.run_id
+		WHERE p.artefact_id = $1 AND p.question_id = $2 ORDER BY p.created_at DESC LIMIT 5`, g.ArtefactID, qid)
+	if err != nil {
+		return nil, err
+	}
+	defer rs.Close()
+	for rs.Next() {
+		var p proposalView
+		var grade int
+		var quotes []byte
+		if err := rs.Scan(&p.ID, &p.Rubric, &grade, &quotes, &p.Reason, &p.State, &p.Model, &p.Prompt); err != nil {
+			return nil, err
+		}
+		p.Grade = fmt.Sprintf("E%d", grade)
+		_ = json.Unmarshal(quotes, &p.Quotes)
+		g.Proposals = append(g.Proposals, p)
+	}
+	return g, rs.Err()
+}
+
+// proposal finds one of the item's open proposals.
+func (g *gradeItem) proposal(id string) *proposalView {
+	for i := range g.Proposals {
+		if g.Proposals[i].ID == id && g.Proposals[i].State == "proposed" {
+			return &g.Proposals[i]
+		}
+	}
+	return nil
 }
 
 func (s *Server) staffItem(c *Call) error {
 	g, err := s.loadGradeItem(c, c.R.PathValue("id"))
 	if err != nil {
 		return err
+	}
+	// Starting from an agent's proposal fills the form in; the signer still
+	// reads the pages, and decides.
+	if p := g.proposal(c.R.URL.Query().Get("proposal")); p != nil {
+		g.From, g.Rubric, g.Grade, g.Reason = p.ID, strconv.FormatFloat(p.Rubric, 'g', -1, 64), p.Grade[1:], truncateText(p.Reason, 300)
 	}
 	return c.staffRender("staff_item", g.Q.ID+": "+g.Q.Topic, g)
 }
@@ -558,10 +649,29 @@ func (s *Server) staffGrade(c *Call) error {
 	if err != nil {
 		return err
 	}
+	f := c.R.PostFormValue
+	switch f("action") {
+	case "confirm", "decline", "reviewed":
+		return s.staffDecide(c, g, f("action"))
+	case "assess":
+		return s.staffAssess(c, g)
+	case "reject_proposal":
+		p := g.proposal(f("proposal"))
+		if p == nil {
+			return Bad("That proposal has been decided already.")
+		}
+		if _, err := s.Grader.ExecContext(c.R.Context(), `UPDATE pqr.agent_proposal SET state = 'rejected', decided_by = $2, decided_at = now()
+			WHERE id = $1 AND state = 'proposed'`, p.ID, c.staff.Email); err != nil {
+			return err
+		}
+		return c.redirect("/staff/items/"+g.ID, "Proposal rejected.")
+	}
 	if g.State != "queued" {
 		return Bad("This item has been graded already.")
 	}
-	f := c.R.PostFormValue
+	if g.Verified() {
+		return Bad("A verified grade is confirmed or declined, not graded by hand.")
+	}
 	g.Rubric, g.Grade, g.Passage, g.Reason = f("rubric"), f("grade"), strings.TrimSpace(f("passage")), strings.TrimSpace(f("reason"))
 	rubric, err1 := strconv.ParseFloat(g.Rubric, 64)
 	grade, err2 := strconv.Atoi(g.Grade)
@@ -578,15 +688,33 @@ func (s *Server) staffGrade(c *Call) error {
 		}
 		if len(changes) > 0 {
 			g.Changes = changes
+			if g.proposal(f("proposal")) != nil {
+				g.From = f("proposal")
+			}
 			return c.staffRender("staff_confirm", "Confirm a band change", g)
 		}
 	}
 	confirmed := f("confirm") == "1"
+	from := g.proposal(f("proposal"))
 	tx, err := s.Grader.BeginTx(c.R.Context(), nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback() //nolint:errcheck
+	if from != nil {
+		// The proposal the signer started from: accepted as proposed, or edited.
+		state := "edited"
+		if from.Rubric == rubric && from.Grade == fmt.Sprintf("E%d", grade) {
+			state = "accepted"
+		}
+		if _, err := tx.ExecContext(c.R.Context(), `UPDATE pqr.agent_proposal SET state = $2, decided_by = $3, decided_at = now()
+			WHERE id = $1 AND state = 'proposed'`, from.ID, state, c.staff.Email); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(c.R.Context(), `UPDATE pqr.grade_queue SET proposal_id = $2 WHERE id = $1`, id, from.ID); err != nil {
+			return err
+		}
+	}
 	res, err := tx.ExecContext(c.R.Context(), `UPDATE pqr.grade_queue SET rubric = $2, grade = $3, passage = $4, reason = $5, graded_by = $6,
 		graded_at = now(), state = 'graded', band_change_confirmed = $7 WHERE id = $1 AND state = 'queued'`,
 		id, rubric, grade, g.Passage, g.Reason, c.staff.Email, confirmed)
@@ -609,6 +737,140 @@ func (s *Server) staffGrade(c *Call) error {
 		return err
 	}
 	return c.redirect("/staff/", "Graded "+g.Q.ID+".")
+}
+
+// staffDecide records the signer's decision on a verifier's or assessor's
+// grade: confirm a proposal that moves a band, mark a sampled grade
+// reviewed, or decline either, which sends the answer back to be graded by
+// hand (pqr.grade_declined).
+func (s *Server) staffDecide(c *Call, g *gradeItem, action string) error {
+	if !g.Verified() {
+		return Bad("Only a verified or assessed grade is confirmed or declined.")
+	}
+	reason := strings.TrimSpace(c.R.PostFormValue("reason"))
+	if len(reason) > 300 || (action == "decline" && reason == "") {
+		return Bad("Give a one-line reason for declining.")
+	}
+	tx, err := s.Grader.BeginTx(c.R.Context(), nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() //nolint:errcheck
+	var n int64
+	var detail, done string
+	switch action {
+	case "confirm":
+		res, err := tx.ExecContext(c.R.Context(), `UPDATE pqr.grade_queue SET state = 'graded', graded_by = $2, graded_at = now(),
+			band_change_confirmed = true WHERE id = $1 AND state = 'queued' AND source <> 'signer'`, g.ID, c.staff.Email)
+		if err != nil {
+			return err
+		}
+		n, _ = res.RowsAffected()
+		detail, done = fmt.Sprintf("confirmed %s's E%d, rubric %g; band change confirmed", g.Verifier, g.Proposed.Int64, g.ProposedRubric.Float64), "Confirmed "+g.Q.ID+"."
+	case "reviewed":
+		res, err := tx.ExecContext(c.R.Context(), `UPDATE pqr.grade_queue SET reviewed_by = $2, reviewed_at = now()
+			WHERE id = $1 AND state = 'graded' AND review_sample AND reviewed_at IS NULL`, g.ID, c.staff.Email)
+		if err != nil {
+			return err
+		}
+		n, _ = res.RowsAffected()
+		detail, done = fmt.Sprintf("sampled %s grade reviewed: stands", g.Verifier), "Reviewed "+g.Q.ID+"."
+	case "decline":
+		var next sql.NullString
+		if err := tx.QueryRowContext(c.R.Context(), `SELECT pqr.grade_declined($1, $2, $3)::text`, g.ID, c.staff.Email, reason).Scan(&next); err != nil {
+			return err
+		}
+		var st string
+		if err := tx.QueryRowContext(c.R.Context(), `SELECT state FROM pqr.grade_queue WHERE id = $1`, g.ID).Scan(&st); err != nil {
+			return err
+		}
+		if st == "superseded" {
+			n = 1
+		}
+		detail, done = fmt.Sprintf("declined %s's E%d: %s", g.Verifier, g.Proposed.Int64, reason), "Declined; "+g.Q.ID+" is back in the queue to grade by hand."
+	}
+	if n == 0 {
+		return Bad("This item has been decided already.")
+	}
+	if _, err := tx.ExecContext(c.R.Context(), `INSERT INTO pqr.audit_log (supplier_id, actor, action, object, detail, prev, hash)
+		VALUES ($1, $2, $3, $4, $5, '', '')`, g.Supplier, "signer:"+c.staff.Email, "grade."+action, "question:"+g.Q.ID, detail); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if _, err := jobq.Insert(c.R.Context(), s.DB, KindRescoreSupplier, g.Supplier+":"+g.ID+":"+action, map[string]string{"supplier": g.Supplier}, time.Time{}); err != nil {
+		return err
+	}
+	return c.redirect("/staff/", done)
+}
+
+// staffAssess records an independent PQCMM assessment of X2 as E4, after
+// checking what the signer read from the report against the model's
+// conditions (verify/pqcmm). A report that fails them is graded by hand.
+func (s *Server) staffAssess(c *Call, g *gradeItem) error {
+	if g.Q.ID != "X2" || g.State != "queued" || g.Verified() {
+		return Bad("An assessment is recorded on a queued X2 item only.")
+	}
+	f := func(k string) string { return strings.TrimSpace(c.R.PostFormValue(k)) }
+	level, err := strconv.Atoi(f("level"))
+	if err != nil {
+		level = -1
+	}
+	date, _ := time.Parse("2006-01-02", f("date"))
+	rep := pqcmm.Report{Assessor: f("assessor"), Independent: f("independent") == "1", Date: date, Scope: f("scope"),
+		Product: f("product"), Exclusions: f("exclusions") == "1", Level: level, CertificateOnly: f("certificate_only") == "1",
+		Certificate: f("certificate")}
+	if len(rep.Assessor) > 200 || len(rep.Scope) > 500 || len(rep.Product) > 200 || len(rep.Certificate) > 100 {
+		return Bad("A field is too long.")
+	}
+	res := pqcmm.Check(rep, s.now())
+	if !res.E4 {
+		g.Assessment = &res
+		return c.staffRender("staff_item", g.Q.ID+": "+g.Q.Topic, g)
+	}
+	all := append(res.Findings, pqcmm.Finding{Kind: "info", Detail: fmt.Sprintf("independent report by %s, dated %s; scope: %s; certificate %s",
+		rep.Assessor, rep.Date.Format("2006-01-02"), rep.Scope, rep.Certificate)})
+	findings, err := json.Marshal(all)
+	if err != nil {
+		return err
+	}
+	tx, err := s.Grader.BeginTx(c.R.Context(), nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() //nolint:errcheck
+	var ok bool
+	reason := fmt.Sprintf("PQCMM level %d (%s), %s, %s; scope: %s", rep.Level, pqcmm.Levels[rep.Level], rep.Assessor, rep.Date.Format("2 January 2006"), rep.Scope)
+	if err := tx.QueryRowContext(c.R.Context(), `SELECT pqr.grade_assessed($1, $2, 1, $3, $4, $5, $6)`, g.ID, rep.Assessor, truncateText(reason, 300),
+		c.staff.Email, rep.Level, findings).Scan(&ok); err != nil {
+		return err
+	}
+	if !ok {
+		return Bad("This item has been graded already.")
+	}
+	if _, err := tx.ExecContext(c.R.Context(), `INSERT INTO pqr.audit_log (supplier_id, actor, action, object, detail, prev, hash)
+		VALUES ($1, $2, 'grade.assessed', $3, $4, '', '')`, g.Supplier, "signer:"+c.staff.Email, "question:X2", reason); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if _, err := jobq.Insert(c.R.Context(), s.DB, KindRescoreSupplier, g.Supplier+":"+g.ID, map[string]string{"supplier": g.Supplier}, time.Time{}); err != nil {
+		return err
+	}
+	return c.redirect("/staff/", "Recorded X2 as E4: "+rep.Assessor+".")
+}
+
+// truncateText shortens s to n bytes without splitting a character.
+func truncateText(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }
 
 // KindRescoreSupplier recomputes a supplier's ratings (ratings package).

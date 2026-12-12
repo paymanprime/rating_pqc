@@ -14,6 +14,13 @@
 //	admin keys                                             print a fresh application secret (token and CSRF keys)
 //	admin tenant list|create|flag|owner ...                Stage 3's buyer organisations (internal/tools/tenants)
 //	admin ratings recompute -rating ID | -since 24h        score stored snapshots again; exit 1 unless every bit matches
+//	admin cbom -endpoints H:443,... -version R          our own CBOM, checked by our own verifier
+//	admin v3 draw|report ...                               Stage 4's grading reliability (blind double grading)
+//	admin v5 [-synthetic]                                  Stage 4's sensitivity of the ordering to the weights
+//	admin v7 -snapshot FILE                                Stage 4's gaming pre-run on a snapshot
+//	admin v6 hosts|freeze|run|analyse ...                  Stage 4's 15 March test (headless Chrome)
+//	admin event publish ID -title T -announced T -scope S -source URL -by WHO
+//	                                                        add a dated rule to the watch feed; re-score; tell webhooks
 //	admin handcheck sheet|compare ...                      the hand-check tool (cmd/handcheck), inside the VPC
 //	admin loadtest replay|run ...                          the load-test tool (cmd/loadtest), inside the VPC
 //	admin panel candidates|run|collect|build|compare ...   Stage 2's regression panel (internal/tools/panel)
@@ -61,7 +68,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: admin migrate | flag list | flag set NAME VALUE | review list | review resolve | rerun | lab-check | status | keys | tenant ... | ratings recompute ... | v2 ... | v4 ...")
+	fmt.Fprintln(os.Stderr, "usage: admin migrate | flag list | flag set NAME VALUE | review list | review resolve | rerun | lab-check | status | keys | tenant ... | ratings recompute ... | event publish ... | cbom ... | v2 ... | v3 ... | v4 ... | v5 | v6 ... | v7 ...")
 	os.Exit(2)
 }
 
@@ -100,6 +107,13 @@ func run(cmd string, args []string) error {
 		os.Exit(validation.MainV2(args))
 	case "v4":
 		os.Exit(validation.MainV4(args))
+	case "v3", "v5", "v7":
+		os.Exit(validation.MainV357(cmd, args))
+	case "v6":
+		os.Exit(validation.MainV6(args))
+	}
+	if cmd == "cbom" {
+		return cbomCmd(ctx, args)
 	}
 	if cmd == "keys" {
 		k := func() []byte { b := make([]byte, 32); _, _ = rand.Read(b); return b }
@@ -117,6 +131,9 @@ func run(cmd string, args []string) error {
 	}
 	if cmd == "ratings" {
 		return ratingsCmd(ctx, db, args)
+	}
+	if cmd == "event" {
+		return eventCmd(ctx, db, args)
 	}
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 	by := fs.String("by", "", "who is making the change")

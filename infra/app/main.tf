@@ -49,6 +49,9 @@ variable "images" {
     web       = ""
     worker    = ""
     admin     = ""
+    # Stage 4
+    agent      = ""
+    packsigner = ""
   }
 }
 
@@ -251,7 +254,7 @@ module "evidence_bucket" {
 
 resource "aws_ecr_repository" "this" {
   # The registry is production's; staging pulls from it.
-  for_each             = local.production ? toset(["responder", "refdata", "denylist", "certrenew", "ctsmoke", "web", "worker", "admin", "prober", "lab", "convert"]) : toset([])
+  for_each             = local.production ? toset(["responder", "refdata", "denylist", "certrenew", "ctsmoke", "web", "worker", "admin", "prober", "lab", "convert", "agent", "packsigner"]) : toset([])
   name                 = "pqr/${each.value}"
   image_tag_mutability = "IMMUTABLE"
 
@@ -299,6 +302,14 @@ resource "aws_ecr_repository_policy" "this" {
         Effect    = each.key == "convert" ? "Allow" : "Deny"
         Principal = { AWS = "arn:aws:iam::${local.ids.sandbox}:root" }
         Action    = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:BatchCheckLayerAvailability"]
+      },
+      # Stage 4: Lambda pulls the signing service's image, here and in staging.
+      {
+        Sid       = "LambdaPullsTheSigningService"
+        Effect    = each.key == "packsigner" ? "Allow" : "Deny"
+        Principal = { Service = "lambda.amazonaws.com" }
+        Action    = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"]
+        Condition = { StringEquals = { "aws:SourceAccount" = [local.app, local.ids.staging] } }
       },
     ]
   })

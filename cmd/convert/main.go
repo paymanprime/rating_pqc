@@ -10,7 +10,8 @@
 //
 // Environment: AWS_REGION, PQR_CONVERT_QUEUE (the sandbox's event queue),
 // PQR_QUARANTINE_BUCKET, PQR_CONVERTED_BUCKET, PQR_CONVERTED_KMS_KEY,
-// PQR_CONVERSION_RESULTS_QUEUE (in the application account).
+// PQR_CONVERSION_RESULTS_QUEUE (in the application account); PQR_SOFFICE,
+// LibreOffice's soffice, turns on Word, Excel and PowerPoint conversion.
 package main
 
 import (
@@ -75,7 +76,7 @@ func run(log *slog.Logger) error {
 			_, err := c.SendMessage(ctx, results, body)
 			return err
 		},
-		Options: convert.Options{TempDir: os.TempDir()},
+		Options: convert.Options{TempDir: os.TempDir(), Soffice: env("PQR_SOFFICE")},
 	}
 	log.Info("converting", "queue", queue)
 	for ctx.Err() == nil {

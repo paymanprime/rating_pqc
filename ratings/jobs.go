@@ -4,8 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/paymanprime/rating_pqc/evidence"
@@ -14,6 +16,7 @@ import (
 	"github.com/paymanprime/rating_pqc/report"
 	"github.com/paymanprime/rating_pqc/score"
 	"github.com/paymanprime/rating_pqc/tenancy"
+	"github.com/paymanprime/rating_pqc/webhook"
 )
 
 // Job kinds.
@@ -22,6 +25,7 @@ const (
 	KindRescoreSupplier = "rescore_supplier" // every tenant with the supplier: after a grade or a resolution (web/app)
 	KindRescoreDaily    = "rescore_daily"    // every rating, once a day: freshness moves with time
 	KindNotify          = "rating_notify"    // a changed triage class, mailed to the buyer
+	KindEventPublished  = "event_published"  // a new watch-feed event: re-score everything; tell the webhooks
 )
 
 // Mailer sends one email.
@@ -54,11 +58,21 @@ func (d *Deps) bank() *evidence.Bank {
 	return evidence.Default()
 }
 
-func (d *Deps) method() score.Method {
+// methodFor is the method a tenant's ratings use: 1.0 once its "method10"
+// flag is on (R2), 0.9 before. A Deps.Method set in tests wins.
+func (d *Deps) methodFor(ctx context.Context, tx *sql.Tx, tenant string) (score.Method, error) {
 	if d.Method != nil {
-		return *d.Method
+		return *d.Method, nil
 	}
-	return score.Method09()
+	var on bool
+	err := tx.QueryRowContext(ctx, `SELECT enabled FROM pqr.tenant_flag WHERE tenant_id = $1 AND flag = 'method10'`, tenant).Scan(&on)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return score.Method{}, err
+	}
+	if on {
+		return score.Method10(), nil
+	}
+	return score.Method09(), nil
 }
 
 type pair struct {
@@ -66,9 +80,12 @@ type pair struct {
 	Supplier string `json:"supplier"`
 }
 
-type supplierArgs struct {
+// SupplierArgs names the supplier whose ratings a KindRescoreSupplier job recomputes.
+type SupplierArgs struct {
 	Supplier string `json:"supplier"`
 }
+
+type supplierArgs = SupplierArgs
 
 type notifyArgs struct {
 	Tenant, Supplier, Rating, Name, From, To, Reason, Band string
@@ -85,6 +102,51 @@ func (d *Deps) Register(q *jobq.Queue) {
 	q.Kinds[monitor.KindRescoreTarget] = jobq.Kind{Handler: d.rescoreTarget, Timeout: time.Minute}
 	q.Kinds[KindRescoreDaily] = jobq.Kind{Handler: d.rescoreDaily, Timeout: 10 * time.Minute}
 	q.Kinds[KindNotify] = jobq.Kind{Handler: d.notify, Timeout: time.Minute, MaxAttempts: 6}
+	q.Kinds[KindEventPublished] = jobq.Kind{Handler: d.eventPublished, Timeout: time.Minute}
+}
+
+// EventArgs names a published event.
+type EventArgs struct {
+	Event string `json:"event"`
+}
+
+// PublishedEvent is event.published's data.
+type PublishedEvent struct {
+	ID        string     `json:"id"`
+	Title     string     `json:"title"`
+	Announced time.Time  `json:"announced"`
+	Enforced  *time.Time `json:"enforced,omitempty"`
+	Scope     []string   `json:"scope"`
+	Source    string     `json:"source"`
+}
+
+func (d *Deps) eventPublished(ctx context.Context, tx *sql.Tx, j jobq.Job) error {
+	var a EventArgs
+	if err := json.Unmarshal(j.Args, &a); err != nil || a.Event == "" {
+		return jobq.Permanent(errors.New("ratings: bad event arguments"))
+	}
+	if err := tenancy.Set(ctx, tx, tenancy.ServicePrincipal); err != nil {
+		return err
+	}
+	var ev PublishedEvent
+	var enforced sql.NullTime
+	var scope string
+	err := tx.QueryRowContext(ctx, `SELECT id, title, announced, enforced, array_to_string(scope, ','), source FROM pqr.event WHERE id = $1`, a.Event).
+		Scan(&ev.ID, &ev.Title, &ev.Announced, &enforced, &scope, &ev.Source)
+	if errors.Is(err, sql.ErrNoRows) {
+		return jobq.Permanent(fmt.Errorf("ratings: no event %s", a.Event))
+	}
+	if err != nil {
+		return err
+	}
+	if enforced.Valid {
+		ev.Enforced = &enforced.Time
+	}
+	ev.Scope = strings.Split(scope, ",")
+	if _, err := jobq.Insert(ctx, tx, KindRescoreDaily, "event:"+ev.ID, struct{}{}, time.Time{}); err != nil {
+		return err
+	}
+	return webhook.PublishAll(ctx, tx, webhook.EventPublished, ev, d.now())
 }
 
 // Schedule queues the day's re-scoring, at 02:00 UTC.

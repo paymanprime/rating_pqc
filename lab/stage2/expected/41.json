@@ -1,0 +1,30 @@
+{
+  "id": 41,
+  "about": "OpenSSL 3.6.5, hybrid and X25519 in one tuple, with server preference: 'X25519MLKEM768:X25519' with -serverpref (Stage 4, W-05)",
+  "kind": "C",
+  "gates": "stage2",
+  "status": "awaiting",
+  "basis": "Stage 4 plan, Table \"Predicted P4 class by configuration\": the configuration verifier predicts prefers-hybrid. Added for W-05, which needs each of the table's cases checked against a real server so configured; the verifier's agreement with the observation gates, and the class awaits the first CI run and C's sign-off.",
+  "probes": [
+    "P1",
+    "P4",
+    "P2"
+  ],
+  "characterise": [
+    "p4",
+    "p2.supported",
+    "config.predicted"
+  ],
+  "targets": [
+    {
+      "name": "",
+      "host": "lab41",
+      "port": 443,
+      "sni": "lab41.lab.test",
+      "expect": {
+        "config.e3": "true"
+      },
+      "export": "OpenSSL 3.6.5 s_server\n-groups X25519MLKEM768:X25519\n-serverpref\n"
+    }
+  ]
+}

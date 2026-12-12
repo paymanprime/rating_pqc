@@ -1,4 +1,4 @@
-# The Stage 2 lab (Stage 2 plan, "The lab"): configurations 1 to 40 as
+# The Stage 2 lab (Stage 2 plan, "The lab"): configurations 1 to 47 as
 # containers on one network whose MTU is fixed at 1,500 bytes, and the runner
 # that probes them with the code under test. Configurations 32 to 40 (SSH,
 # mail, DNSSEC and an identity provider) gate from R1 (Stage 3) like the rest.
@@ -86,6 +86,15 @@ services:
     image: pqr-lab/rustls:0.23.49
     networks: [lab]
   lab18: {<<: *openssl36, environment: {OSSL_GROUPS: "MLKEM1024"}}
+  # Configurations 41 to 47 (Stage 4, W-05): the configuration verifier's
+  # predictions against real OpenSSL servers, with labs 1 to 7.
+  lab41: {<<: *openssl36, environment: {OSSL_GROUPS: "X25519MLKEM768:X25519", OSSL_SERVERPREF: "1"}}
+  lab42: {<<: *openssl36, environment: {OSSL_GROUPS: "X25519:X25519MLKEM768", OSSL_SERVERPREF: "1"}}
+  lab43: {<<: *openssl36, environment: {OSSL_GROUPS: "DEFAULT"}}
+  lab44: {<<: *openssl36, environment: {OSSL_GROUPS: "X25519MLKEM768"}}
+  lab45: {<<: *openssl36, environment: {OSSL_GROUPS: "DEFAULT:-X25519MLKEM768"}}
+  lab46: {<<: *openssl36, environment: {OSSL_GROUPS: "*X25519MLKEM768:DEFAULT"}}
+  lab47: {<<: *openssl36, environment: {OSSL_GROUPS: "X25519:secp256r1:secp384r1"}}
   # Configurations 19 and 21 to 31: the lab PKI and drop filters, chosen by SNI.
   pki:
     <<: *repo
@@ -119,4 +128,4 @@ services:
     <<: *repo
     command: ["labrun", "-dir", "/expected", "-anchors", "/shared/anchors.pem", "-out", "/out/observed.json", "-wait", "300s"]
     volumes: [shared:/shared, ./expected:/expected:ro, ./out:/out]
-    depends_on: [lab01, lab02, lab03, lab04, lab05, lab06, lab07, lab08, lab09, lab10, lab11, lab12, lab13, lab14, lab15, lab16, lab17, lab18, pki, lab20, lab32, lab33, lab34, lab35, lab36, lab37, lab38, lab39, lab40]
+    depends_on: [lab01, lab02, lab03, lab04, lab05, lab06, lab07, lab08, lab09, lab10, lab11, lab12, lab13, lab14, lab15, lab16, lab17, lab18, pki, lab20, lab32, lab33, lab34, lab35, lab36, lab37, lab38, lab39, lab40, lab41, lab42, lab43, lab44, lab45, lab46, lab47]

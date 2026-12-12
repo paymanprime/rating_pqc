@@ -30,6 +30,7 @@ import (
 	"github.com/paymanprime/rating_pqc/probe/hello"
 	"github.com/paymanprime/rating_pqc/probe/tlsconfig"
 	"github.com/paymanprime/rating_pqc/probe/tlsprobe"
+	"github.com/paymanprime/rating_pqc/verify/config"
 )
 
 // Kinds of expected result.
@@ -74,6 +75,10 @@ type Target struct {
 	Port   int               `json:"port"`
 	SNI    string            `json:"sni"`
 	Expect map[string]string `json:"expect"`
+	// Export is the server's configuration as a supplier would export it
+	// (Stage 4, W-05): the configuration verifier predicts what the probes
+	// must see, and "config.e3" reports whether the observation agrees.
+	Export string `json:"export,omitempty"`
 }
 
 // Load reads every NN.json under dir, in order.
@@ -277,10 +282,12 @@ func (e *Env) Observe(ctx context.Context, c Config, t Target) (map[string]strin
 		r := codecprobe.ReadT12(o)
 		out["t12.served"], out["t12.also_tls13"] = strconv.FormatBool(r.Served), strconv.FormatBool(r.AlsoTLS13)
 	}
+	p2 := map[string]string{}
 	if has(c.Probes, codecprobe.JobP2) {
 		_, sup := cr.RunP2(ctx, tg, nil)
 		var yes, unknown []string
 		for _, s := range sup {
+			p2[groupName(s.Group)] = string(s.Support)
 			switch s.Support {
 			case codecprobe.Supported:
 				yes = append(yes, groupName(s.Group))
@@ -290,6 +297,20 @@ func (e *Env) Observe(ctx context.Context, c Config, t Target) (map[string]strin
 			}
 		}
 		out["p2.supported"], out["p2.unknown"] = strings.Join(yes, ","), strings.Join(unknown, ",")
+	}
+	if t.Export != "" {
+		p4 := map[string]string{}
+		for _, co := range in.Codec {
+			switch co.Obs.Probe {
+			case codecprobe.H1, codecprobe.H2, codecprobe.H3, codecprobe.H4:
+				if co.Attempt == 1 {
+					p4[strings.TrimPrefix(co.Obs.Probe, "P4-")] = codecprobe.AnswerOf(&co.Obs).String()
+				}
+			}
+		}
+		verifyExport(out, t.Export, func(e *config.Export) config.Result {
+			return config.VerifyTLS(e, config.TLSObserved{P4: p4, P2: p2})
+		})
 	}
 	if has(c.Probes, "chain") || has(c.Probes, "P1") {
 		out["status"] = res.Status
@@ -304,6 +325,25 @@ func (e *Env) Observe(ctx context.Context, c Config, t Target) (map[string]strin
 		out["findings"] = strings.Join(codes, ",")
 	}
 	return out, nil
+}
+
+// verifyExport runs the configuration verifier on a target's export and
+// records its decision.
+func verifyExport(out map[string]string, text string, verify func(*config.Export) config.Result) {
+	e, err := config.ParseExport(text)
+	if err != nil {
+		out["config.error"] = err.Error()
+		return
+	}
+	r := verify(e)
+	out["config.e3"] = strconv.FormatBool(r.E3)
+	out["config.predicted"] = r.Predicted
+	out["config.contradictions"] = strconv.Itoa(r.Contradictions())
+	var fs []string
+	for _, f := range r.Findings {
+		fs = append(fs, f.Kind+": "+f.Detail)
+	}
+	out["config.findings"] = strings.Join(fs, "; ")
 }
 
 // summary is one hello's answer in a few words, for the observed report.

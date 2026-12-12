@@ -11,15 +11,17 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/lib/pq"
 
-	"github.com/paymanprime/rating_pqc/discovery/normalise"
+	"github.com/paymanprime/rating_pqc/buyer"
 	"github.com/paymanprime/rating_pqc/evidence"
 	"github.com/paymanprime/rating_pqc/internal/jobq"
 	"github.com/paymanprime/rating_pqc/report"
 	"github.com/paymanprime/rating_pqc/score"
 	"github.com/paymanprime/rating_pqc/tenancy"
+	"github.com/paymanprime/rating_pqc/verify/e4"
 )
 
 func (s *Server) buyerRoutes() []Route {
@@ -35,6 +37,7 @@ func (s *Server) buyerRoutes() []Route {
 		{"POST", "/app/endpoints/{id}/include", BuyerWrite, "", s.endpointInclude},
 		{"POST", "/app/endpoints/{id}/remove", BuyerWrite, "", s.endpointRemove},
 		{"POST", "/app/endpoints/{id}/flow", BuyerWrite, "", s.endpointFlow},
+		{"POST", "/app/endpoints/{id}/role", BuyerWrite, "method10", s.endpointRole},
 		{"GET", "/app/artefacts/{id}/pages/{n}", BuyerRead, "", s.artefactPage},
 		{"GET", "/app/campaigns", BuyerRead, "campaigns", s.campaigns},
 		{"POST", "/app/campaigns", BuyerWrite, "campaigns", s.campaignCreate},
@@ -103,12 +106,6 @@ func (s *Server) importTemplate(c *Call) error {
 // supplier (evidence.Deps handles it).
 const KindDiscoverSupplier = evidence.KindDiscoverSupplier
 
-type importResult struct {
-	Rows     []evidence.Row
-	Problems []evidence.Problem
-	New      int
-}
-
 func (s *Server) importSuppliers(c *Call) error {
 	f, _, err := c.R.FormFile("file")
 	if err != nil {
@@ -119,45 +116,28 @@ func (s *Server) importSuppliers(c *Call) error {
 	if err != nil {
 		return err
 	}
-	rows, problems, err := evidence.ParseImport(data, normalise.PSL)
-	if err != nil {
-		return Bad("%s", err.Error())
-	}
-	res := importResult{Rows: rows, Problems: problems}
+	var res *buyer.ImportResult
 	err = c.Tx(func(tx *sql.Tx) error {
-		for _, r := range rows {
-			var sid string
-			if err := tx.QueryRow(`SELECT pqr.supplier_ensure($1, $2)::text`, r.Domain, r.Name).Scan(&sid); err != nil {
-				return err
-			}
-			var inserted bool
-			if err := tx.QueryRow(`INSERT INTO pqr.tenant_supplier (tenant_id, supplier_id, tier, label, service_kind) VALUES ($1, $2, $3, $4, $5)
-				ON CONFLICT (tenant_id, supplier_id) DO UPDATE SET tier = EXCLUDED.tier, label = EXCLUDED.label, service_kind = EXCLUDED.service_kind
-				RETURNING xmax = 0`, c.P.Tenant, sid, r.Tier, r.Name, r.Kind).Scan(&inserted); err != nil {
-				return err
-			}
-			if inserted {
-				res.New++
-			}
-			for _, d := range r.Declared {
-				if _, err := tx.Exec(`INSERT INTO pqr.endpoint (supplier_id, tenant_id, host, port, protocol, role, source, attribution)
-					VALUES ($1, $2, $3, $4, $5, $6, 'buyer', 'declared') ON CONFLICT DO NOTHING`,
-					sid, c.P.Tenant, d.Host, d.Port, d.Protocol, d.Role); err != nil {
-					return err
-				}
-			}
-			if _, err := jobq.Insert(c.R.Context(), tx, KindDiscoverSupplier, c.P.Tenant+":"+sid+":"+s.now().UTC().Format("2006-01-02"),
-				evidence.DiscoverArgs{Tenant: c.P.Tenant, Supplier: sid}, time.Time{}); err != nil {
-				return err
-			}
-		}
-		return tenancy.Audit(c.R.Context(), tx, c.P, "suppliers.import", fmt.Sprintf("%d suppliers", len(rows)),
-			fmt.Sprintf("%d new, %d refused lines", res.New, len(problems)))
+		var err error
+		res, err = buyer.ImportSuppliers(c.R.Context(), tx, c.P, data, s.now())
+		return err
 	})
 	if err != nil {
-		return err
+		return fromBuyer(err)
 	}
 	return c.render("import_result", "Import", res)
+}
+
+// fromBuyer turns the shared operations' errors into the application's.
+func fromBuyer(err error) error {
+	var ue *buyer.UserError
+	switch {
+	case errors.As(err, &ue):
+		return Bad("%s", ue.Msg)
+	case errors.Is(err, buyer.ErrNotFound):
+		return ErrNotFound
+	}
+	return err
 }
 
 // ---------------------------------------------------------------- the supplier file
@@ -166,6 +146,7 @@ type endpointRow struct {
 	ID, Host, Protocol, Role, Source, Attribution string
 	Port                                          int
 	Declared, Edge, Excluded                      bool
+	ConfirmedRole                                 string // this buyer's confirmation of a discovered endpoint's role (method 1.0)
 	ExcludeReason                                 string
 	FlowYears                                     sql.NullFloat64
 	Class, Majority, Worst                        string
@@ -189,6 +170,7 @@ type ratingRow struct {
 	Score, Lo, Hi, Coverage float64
 	Band, Class, Reason     string
 	Profile, Method         string
+	Observed, Attested      sql.NullFloat64 // method 1.0's split display
 }
 
 type artefactRow struct {
@@ -206,6 +188,17 @@ type supplierFile struct {
 	Artefacts                     []artefactRow
 	Findings                      []score.Finding
 	Released                      bool
+	// Stage 4 (R2a, the tenant's "evidence" flag): verified evidence,
+	// disputes and corrections, and the signed-handshake challenge form.
+	Stage4        bool
+	Handshake     bool
+	Exports       bool // contract clauses
+	Verifications []verificationRow
+	Challenges    []challengeRow
+	Evidence      []evidenceRow
+	Disputes      []disputeRow
+	E4Label       string
+	Method10      bool // the tenant rates by method 1.0
 }
 
 func (s *Server) supplierFile(c *Call) error {
@@ -225,6 +218,9 @@ func (s *Server) supplierFile(c *Call) error {
 			return err
 		}
 		f.Endpoints = eps
+		if f.Method10, err = s.flag(c, "method10"); err != nil {
+			return err
+		}
 		answers := map[string]itemRow{}
 		rs, err := tx.Query(`SELECT a.question_id, a.body, a.status, a.not_applicable, a.na_reason, a.dated_at,
 			g.grade, g.rubric, g.graded_at,
@@ -267,7 +263,8 @@ func (s *Server) supplierFile(c *Call) error {
 			}
 			f.Items = append(f.Items, it)
 		}
-		rs, err = tx.Query(`SELECT computed_at, score::float8, lo::float8, hi::float8, coverage::float8, band, triage_class, triage_reason, profile, method, findings
+		rs, err = tx.Query(`SELECT computed_at, score::float8, lo::float8, hi::float8, coverage::float8, band, triage_class, triage_reason, profile, method, findings,
+			observed_part, attested_part
 			FROM pqr.rating WHERE tenant_id = $1 AND supplier_id = $2 ORDER BY computed_at DESC LIMIT 30`, c.P.Tenant, id)
 		if err != nil {
 			return err
@@ -275,7 +272,8 @@ func (s *Server) supplierFile(c *Call) error {
 		for rs.Next() {
 			var r ratingRow
 			var findings []byte
-			if err := rs.Scan(&r.At, &r.Score, &r.Lo, &r.Hi, &r.Coverage, &r.Band, &r.Class, &r.Reason, &r.Profile, &r.Method, &findings); err != nil {
+			if err := rs.Scan(&r.At, &r.Score, &r.Lo, &r.Hi, &r.Coverage, &r.Band, &r.Class, &r.Reason, &r.Profile, &r.Method, &findings,
+				&r.Observed, &r.Attested); err != nil {
 				rs.Close()
 				return err
 			}
@@ -289,15 +287,36 @@ func (s *Server) supplierFile(c *Call) error {
 		if err != nil {
 			return err
 		}
-		defer rs.Close()
 		for rs.Next() {
 			var a artefactRow
 			if err := rs.Scan(&a.ID, &a.Filename, &a.State, &a.Pages); err != nil {
+				rs.Close()
 				return err
 			}
 			f.Artefacts = append(f.Artefacts, a)
 		}
-		return rs.Err()
+		rs.Close()
+		if err := rs.Err(); err != nil {
+			return err
+		}
+		if f.Exports, err = s.flag(c, "exports"); err != nil {
+			return err
+		}
+		if f.Stage4, err = s.flag(c, "evidence"); err != nil || !f.Stage4 {
+			return err
+		}
+		if f.Handshake, err = s.flag(c, "handshake"); err != nil {
+			return err
+		}
+		if f.Verifications, err = loadVerifications(tx, id); err != nil {
+			return err
+		}
+		if f.Challenges, f.Evidence, err = s.loadEvidence(tx, id, c.P.Tenant); err != nil {
+			return err
+		}
+		f.E4Label = e4.Label
+		f.Disputes, err = queryDisputes(tx, s.now(), `d.supplier_id = $1`, id)
+		return err
 	})
 	if err != nil {
 		return err
@@ -309,9 +328,11 @@ func (s *Server) supplierFile(c *Call) error {
 // their latest confirmed (majority) and worst observations.
 func loadEndpoints(tx *sql.Tx, tenant, supplier string) ([]endpointRow, error) {
 	rs, err := tx.Query(`SELECT e.id::text, e.host, e.port, e.protocol, e.role, e.source, e.attribution, e.tenant_id IS NOT NULL, e.edge,
-		x.reason, df.x_years::float8, coalesce(st.class, ''), coalesce(st.majority->>'summary', ''), coalesce(st.worst->>'summary', ''), st.observed_at
+		x.reason, df.x_years::float8, coalesce(st.class, ''), coalesce(st.majority->>'summary', ''), coalesce(st.worst->>'summary', ''), st.observed_at,
+		coalesce(er.role, '')
 		FROM pqr.endpoint e
 		LEFT JOIN pqr.endpoint_exclusion x ON x.endpoint_id = e.id AND x.tenant_id = $1
+		LEFT JOIN pqr.endpoint_role er ON er.endpoint_id = e.id AND er.tenant_id = $1
 		LEFT JOIN pqr.data_flow df ON df.endpoint_id = e.id AND df.tenant_id = $1
 		LEFT JOIN pqr.target t ON t.host = e.host AND t.port = e.port AND t.protocol = e.protocol
 		LEFT JOIN pqr.observation_state st ON st.target_id = t.id
@@ -325,7 +346,7 @@ func loadEndpoints(tx *sql.Tx, tenant, supplier string) ([]endpointRow, error) {
 		var e endpointRow
 		var reason sql.NullString
 		if err := rs.Scan(&e.ID, &e.Host, &e.Port, &e.Protocol, &e.Role, &e.Source, &e.Attribution, &e.Declared, &e.Edge,
-			&reason, &e.FlowYears, &e.Class, &e.Majority, &e.Worst, &e.ObservedAt); err != nil {
+			&reason, &e.FlowYears, &e.Class, &e.Majority, &e.Worst, &e.ObservedAt, &e.ConfirmedRole); err != nil {
 			return nil, err
 		}
 		e.Excluded, e.ExcludeReason = reason.Valid, reason.String
@@ -414,32 +435,13 @@ func (s *Server) supplierRemove(c *Call) error {
 
 func (s *Server) endpointDeclare(c *Call) error {
 	id := c.R.PathValue("id")
-	rows, problems, err := evidence.ParseImport([]byte("domain,tier,endpoints\nplaceholder.com,4,"+strings.ReplaceAll(c.R.PostFormValue("endpoint"), ",", " ")+"\n"), normalise.PSL)
-	if err != nil || len(problems) > 0 || len(rows) != 1 || len(rows[0].Declared) == 0 {
-		why := "Give the endpoint as host, host:port or host:port/protocol."
-		if len(problems) > 0 {
-			why = problems[0].Reason
-		}
-		return Bad("%s", why)
-	}
-	err = c.Tx(func(tx *sql.Tx) error {
-		for _, d := range rows[0].Declared {
-			if _, err := tx.Exec(`INSERT INTO pqr.endpoint (supplier_id, tenant_id, host, port, protocol, role, source, attribution)
-				VALUES ($1, $2, $3, $4, $5, $6, 'buyer', 'declared') ON CONFLICT DO NOTHING`, id, c.P.Tenant, d.Host, d.Port, d.Protocol, d.Role); err != nil {
-				var pe *pq.Error
-				if errors.As(err, &pe) && (pe.Code == "42501" || pe.Code == "23503") {
-					return ErrNotFound
-				}
-				return err
-			}
-			if err := tenancy.Audit(c.R.Context(), tx, c.P, "endpoint.declare", "supplier:"+id, fmt.Sprintf("%s:%d/%s", d.Host, d.Port, d.Protocol)); err != nil {
-				return err
-			}
-		}
-		return nil
+	err := c.Tx(func(tx *sql.Tx) error {
+		specs := strings.FieldsFunc(c.R.PostFormValue("endpoint"), func(r rune) bool { return r == ',' || r == ';' || unicode.IsSpace(r) })
+		_, err := buyer.DeclareEndpoints(c.R.Context(), tx, c.P, id, specs)
+		return err
 	})
 	if err != nil {
-		return err
+		return fromBuyer(err)
 	}
 	return c.redirect("/app/suppliers/"+id, "Endpoint declared. It is measured from the next daily run.")
 }
@@ -476,6 +478,42 @@ func (s *Server) endpointExclude(c *Call) error {
 		return err
 	}
 	return c.redirect("/app/suppliers/"+sup, "Excluded from the rating.")
+}
+
+// endpointRole records the buyer's confirmation of a discovered endpoint's
+// role. Under method 1.0 an unconfirmed discovered endpoint weighs at most
+// 0.3, whatever role discovery guessed.
+func (s *Server) endpointRole(c *Call) error {
+	id, role := c.R.PathValue("id"), c.R.PostFormValue("role")
+	switch role {
+	case "data", "auth", "portal", "admin", "mail", "marketing":
+	default:
+		return Bad("Choose a role.")
+	}
+	var sup string
+	err := c.Tx(func(tx *sql.Tx) error {
+		var declared bool
+		var err error
+		if sup, declared, err = endpointSupplier(tx, id); err != nil {
+			return err
+		}
+		if declared {
+			return Bad("You declared this endpoint: its role is yours already.")
+		}
+		if _, err := tx.Exec(`INSERT INTO pqr.endpoint_role (tenant_id, endpoint_id, role, confirmed_by) VALUES ($1, $2, $3, $4)
+			ON CONFLICT (tenant_id, endpoint_id) DO UPDATE SET role = EXCLUDED.role, confirmed_by = EXCLUDED.confirmed_by, confirmed_at = now()`,
+			c.P.Tenant, id, role, c.P.User); err != nil {
+			return err
+		}
+		if _, err := jobq.Insert(c.R.Context(), tx, KindRescoreSupplier, sup+":role:"+id+":"+role, map[string]string{"supplier": sup}, time.Time{}); err != nil {
+			return err
+		}
+		return tenancy.Audit(c.R.Context(), tx, c.P, "endpoint.role", "endpoint:"+id, role)
+	})
+	if err != nil {
+		return err
+	}
+	return c.redirect("/app/suppliers/"+sup, "Role confirmed: the rating is being recomputed.")
 }
 
 func (s *Server) endpointInclude(c *Call) error {
@@ -599,8 +637,7 @@ type campaignsPage struct {
 }
 
 // TimeZones offered for a recipient; any IANA name is accepted.
-var TimeZones = []string{"America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles", "Europe/London",
-	"Europe/Berlin", "Europe/Paris", "Asia/Kolkata", "Asia/Singapore", "Asia/Tokyo", "Australia/Sydney", "UTC"}
+var TimeZones = buyer.TimeZones
 
 func (s *Server) campaigns(c *Call) error {
 	p := campaignsPage{Today: s.now().Format("2006-01-02"), Zones: TimeZones}
@@ -643,63 +680,21 @@ func (s *Server) campaigns(c *Call) error {
 	return c.render("campaigns", "Campaigns", p)
 }
 
-// SendTime is 09:00 on day in the recipient's time zone (Stage 3 plan,
-// "January's dates").
-func SendTime(day, zone string) (time.Time, error) {
-	loc, err := time.LoadLocation(zone)
-	if err != nil {
-		return time.Time{}, fmt.Errorf("unknown time zone %q", zone)
-	}
-	d, err := time.ParseInLocation("2006-01-02", day, loc)
-	if err != nil {
-		return time.Time{}, errors.New("the date should look like 2027-01-19")
-	}
-	// 09:00 on the wall clock, also on a day the clocks change.
-	return time.Date(d.Year(), d.Month(), d.Day(), 9, 0, 0, 0, loc), nil
-}
+// SendTime is 09:00 on day in the recipient's time zone.
+var SendTime = buyer.SendTime
 
 func (s *Server) campaignCreate(c *Call) error {
 	sup := c.R.PostFormValue("supplier")
-	email := strings.ToLower(strings.TrimSpace(c.R.PostFormValue("email")))
 	if !uuidLike(sup) {
 		return Bad("Choose a supplier.")
 	}
-	if len(email) > 254 || !strings.Contains(email, "@") || strings.ContainsAny(email, " \r\n<>,;") {
-		return Bad("Give the supplier contact's email address.")
-	}
-	sendAt, err := SendTime(c.R.PostFormValue("date"), c.R.PostFormValue("zone"))
-	if err != nil {
-		return Bad("%s", err.Error())
-	}
-	if sendAt.Before(s.now().Add(-time.Minute)) {
-		return Bad("09:00 on that day has passed in the recipient's time zone. Choose a later day.")
-	}
-	var id string
-	err = c.Tx(func(tx *sql.Tx) error {
-		var tier int
-		var kind, from string
-		if err := tx.QueryRow(`SELECT ts.tier, ts.service_kind, coalesce(NULLIF(t.campaign_from, ''), t.name) FROM pqr.tenant_supplier ts
-			JOIN pqr.tenant t ON t.id = ts.tenant_id WHERE ts.tenant_id = $1 AND ts.supplier_id = $2`, c.P.Tenant, sup).Scan(&tier, &kind, &from); err != nil {
-			return err
-		}
-		var contact string
-		if err := tx.QueryRow(`SELECT pqr.supplier_contact_ensure($1, $2)::text`, sup, email).Scan(&contact); err != nil {
-			return err
-		}
-		if err := tx.QueryRow(`INSERT INTO pqr.campaign (tenant_id, supplier_id, tier, from_name, contact_email, contact_user, time_zone, send_at, due_at, created_by)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id::text`,
-			c.P.Tenant, sup, tier, from, email, contact, c.R.PostFormValue("zone"), sendAt, sendAt.Add(30*24*time.Hour), c.P.User).Scan(&id); err != nil {
-			return err
-		}
-		for _, q := range s.Bank.Asked(tier, kind) {
-			if _, err := tx.Exec(`INSERT INTO pqr.campaign_item VALUES ($1, $2, $3, $4)`, id, c.P.Tenant, sup, q.ID); err != nil {
-				return err
-			}
-		}
-		return tenancy.Audit(c.R.Context(), tx, c.P, "campaign.create", "campaign:"+id, fmt.Sprintf("to %s, tier %d, sends %s", email, tier, sendAt.UTC().Format(time.RFC3339)))
+	err := c.Tx(func(tx *sql.Tx) error {
+		_, _, err := buyer.CreateCampaign(c.R.Context(), tx, c.P, s.Bank, buyer.Campaign{Supplier: sup, Email: c.R.PostFormValue("email"),
+			Zone: c.R.PostFormValue("zone"), Day: c.R.PostFormValue("date")}, s.now())
+		return err
 	})
 	if err != nil {
-		return err
+		return fromBuyer(err)
 	}
 	return c.redirect("/app/campaigns", "Scheduled for 09:00 on "+c.R.PostFormValue("date")+" in the recipient's time zone.")
 }

@@ -1,0 +1,24 @@
+{{template "head" .}}
+<h1>Regulator packs</h1>
+<p>A pack holds, as of the date you choose, the method summary, your portfolio figures, the triage list, open actions and an evidence index, each as PDF, CSV and JSON. One manifest lists every file and is signed with ML-DSA-65. A regulator or auditor can check it without us: the <a href="/export-keys.json">published keys</a> and the two verifiers are described in the pack's README.</p>
+{{if or (eq .Role "owner") (eq .Role "analyst")}}
+<form method="post" action="/app/exports" class="row">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>As of <input type="date" name="as_of" max="{{.Data.Today}}" min="2026-01-01" value="{{.Data.Today}}" required></label>
+<button>Build a pack</button>
+</form>{{end}}
+<table class="list"><tr><th>As of</th><th>Asked for</th><th>Status</th><th>Files</th><th>Size</th><th></th></tr>
+{{range .Data.Exports}}<tr><td>{{date .AsOf}}</td><td>{{date .Requested}}</td>
+<td>{{if eq .State "ready"}}ready{{else if eq .State "failed"}}failed: {{.Error}}{{else}}being built{{end}}</td>
+<td>{{if .Files.Valid}}{{.Files.Int64}}{{end}}</td><td>{{if .Bytes.Valid}}{{kib .Bytes.Int64}}{{end}}</td>
+<td>{{if eq .State "ready"}}<a href="/app/exports/{{.ID}}/download">Download</a>{{end}}</td></tr>
+{{else}}<tr><td colspan="6">No packs yet.</td></tr>{{end}}
+</table>
+<h2>Where a supervisor finds the evidence</h2>
+<p>Each mapping says where in the pack a supervisor will find the evidence for a requirement. A mapping never claims compliance.</p>
+{{range .Data.Mappings}}<h3>{{.Title}} <span class="muted">version {{.Version}}, {{.Status}}</span></h3>
+<p class="muted">{{.Notice}}</p>
+<table class="list"><tr><th>Provision</th><th>Topic</th><th>Parts of the pack</th><th>Note</th></tr>
+{{range .Requirements}}<tr><td>{{.Ref}}</td><td>{{.Topic}}</td><td>{{join .Parts ", "}}</td><td>{{.Note}}</td></tr>{{end}}
+</table>{{end}}
+{{template "foot" .}}

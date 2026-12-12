@@ -143,7 +143,7 @@ func newWorld(t *testing.T) *world {
 	see(TB, gB, gSB, gSX)
 	see("Beta Insurer", gB, gSB, gSX)
 	for _, tn := range []string{TA, TB} {
-		for _, f := range []string{"import", "campaigns", "monitoring", "ratings"} {
+		for _, f := range []string{"import", "campaigns", "monitoring", "ratings", "evidence", "handshake", "exports", "api", "sso", "method10"} {
 			x(`INSERT INTO pqr.tenant_flag (tenant_id, flag, enabled, changed_by) VALUES ($1, $2, true, 'test')`, tn, f)
 		}
 	}
@@ -307,6 +307,8 @@ func newWorld(t *testing.T) *world {
 	see("beta-reason-ledgerline", gB)
 	see("beta-reason-ledgerline-finding", gB)
 
+	seedStage4(w, x, id, see)
+
 	cfg := Config{BaseURL: baseURL, CSRFKey: []byte(strings.Repeat("c", 32)), TokenKey: []byte(strings.Repeat("t", 32)), Insecure: true,
 		QuarantineBucket: "pqr-quarantine-test", QuarantineKey: "arn:aws:kms:us-east-1:000000000000:key/test"}
 	s, err := New(cfg, app, slog.New(slog.NewTextHandler(testLog{t}, &slog.HandlerOptions{Level: slog.LevelError})))
@@ -316,6 +318,7 @@ func newWorld(t *testing.T) *world {
 	s.Grader, s.Mail, s.Uploads, s.Pages = grader, w.mail, fakeUploads{}, fakePages{}
 	s.Staff = &StaffAuth{Issuer: "https://idp.test", ClientID: "pqr", Key: []byte(strings.Repeat("s", 32)), Insecure: true,
 		Allowed: map[string]bool{signerEmail: true}, RedirectURL: baseURL + "/staff/callback"}
+	stage4Server(w, s)
 	w.s, w.h = s, s.Handler()
 	return w
 }
@@ -365,7 +368,8 @@ func (w *world) as(p principal) *client {
 		raw := make([]byte, 32)
 		_, _ = rand.Read(raw)
 		h := sha256.Sum256(raw)
-		if _, err := w.su.Exec(`INSERT INTO pqr.session (hash, email, user_id) VALUES ($1, $2, $3)`, h[:], p.email, p.user); err != nil {
+		// Sessions in the seeded world have proved a passkey (TestPasskeys starts without).
+		if _, err := w.su.Exec(`INSERT INTO pqr.session (hash, email, user_id, passkey_at) VALUES ($1, $2, $3, now())`, h[:], p.email, p.user); err != nil {
 			w.t.Fatal(err)
 		}
 		c.cookies = append(c.cookies, &http.Cookie{Name: "pqr_session", Value: base64.RawURLEncoding.EncodeToString(raw)})

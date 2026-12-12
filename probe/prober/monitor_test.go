@@ -25,6 +25,7 @@ import (
 
 	"github.com/paymanprime/rating_pqc/probe/codecprobe"
 	"github.com/paymanprime/rating_pqc/probe/probemsg"
+	"github.com/paymanprime/rating_pqc/probe/record"
 	"github.com/paymanprime/rating_pqc/probe/tlsconfig"
 	"github.com/paymanprime/rating_pqc/probe/tlsprobe"
 )
@@ -181,6 +182,28 @@ func TestMonitorTLS(t *testing.T) {
 	}
 	if r.Monitor[0].TargetID != 9 || r.Monitor[3].JobID != 4 {
 		t.Error("observations do not name their jobs")
+	}
+}
+
+// A dispute's re-measurement asks P1a to keep its record: it is stored
+// under records/r1/ and named in the observation; an ordinary P1a keeps none.
+func TestMonitorRecordsForDisputes(t *testing.T) {
+	p, st, _ := newProber(t)
+	r := monitorResult(t, p, st, monitorGroup(probemsg.MonTarget{TargetID: 9, Protocol: probemsg.ProtoTLS, Host: "a.probe.test", Port: 8443,
+		Addr: "198.51.100.30", Jobs: []probemsg.MonJob{{ID: 1, Probe: "P1a", Arg: probemsg.ArgRecord}, {ID: 2, Probe: "P1b"}}}))
+	d := r.Monitor[0].TLS.RecordDigest
+	if d == "" || r.Monitor[1].TLS.RecordDigest != "" {
+		t.Fatalf("record digests %q %q", d, r.Monitor[1].TLS.RecordDigest)
+	}
+	b := st.get(record.Key(record.KindR1, d))
+	rec, err := record.Decode(b, d)
+	if err != nil || rec.Target.Host != "a.probe.test" || rec.Claim.Group != uint16(tls.X25519MLKEM768) {
+		t.Fatalf("%v %+v", err, rec)
+	}
+	bad := monitorGroup(probemsg.MonTarget{TargetID: 9, Protocol: probemsg.ProtoTLS, Host: "a.probe.test", Port: 8443, Addr: "198.51.100.30",
+		Jobs: []probemsg.MonJob{{ID: 1, Probe: "P1b", Arg: probemsg.ArgRecord}}})
+	if err := bad.Validate(); err == nil {
+		t.Error("a record asked of P1b was accepted")
 	}
 }
 

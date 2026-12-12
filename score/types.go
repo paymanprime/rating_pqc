@@ -1,4 +1,4 @@
-// Package score implements rating method 0.9: six dimensions, policy profiles
+// Package score implements rating methods 0.9 and 1.0: six dimensions, policy profiles
 // as data, evidence grades, freshness and event invalidation, a seeded
 // bootstrap interval, bands from the lower bound, and triage.
 //
@@ -42,6 +42,7 @@ type Endpoint struct {
 	Omega         float64   `json:"omega"`       // role weight
 	Attribution   float64   `json:"attribution"` // a_e; 1 for buyer-declared endpoints
 	Declared      bool      `json:"declared,omitempty"`
+	Confirmed     bool      `json:"confirmed,omitempty"` // a buyer confirmed the role of this discovered endpoint (method 1.0)
 	ObservedAt    time.Time `json:"observed_at"`
 	Edge          bool      `json:"edge,omitempty"`       // terminated by a CDN
 	OriginLeg     Grade     `json:"origin_leg,omitempty"` // grade of evidence for the CDN-to-origin leg
@@ -107,15 +108,19 @@ type Finding struct {
 // Rating is the result. It names the three inputs it was computed from.
 type Rating struct {
 	Score, Lo, Hi float64
-	Coverage      float64
-	Covered       int
-	Applicable    int
-	Band          string
-	S             [7]float64 // S[1]..S[6]
-	Neff          float64
-	Findings      []Finding
-	Method        string
-	Profile       string
-	ProfileHash   string
-	Snapshot      string
+	// Observed and Attested split Score (they sum to it): dimensions 1 and 2
+	// and observed response items, against the supplier's answers in
+	// dimensions 3 to 6, whatever their grade (method 1.0's split display).
+	Observed, Attested float64
+	Coverage           float64
+	Covered            int
+	Applicable         int
+	Band               string
+	S                  [7]float64 // S[1]..S[6]
+	Neff               float64
+	Findings           []Finding
+	Method             string
+	Profile            string
+	ProfileHash        string
+	Snapshot           string
 }

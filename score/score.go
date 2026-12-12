@@ -73,8 +73,13 @@ func Score(s Snapshot, p *Profile, m Method) (Rating, error) {
 		if e.Declared {
 			att = 1
 		}
+		omega := e.Omega
+		if m.DiscoveredOmega > 0 && !e.Declared && !e.Confirmed && omega > m.DiscoveredOmega {
+			omega = m.DiscoveredOmega
+			r.Findings = append(r.Findings, Finding{Code: "ROLE", Ref: e.ID, Detail: "discovered; role weight 0.3 until a buyer confirms its role"})
+		}
 		f := freshness(m.Fresh["scan"], days(e.ObservedAt, s.AsOf), true)
-		w := float64(float64(e.Omega*att) * f)
+		w := float64(float64(omega*att) * f)
 		g := 1.0
 		if e.Edge && e.OriginLeg < E3 {
 			g = m.GammaEdge
@@ -132,6 +137,7 @@ func Score(s Snapshot, p *Profile, m Method) (Rating, error) {
 	// Observed response items join dimension 4 at v=2, grade E4.
 	resp := append([]Response(nil), s.Responses...)
 	sort.Slice(resp, func(i, j int) bool { return resp[i].Event < resp[j].Event })
+	nAttested4 := len(D[4])
 	for _, o := range resp {
 		r.Applicable++
 		r.Covered++
@@ -163,6 +169,7 @@ func Score(s Snapshot, p *Profile, m Method) (Rating, error) {
 		return 100 * R, S
 	}
 	r.Score, r.S = point(E, D)
+	r.Observed, r.Attested = split(m, r.S, D, nAttested4)
 	if len(E) > 0 {
 		var sw, sw2 float64
 		for _, e := range E {
@@ -213,6 +220,31 @@ func Score(s Snapshot, p *Profile, m Method) (Rating, error) {
 	r.Hi = reps[int(m.PHi*float64(m.B))]
 	r.Band = m.band(r.Lo)
 	return r, nil
+}
+
+// split divides the point score into its observed part (dimensions 1 and 2,
+// and the observed response items in dimension 4) and its attested part
+// (answers in dimensions 3 to 6). It reads the score's own terms, so the
+// parts sum to the score up to rounding; the score itself is unchanged.
+func split(m Method, S [7]float64, D [7][]pi, nAttested4 int) (observed, attested float64) {
+	observed = float64(m.W[1]*S[1]) + float64(m.W[2]*S[2])
+	for d := 3; d <= 6; d++ {
+		var num, numObs, den float64
+		for i, x := range D[d] {
+			t := float64(float64(x.v*x.base) * x.gfr)
+			num += t
+			if d == 4 && i >= nAttested4 {
+				numObs += t
+			}
+			den += x.v
+		}
+		if den == 0 {
+			continue
+		}
+		observed += float64(m.W[d] * (numObs / den))
+		attested += float64(m.W[d] * ((num - numObs) / den))
+	}
+	return 100 * observed, 100 * attested
 }
 
 // planted re-creates, in tests only, one of the two bugs planted to test the

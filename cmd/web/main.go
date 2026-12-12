@@ -71,6 +71,9 @@ func run(log *slog.Logger, dev string) error {
 	}
 	mux := http.NewServeMux()
 	ah := a.Handler()
+	mux.Handle("/evidence/v1/records", a.EvidenceHandler())
+	mux.Handle("GET /export-keys.json", a.ExportKeysHandler())
+	mux.Handle("/api/", app.API().Handler())
 	for _, p := range []string{"/app/", "/portal/", "/staff/"} {
 		mux.Handle(p, ah)
 	}

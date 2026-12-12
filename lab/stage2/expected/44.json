@@ -1,0 +1,30 @@
+{
+  "id": 44,
+  "about": "OpenSSL 3.6.5, the hybrid only: 'X25519MLKEM768' (Stage 4, W-05)",
+  "kind": "C",
+  "gates": "stage2",
+  "status": "awaiting",
+  "basis": "Stage 4 plan, Table \"Predicted P4 class by configuration\": the configuration verifier predicts pq-required. Added for W-05, which needs each of the table's cases checked against a real server so configured; the verifier's agreement with the observation gates, and the class awaits the first CI run and C's sign-off.",
+  "probes": [
+    "P1",
+    "P4",
+    "P2"
+  ],
+  "characterise": [
+    "p4",
+    "p2.supported",
+    "config.predicted"
+  ],
+  "targets": [
+    {
+      "name": "",
+      "host": "lab44",
+      "port": 443,
+      "sni": "lab44.lab.test",
+      "expect": {
+        "config.e3": "true"
+      },
+      "export": "OpenSSL 3.6.5 s_server\n-groups X25519MLKEM768\n"
+    }
+  ]
+}

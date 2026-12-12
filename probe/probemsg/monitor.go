@@ -39,6 +39,10 @@ const (
 	ProbeOIDC   = "OIDC"
 )
 
+// ArgRecord asks P1a to keep its handshake record (Stage 4: a dispute's
+// re-measurement hands the supplier its own server's signature).
+const ArgRecord = "record"
+
 // MaxMonJobs bounds one monitor group's jobs.
 const MaxMonJobs = 8
 
@@ -58,7 +62,7 @@ type MonTarget struct {
 type MonJob struct {
 	ID      int64  `json:"id"`
 	Probe   string `json:"probe"`
-	Arg     string `json:"arg,omitempty"` // P2: the group; P6: drop,draft,tls12
+	Arg     string `json:"arg,omitempty"` // P2: the group; P6: drop,draft,tls12; P1a: "record" (a dispute's re-measurement)
 	Reprobe bool   `json:"reprobe,omitempty"`
 }
 
@@ -167,6 +171,9 @@ func (g Group) validateMonitor() error {
 			if _, ok := codecprobe.GroupByName(j.Arg); !ok {
 				return fmt.Errorf("probemsg: P2 group %q", j.Arg)
 			}
+		}
+		if j.Arg == ArgRecord && j.Probe != "P1a" {
+			return fmt.Errorf("probemsg: only P1a records its handshake, not %q", j.Probe)
 		}
 	}
 	return nil

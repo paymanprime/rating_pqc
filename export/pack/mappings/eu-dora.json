@@ -1,0 +1,16 @@
+{
+ "id": "eu-dora",
+ "title": "EU Digital Operational Resilience Act, Regulation (EU) 2022/2554, and the RTS on the ICT risk management framework, Commission Delegated Regulation (EU) 2024/1774",
+ "version": "0.1.0",
+ "status": "draft: written for review with counsel; not approved",
+ "source": "https://eur-lex.europa.eu/eli/reg/2022/2554/oj and https://eur-lex.europa.eu/eli/reg_del/2024/1774/oj",
+ "notice": "This mapping shows where in the pack a supervisor will find evidence relevant to a provision. It does not state or imply compliance with it.",
+ "requirements": [
+  {"ref": "Regulation (EU) 2022/2554, Article 28", "topic": "Management of ICT third-party risk", "parts": ["triage", "actions", "evidence"],
+   "note": "Each supplier's rating, triage class and open actions, and the evidence behind them."},
+  {"ref": "Delegated Regulation (EU) 2024/1774, Article 6", "topic": "Encryption and cryptographic controls", "parts": ["evidence", "method"],
+   "note": "What each supplier's endpoints negotiate, and the profile the method judges it against."},
+  {"ref": "Delegated Regulation (EU) 2024/1774, Article 7", "topic": "Cryptographic key management", "parts": ["evidence"],
+   "note": "Certificate chains and their keys as observed, and the suppliers' graded answers on key management."}
+ ]
+}

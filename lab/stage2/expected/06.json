@@ -23,8 +23,10 @@
       "port": 443,
       "sni": "lab06.lab.test",
       "expect": {
-        "p1a.group": "X25519MLKEM768"
-      }
+        "p1a.group": "X25519MLKEM768",
+        "config.e3": "true"
+      },
+      "export": "nginx version: nginx/1.31.11\nbuilt with OpenSSL 3.5.10\nssl_ecdh_curve X25519MLKEM768:X25519;\n"
     }
   ]
 }

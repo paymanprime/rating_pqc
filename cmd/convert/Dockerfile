@@ -1,6 +1,7 @@
 # The converter's image (Stage 3 plan, "Uploads"): Poppler's command-line
-# tools on Debian, with the Go binary built outside (CGO_ENABLED=0) and
-# copied in. The base is pinned by digest and the packages by a Debian
+# tools on Debian, and from Stage 4 LibreOffice without its GUI, for Word,
+# Excel and PowerPoint files (macros off: convert/office.go), with the Go
+# binary built outside (CGO_ENABLED=0) and copied in. The base is pinned by digest and the packages by a Debian
 # snapshot date, both refreshed weekly by the refresh-pins workflow, so a
 # rebuild from the same commit installs the same packages.
 #
@@ -14,10 +15,11 @@ RUN set -eux; \
     printf 'deb [check-valid-until=no] http://snapshot.debian.org/archive/debian/%s trixie main\ndeb [check-valid-until=no] http://snapshot.debian.org/archive/debian-security/%s trixie-security main\n' \
       "$SNAPSHOT" "$SNAPSHOT" > /etc/apt/sources.list; \
     apt-get update; \
-    apt-get install -y --no-install-recommends poppler-utils; \
+    apt-get install -y --no-install-recommends poppler-utils libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui; \
     apt-get purge -y --auto-remove; \
     rm -rf /var/lib/apt/lists/* /var/cache/apt/* /usr/share/doc /usr/share/man; \
-    pdftoppm -v
+    pdftoppm -v; \
+    soffice --version
 
 COPY convert /usr/local/bin/convert
 

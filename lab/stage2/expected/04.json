@@ -23,8 +23,10 @@
         "p1b.outcome": "ok",
         "p1b.group": "SecP384r1MLKEM1024",
         "p4": "inconclusive",
-        "p2.supported": "SecP384r1MLKEM1024"
-      }
+        "p2.supported": "SecP384r1MLKEM1024",
+        "config.e3": "true"
+      },
+      "export": "OpenSSL 3.6.5 s_server\n-groups SecP384r1MLKEM1024\n"
     }
   ]
 }

@@ -60,3 +60,21 @@ builds:
     env: [CGO_ENABLED=0]
     flags: [-trimpath]
     ldflags: [-s -w -buildid=]
+  # Stage 4: the extraction agent's service, the signing service (a Lambda
+  # container image; its binary speaks the Lambda runtime API), and the
+  # supplier's signed-handshake container, built for both architectures.
+  - id: agent
+    main: ./cmd/agent
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    ldflags: [-s -w -buildid=]
+  - id: packsigner
+    main: ./cmd/packsigner
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    ldflags: [-s -w -buildid=]
+  - id: pqr-evidence
+    main: ./cmd/pqr-evidence
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    ldflags: [-s -w -buildid=]

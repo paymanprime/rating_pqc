@@ -36,7 +36,7 @@ import (
 	"github.com/paymanprime/rating_pqc/tenancy"
 )
 
-//go:embed templates/*.html assets/app.css
+//go:embed templates/*.html assets/app.css assets/passkey.js
 var files embed.FS
 
 // Mailer sends one email and returns the provider's message id.
@@ -83,6 +83,14 @@ type Server struct {
 	Converter Converter
 	Staff     *StaffAuth // the signer's single sign-on; nil turns the staff routes off
 	Impact    Impact     // how a grade would move buyers' bands; nil skips the check
+	Evidence  *Evidence  // signed-handshake evidence; nil turns it off
+	Exports   *Exports   // regulator packs; nil leaves packs undownloadable
+	SSO       *SSO       // single sign-on through the broker; nil turns it off
+	// RequirePasskeys makes owners prove a passkey before owner-only routes.
+	RequirePasskeys bool
+	// V3Graders are staff who may use only the blind-grading view (V3's
+	// outside grader).
+	V3Graders map[string]bool
 	Bank      *evidence.Bank
 	Now       func() time.Time
 	Log       *slog.Logger
@@ -193,7 +201,8 @@ func Bad(format string, a ...any) error {
 // Routes is the route table. The route suite reads it.
 func (s *Server) Routes() []Route {
 	var rs []Route
-	for _, g := range [][]Route{s.signinRoutes(), s.buyerRoutes(), s.triageRoutes(), s.portalRoutes(), s.staffRoutes()} {
+	for _, g := range [][]Route{s.signinRoutes(), s.buyerRoutes(), s.triageRoutes(), s.portalRoutes(), s.staffRoutes(),
+		s.evidenceRoutes(), s.disputeRoutes(), s.exportRoutes(), s.apiRoutes(), s.passkeyRoutes(), s.ssoRoutes(), s.v3Routes()} {
 		rs = append(rs, g...)
 	}
 	return rs
@@ -209,6 +218,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /app/static/app.css", func(w http.ResponseWriter, r *http.Request) {
 		b, _ := fs.ReadFile(files, "assets/app.css")
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+		_, _ = w.Write(b)
+	})
+	mux.HandleFunc("GET /app/static/passkey.js", func(w http.ResponseWriter, r *http.Request) {
+		b, _ := fs.ReadFile(files, "assets/passkey.js")
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		w.Header().Set("Cache-Control", "public, max-age=3600")
 		_, _ = w.Write(b)
 	})
@@ -255,6 +270,10 @@ func (s *Server) serve(rt Route, w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		c.staff = ss
+		if s.v3Only(c, rt) {
+			s.v3Refuse(w, r, c)
+			return
+		}
 	} else if rt.Who != Public {
 		if !s.loadSession(c) {
 			if r.Method == http.MethodGet {
@@ -266,6 +285,9 @@ func (s *Server) serve(rt Route, w http.ResponseWriter, r *http.Request) {
 		}
 		if !rt.Who.allows(c.P.Role) {
 			s.page(w, http.StatusForbidden, "error", c.view("Not allowed", "Your role does not allow this."))
+			return
+		}
+		if !s.requirePasskey(c, rt) {
 			return
 		}
 	}
@@ -496,16 +518,25 @@ var funcs = template.FuncMap{
 		}
 		return ""
 	},
-	"pct": func(f float64) string { return fmt.Sprintf("%.0f%%", 100*f) },
-	"f1":  func(f float64) string { return fmt.Sprintf("%.1f", f) },
-	"f2":  func(f float64) string { return fmt.Sprintf("%.2f", f) },
+	"pct":   func(f float64) string { return fmt.Sprintf("%.0f%%", 100*f) },
+	"roles": func() []string { return []string{"data", "auth", "portal", "admin", "mail", "marketing"} },
+	"f1":    func(f float64) string { return fmt.Sprintf("%.1f", f) },
+	"f2":    func(f float64) string { return fmt.Sprintf("%.2f", f) },
 	"grade": func(g int) string {
 		if g < 0 {
 			return ""
 		}
 		return fmt.Sprintf("E%d", g)
 	},
-	"join": strings.Join,
+	"join":       strings.Join,
+	"replace":    strings.ReplaceAll,
+	"verifyname": VerifyName,
+	"kib": func(n int64) string {
+		if n < 1<<20 {
+			return fmt.Sprintf("%d KiB", (n+1023)>>10)
+		}
+		return fmt.Sprintf("%.1f MiB", float64(n)/(1<<20))
+	},
 }
 
 // ---------------------------------------------------------------- rate limiting

@@ -10,9 +10,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/paymanprime/rating_pqc/agent"
 	"github.com/paymanprime/rating_pqc/evidence"
+	"github.com/paymanprime/rating_pqc/freecheck"
 	"github.com/paymanprime/rating_pqc/internal/awsapi"
 	"github.com/paymanprime/rating_pqc/tenancy"
+	"github.com/paymanprime/rating_pqc/verify/e3"
 )
 
 // The supplier portal (Stage 3 plan, "Campaigns and release grants"). A
@@ -177,6 +180,7 @@ type questionPage struct {
 	Confirmed  sql.NullBool
 	Artefacts  []artefactRow
 	AskedBy    []string
+	Verifier   string // the verifier that checks this question's evidence (Stage 4), if any
 }
 
 // asked reports whether a campaign sent to the supplier asks the question.
@@ -192,7 +196,7 @@ func (s *Server) portalQuestion(c *Call) error {
 	if !ok {
 		return ErrNotFound
 	}
-	p := questionPage{Q: *q}
+	p := questionPage{Q: *q, Verifier: e3.Verifiers[q.ID]}
 	err := c.Tx(func(tx *sql.Tx) error {
 		ok, err := asked(tx, c.P.Supplier, q.ID)
 		if err != nil {
@@ -333,7 +337,11 @@ func (s *Server) portalUploads(c *Call) error {
 	if err != nil {
 		return err
 	}
-	return c.render("portal_uploads", "Uploads", map[string]any{"Artefacts": as, "Max": s.Cfg.MaxUpload >> 20})
+	office, err := freecheck.BoolFlag(c.R.Context(), s.DB, "office_conversion")
+	if err != nil {
+		return err
+	}
+	return c.render("portal_uploads", "Uploads", map[string]any{"Artefacts": as, "Max": s.Cfg.MaxUpload >> 20, "Office": office})
 }
 
 // portalUploadNew records an upload and gives the browser a form that posts
@@ -396,7 +404,7 @@ func (s *Server) portalUploadDone(c *Call) error {
 	if err != nil {
 		return err
 	}
-	return c.redirect("/portal/uploads", "Uploaded. It is being converted; PDFs and images take a minute. Word and Excel files wait until you upload a PDF.")
+	return c.redirect("/portal/uploads", "Uploaded. It is being converted; most files take a minute.")
 }
 
 func (s *Server) portalPage(c *Call) error {
@@ -514,6 +522,21 @@ func (s *Server) portalSubmit(c *Call) error {
 			if _, err := tx.Exec(`INSERT INTO pqr.grade_queue (supplier_id, answer_id, artefact_id, question_id) VALUES ($1, $2, $3, $4)
 				ON CONFLICT (answer_id) WHERE state = 'queued' DO NOTHING`, c.P.Supplier, x.id, nullable(x.art.String), x.q); err != nil {
 				return err
+			}
+			// Structured evidence goes to its verifier too (Stage 4, E3); a
+			// passing verifier's grade supersedes the signer's queue item.
+			// A document goes to the extraction agent, whose proposals the
+			// signer sees beside the pages.
+			stamp := fmt.Sprint(s.now().UnixNano())
+			if _, ok := e3.Verifiers[x.q]; ok {
+				if err := e3.Enqueue(c.R.Context(), tx, x.id, stamp); err != nil {
+					return err
+				}
+			}
+			if x.art.Valid {
+				if err := agent.Enqueue(c.R.Context(), tx, x.art.String, stamp); err != nil {
+					return err
+				}
 			}
 			if x.conf.Valid && !x.conf.Bool {
 				obs, err := observedSummary(tx, c.P.Supplier)

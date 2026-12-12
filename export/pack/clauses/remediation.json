@@ -1,0 +1,8 @@
+{
+ "id": "remediation",
+ "version": "0.1.0",
+ "status": "draft: awaiting counsel's approval (due Friday 26 February 2027)",
+ "title": "Post-quantum remediation of a named endpoint",
+ "variables": ["supplier", "endpoint", "finding", "fix_by", "notice_days", "evidence", "retest"],
+ "text": "{{supplier}} shall, by {{fix_by}}, remedy the following finding on {{endpoint}}: {{finding}}. {{supplier}} shall give the Customer at least {{notice_days}} days' written notice of any change that affects the key establishment or certificates of {{endpoint}}. As evidence of the remedy, {{supplier}} shall provide {{evidence}}. The Customer may re-test {{endpoint}} at any time {{retest}}."
+}

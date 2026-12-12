@@ -61,3 +61,10 @@ skip-check:
   # For the same reason the balancer cannot redirect HTTP to HTTPS; the web
   # service does, on its port 8080, with an HSTS header.
   - CKV2_AWS_20
+  # Stage 4. The signing service is invoked synchronously by the worker,
+  # which retries a failed build; there is no asynchronous event to keep.
+  - CKV_AWS_116
+  # The signing service is a container image pinned by digest and signed
+  # with cosign in the build (image-signing key); Lambda code signing applies
+  # only to zip packages.
+  - CKV_AWS_272
