@@ -231,8 +231,10 @@ locals {
   }
 }
 
+# Keyed by the static task list: the policies name keys (the quarantine
+# key's) whose own policies name these roles.
 resource "aws_iam_role" "service" {
-  for_each           = local.svc_policies
+  for_each           = local.svc_tasks
   name               = "${each.key}-task-eu"
   assume_role_policy = data.aws_iam_policy_document.ecs_tasks_trust.json
 }
