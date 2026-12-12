@@ -1,5 +1,5 @@
 terraform {
-  required_version = ">= 1.10.0"
+  required_version = ">= 1.11.0" # Stage 3: ephemeral values and write-only attributes (stage3.tf)
 
   required_providers {
     aws = {

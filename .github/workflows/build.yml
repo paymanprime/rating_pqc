@@ -96,3 +96,66 @@ jobs:
           path: |
             images.json
             sbom-*.json
+
+  # Stage 3: the converter needs Poppler's tools, so it is a Debian image
+  # (cmd/convert/Dockerfile) rather than a ko one. It is built on an arm64
+  # runner, so the package install runs natively, and signed like the rest.
+  convert:
+    if: vars.AWS_READY == 'true'
+    needs: build
+    runs-on: ubuntu-24.04-arm
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5"
+          cache: false
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+
+      - name: Account
+        id: acct
+        run: echo "app=$(jq -r .accounts.app infra/config.json)" >> "$GITHUB_OUTPUT"
+
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: arn:aws:iam::${{ steps.acct.outputs.app }}:role/ci-apply
+          role-session-name: build-convert-${{ github.run_id }}
+          aws-region: us-east-1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: images
+
+      - name: Build, push and sign the converter
+        env:
+          REGISTRY: ${{ steps.acct.outputs.app }}.dkr.ecr.us-east-1.amazonaws.com
+          SIGNING_KEY: awskms:///alias/image-signing
+        run: |
+          CGO_ENABLED=0 go build -trimpath -ldflags='-s -w -buildid=' -o cmd/convert/convert ./cmd/convert
+          aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin "$REGISTRY"
+          ref="$REGISTRY/pqr/convert:$GITHUB_SHA"
+          SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) docker build --platform linux/arm64 -f cmd/convert/Dockerfile -t "$ref" cmd/convert
+          docker run --rm --network none --read-only --tmpfs /tmp --entrypoint /usr/local/bin/convert "$ref" netcheck
+          docker push "$ref"
+          digest_ref="$REGISTRY/pqr/convert@$(docker inspect --format '{{index .RepoDigests 0}}' "$ref" | cut -d@ -f2)"
+          cosign sign --yes --key "$SIGNING_KEY" --tlog-upload=false "$digest_ref"
+          jq --arg r "$digest_ref" '.convert = $r' images.json > images.tmp && mv images.tmp images.json
+          { echo '### Converter'; echo "$digest_ref"; } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: images
+          path: |
+            images.json
+            sbom-*.json
+          overwrite: true

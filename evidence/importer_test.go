@@ -1,6 +1,7 @@
 package evidence
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -62,6 +63,26 @@ func TestParseImport(t *testing.T) {
 	}
 	if rows, _, err := ParseImport([]byte(TemplateCSV), normalise.PSL); err != nil || len(rows) != 2 {
 		t.Errorf("template: %v %v", rows, err)
+	}
+}
+
+func TestDeclaredProtocol(t *testing.T) {
+	for in, want := range map[string]string{
+		"a.payroll-co.com:22":        "a.payroll-co.com:22/ssh",
+		"a.payroll-co.com:22/tls":    "a.payroll-co.com:22/tls", // explicit beats the port's default
+		"a.payroll-co.com/ssh":       "a.payroll-co.com:22/ssh",
+		"a.payroll-co.com:2525/smtp": "a.payroll-co.com:2525/smtp",
+		"a.payroll-co.com":           "a.payroll-co.com:443/tls",
+	} {
+		d, err := parseDeclared(in, normalise.PSL)
+		if got := fmt.Sprintf("%s:%d/%s", d.Host, d.Port, d.Protocol); err != nil || got != want {
+			t.Errorf("%s: %s %v, want %s", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"#000", "a.payroll-co.com/http", "a.payroll-co.com:0", "10.0.0.1:443"} {
+		if _, err := parseDeclared(in, normalise.PSL); err == nil {
+			t.Errorf("%s accepted", in)
+		}
 	}
 }
 

@@ -70,6 +70,14 @@ resource "aws_kms_key" "app_data" {
         Condition = { ArnLike = { "aws:PrincipalArn" = [local.probe_host_role, local.probe_responder_role, local.probe_prober_role, local.probe_lab_role, "arn:aws:iam::${local.probe}:role/task-execution"] } }
       },
       {
+        Sid       = "SandboxPullsImages"
+        Effect    = "Allow"
+        Principal = { AWS = "arn:aws:iam::${local.ids.sandbox}:root" }
+        Action    = ["kms:Decrypt", "kms:DescribeKey"]
+        Resource  = "*"
+        Condition = { ArnEquals = { "aws:PrincipalArn" = "arn:aws:iam::${local.ids.sandbox}:role/task-execution" } }
+      },
+      {
         Sid       = "ServicesInThisAccount"
         Effect    = "Allow"
         Principal = { Service = ["sns.amazonaws.com", "events.amazonaws.com", "ses.amazonaws.com"] }
@@ -225,7 +233,7 @@ module "evidence_bucket" {
 # ---------------------------------------------------------------- registry
 
 resource "aws_ecr_repository" "this" {
-  for_each             = toset(["responder", "refdata", "denylist", "certrenew", "ctsmoke", "web", "worker", "admin", "prober", "lab"])
+  for_each             = toset(["responder", "refdata", "denylist", "certrenew", "ctsmoke", "web", "worker", "admin", "prober", "lab", "convert"])
   name                 = "pqr/${each.value}"
   image_tag_mutability = "IMMUTABLE"
 
@@ -258,6 +266,13 @@ resource "aws_ecr_repository_policy" "this" {
         Sid       = "ProbeAccountPulls"
         Effect    = "Allow"
         Principal = { AWS = "arn:aws:iam::${local.probe}:root" }
+        Action    = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:BatchCheckLayerAvailability"]
+      },
+      # Stage 3: the sandbox pulls the converter's image, and only that.
+      {
+        Sid       = "SandboxPullsTheConverter"
+        Effect    = each.key == "convert" ? "Allow" : "Deny"
+        Principal = { AWS = "arn:aws:iam::${local.ids.sandbox}:root" }
         Action    = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:BatchCheckLayerAvailability"]
       },
     ]

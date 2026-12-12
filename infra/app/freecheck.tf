@@ -344,7 +344,9 @@ locals {
   db_secret_arn = aws_db_instance.this.master_user_secret[0].secret_arn
 
   fc_common = [
-    { Effect = "Allow", Action = "secretsmanager:GetSecretValue", Resource = [aws_secretsmanager_secret.app.arn, local.db_secret_arn] },
+    # Stage 3: no task role reads a database secret; ECS injects the
+    # credentials (stage3.tf).
+    { Effect = "Allow", Action = "secretsmanager:GetSecretValue", Resource = aws_secretsmanager_secret.app.arn },
     { Effect = "Allow", Action = ["kms:Decrypt", "kms:GenerateDataKey"], Resource = aws_kms_key.app_data.arn },
     { Effect = "Allow", Action = "cloudwatch:PutMetricData", Resource = "*", Condition = { StringEquals = { "cloudwatch:namespace" = "PQR/FreeCheck" } } },
   ]
@@ -404,7 +406,6 @@ locals {
     PQR_BASE_URL              = "https://${local.site}"
     PQR_SITE_HOST             = local.site
     PQR_APP_SECRET_ID         = aws_secretsmanager_secret.app.arn
-    PQR_DB_SECRET_ID          = local.db_secret_arn
     PQR_DB_HOST               = aws_db_instance.this.address
     PQR_DB_NAME               = aws_db_instance.this.db_name
     PQR_REPORTS_BUCKET        = module.reports_bucket.id
@@ -605,7 +606,8 @@ resource "aws_ecs_task_definition" "freecheck" {
       command                = ["migrate"]
       essential              = false
       readonlyRootFilesystem = true
-      environment            = [for k, v in local.fc_env : { name = k, value = v }]
+      environment            = [for k, v in merge(local.fc_env, local.stage3_env, local.container_db["migrate"].env) : { name = k, value = v }]
+      secrets                = [for k, v in local.container_db["migrate"].secrets : { name = k, valueFrom = v }]
 
       logConfiguration = {
         logDriver = "awslogs"
@@ -622,7 +624,8 @@ resource "aws_ecs_task_definition" "freecheck" {
       command                = each.value.command
       essential              = true
       readonlyRootFilesystem = true
-      environment            = [for k, v in local.fc_env : { name = k, value = v }]
+      environment            = [for k, v in merge(local.fc_env, local.stage3_env, local.container_db[each.key].env) : { name = k, value = v }]
+      secrets                = [for k, v in local.container_db[each.key].secrets : { name = k, valueFrom = v }]
       mountPoints            = [{ sourceVolume = "tmp", containerPath = "/tmp", readOnly = false }]
       portMappings           = [for p in each.value.ports : { containerPort = p, protocol = "tcp" }]
       dependsOn              = each.key != "admin" && local.fc_images["admin"] != "" ? [{ containerName = "migrate", condition = "SUCCESS" }] : null

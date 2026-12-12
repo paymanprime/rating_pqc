@@ -42,6 +42,7 @@ jobs:
       PQR_TEST_DATABASE_URL: host=localhost port=5432 user=postgres password=postgres dbname=postgres sslmode=disable
       PQR_REQUIRE_DATABASE: "1"
       PQR_REQUIRE_TYPST: "1"
+      PQR_REQUIRE_POPPLER: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,7 +58,7 @@ jobs:
           test "$(go env GOVERSION)" = "go${GO_VERSION}" || { echo "toolchain $(go env GOVERSION), want go${GO_VERSION}"; exit 1; }
           grep -q "^toolchain go${GO_VERSION}$" go.mod || { echo "go.mod toolchain line does not match ${GO_VERSION}"; exit 1; }
 
-      - name: Typst (pinned, checksum-verified) and pdftotext for the PDF tests
+      - name: Typst (pinned, checksum-verified), and Poppler for the PDF and conversion tests
         run: |
           scripts/fetch-typst.sh x86_64 "$RUNNER_TEMP/bin/typst"
           echo "PQR_TYPST=$RUNNER_TEMP/bin/typst" >> "$GITHUB_ENV"
@@ -107,6 +108,14 @@ jobs:
           ./report FuzzCSV
           ./probe/hello FuzzRead
           ./probe/record FuzzVerify
+          ./probe/sshprobe FuzzParseKexInit
+          ./probe/dnskey FuzzParse
+          ./probe/mailprobe FuzzReply
+          ./probe/oidcprobe FuzzClassify
+          ./convert FuzzImages
+          ./convert FuzzParseEvent
+          ./evidence FuzzParseImport
+          ./evidence FuzzParseSESEvent
           LIST
 
       - name: probing.txt expires at least 90 days ahead

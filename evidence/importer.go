@@ -191,7 +191,9 @@ func ParseImport(data []byte, reg normalise.Registrable) ([]Row, []Problem, erro
 // parseDeclared reads host[:port][/protocol].
 func parseDeclared(s string, reg normalise.Registrable) (Declared, error) {
 	d := Declared{Protocol: "tls", Port: 443}
+	explicit := false
 	if i := strings.LastIndex(s, "/"); i >= 0 {
+		explicit = true
 		d.Protocol = strings.ToLower(s[i+1:])
 		s = s[:i]
 		if !contains([]string{"tls", "ssh", "smtp"}, d.Protocol) {
@@ -205,7 +207,7 @@ func parseDeclared(s string, reg normalise.Registrable) (Declared, error) {
 			return d, errors.New("bad port")
 		}
 		host, d.Port = h, port
-		if !strings.Contains(s, "/") {
+		if !explicit {
 			switch port {
 			case 22:
 				d.Protocol = "ssh"
@@ -224,6 +226,9 @@ func parseDeclared(s string, reg normalise.Registrable) (Declared, error) {
 	n := normalise.Normalise(host, reg)
 	if n.Kind == normalise.Rejected {
 		return d, errors.New(n.Reason)
+	}
+	if n.Name == "" {
+		return d, errors.New("not a host name")
 	}
 	d.Host = n.Name
 	d.Role = RoleFor(d.Host, d.Protocol)

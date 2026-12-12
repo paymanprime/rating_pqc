@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/paymanprime/rating_pqc/convert"
 	"github.com/paymanprime/rating_pqc/discovery"
 	"github.com/paymanprime/rating_pqc/internal/jobq"
 	"github.com/paymanprime/rating_pqc/report"
@@ -28,12 +29,13 @@ const (
 	KindMailEvent        = "mail_event"
 )
 
-// Object keys.
-func QuarantineKey(supplier, artefact string) string { return "uploads/" + supplier + "/" + artefact }
-
-// PageKey is a converted page image in the converted bucket; TextKey its text.
-func PageKey(artefact string, n int) string { return fmt.Sprintf("pages/%s/%04d.png", artefact, n) }
-func TextKey(artefact string, n int) string { return fmt.Sprintf("pages/%s/%04d.txt", artefact, n) }
+// Object keys and the sandbox's report are package convert's: the sandbox
+// builds them without the database code.
+var (
+	QuarantineKey = convert.QuarantineKey
+	PageKey       = convert.PageKey
+	TextKey       = convert.TextKey
+)
 
 // Mailer sends one email and returns the provider's message id.
 type Mailer interface {
@@ -320,15 +322,7 @@ func AttributionClass(domain string, e discovery.Endpoint) (string, Evidence) {
 // ---------------------------------------------------------------- conversion and mail events
 
 // Converted is the sandbox's report on one upload.
-type Converted struct {
-	Artefact string `json:"artefact"`
-	State    string `json:"state"` // converted, rejected, needs-pdf
-	SHA256   string `json:"sha256"`
-	Size     int64  `json:"size"`
-	Type     string `json:"type"`
-	Pages    int    `json:"pages"`
-	Error    string `json:"error,omitempty"`
-}
+type Converted = convert.Report
 
 func (d *Deps) converted(ctx context.Context, tx *sql.Tx, j jobq.Job) error {
 	var c Converted
