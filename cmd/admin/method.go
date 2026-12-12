@@ -37,7 +37,7 @@ func methodCmd(ctx context.Context, db *sql.DB, args []string) error {
 	if sch.From.IsZero() || sch.Notice.IsZero() {
 		return errors.New("set method11_notice and method11_from first (admin flag set)")
 	}
-	if d := sch.From.Sub(time.Now()); d < 30*24*time.Hour-time.Hour {
+	if d := time.Until(sch.From); d < 30*24*time.Hour-time.Hour {
 		return fmt.Errorf("method 1.1 comes into force in %v: the notice must be at least 30 days ahead", d.Round(time.Hour))
 	}
 	var notices []validation.Notice
