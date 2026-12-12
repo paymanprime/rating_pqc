@@ -479,4 +479,6 @@ func TestV4Rounds(t *testing.T) {
 	}
 }
 
-func tenancyService(ctx context.Context, db *sql.DB, f func(*sql.Tx) error) error { return service(ctx, db, f) }
+func tenancyService(ctx context.Context, db *sql.DB, f func(*sql.Tx) error) error {
+	return service(ctx, db, f)
+}
