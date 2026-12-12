@@ -1,0 +1,18 @@
+{{template "head" .}}
+<h1>Suppliers</h1>
+<table class="list">
+<tr><th>Supplier</th><th>Domain</th><th>Tier</th><th>Service</th><th>Endpoints</th><th>Last request</th><th>Band</th><th>Score</th><th>Coverage</th></tr>
+{{range .Data}}<tr><td><a href="/app/suppliers/{{.ID}}">{{if .Label}}{{.Label}}{{else}}{{.Name}}{{end}}</a></td><td>{{.Domain}}</td><td>{{.Tier}}</td><td>{{.Kind}}</td><td>{{.Endpoints}}</td>
+<td>{{date .LastCampaign}}</td><td>{{if .Rated}}<span class="band band-{{.Band}}">{{.Band}}</span>{{end}}</td><td>{{if .Rated}}{{f1 .Score}} ({{f1 .Lo}}–{{f1 .Hi}}){{end}}</td><td>{{if .Rated}}{{pct .Coverage}}{{end}}</td></tr>
+{{else}}<tr><td colspan="9">No suppliers yet. Import a CSV file below.</td></tr>{{end}}
+</table>
+{{if or (eq .Role "owner") (eq .Role "analyst")}}
+<h2>Import</h2>
+<p>A CSV file with columns name, domain, tier (1 critical to 4), endpoints (host, host:port or host:port/protocol, separated by semicolons; the ones your own systems send data to) and service (software, hardware or mixed). <a href="/app/suppliers/template.csv">Download the template.</a></p>
+<form method="post" action="/app/suppliers/import" enctype="multipart/form-data">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <input type="file" name="file" accept=".csv,text/csv" required>
+  <button>Import</button>
+</form>
+{{end}}
+{{template "foot" .}}

@@ -1,0 +1,9 @@
+{{template "head" .}}
+<h1>Contradictions</h1>
+<p>A supplier's answer that contradicts an observation. Resolve each: the observation stands, or the claim is upheld and the observation is noted as wrong or out of date.</p>
+<table class="list"><tr><th>Item</th><th>Supplier</th><th>Observed</th><th>Claimed</th><th>Since</th><th>Resolution</th></tr>
+{{range .Data}}<tr><td>{{.Question}}</td><td><code>{{.Supplier}}</code></td><td>{{.Observed}}</td><td>{{.Claimed}}</td><td>{{date .At}}</td>
+<td><form method="post" action="/staff/contradictions/{{.ID}}" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input name="resolution" required maxlength="500" placeholder="observation stands / claim upheld: why"><button class="link">Resolve</button></form></td></tr>
+{{else}}<tr><td colspan="6">None open.</td></tr>{{end}}
+</table>
+{{template "foot" .}}

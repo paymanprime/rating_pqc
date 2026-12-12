@@ -1,0 +1,17 @@
+{{template "head" .}}
+{{$d := .Data}}
+<h1>Submit answers</h1>
+{{if not $d.Drafts}}<p>There are no drafts to submit. You can still change who sees what below.</p>{{else}}
+<p>These drafts will be submitted:</p><ul>{{range $d.Drafts}}<li>{{.Question.ID}}: {{.Question.Topic}}</li>{{end}}</ul>{{end}}
+<form method="post" action="/portal/submit">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<h2>Who sees your answers</h2>
+<p>Only customers that asked you are listed. Each sees your answers only if ticked here.</p>
+{{range $d.Buyers}}{{$t := index . 0}}<label><input type="checkbox" name="answers_to" value="{{$t}}" {{if or (index $d.Granted $t) (not $d.Granted)}}checked{{end}}> {{index . 1}}</label>{{end}}
+{{with $d.Artefacts}}<h2>Who sees each upload</h2>
+<table class="list"><tr><th>File</th>{{range $d.Buyers}}<th>{{index . 1}}</th>{{end}}</tr>
+{{range $a := .}}{{if eq $a.State "converted"}}<tr><td>{{$a.Filename}}</td>{{range $d.Buyers}}{{$k := printf "%s:%s" (index . 0) $a.ID}}<td><input type="checkbox" name="artefact_to" value="{{$k}}" {{if index $d.Granted $k}}checked{{end}} aria-label="{{$a.Filename}} to {{index . 1}}"></td>{{end}}</tr>{{end}}{{end}}
+</table>{{end}}
+<button>Submit</button>
+</form>
+{{template "foot" .}}

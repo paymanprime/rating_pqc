@@ -1,0 +1,9 @@
+{{template "head" .}}
+<h1>Sign in</h1>
+<p>We email you a link. It works once, for 15 minutes, in this browser.</p>
+<form method="post" action="/app/signin">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label>Work email <input type="email" name="email" required maxlength="254" autocomplete="email"></label>
+  <button>Email me a link</button>
+</form>
+{{template "foot" .}}

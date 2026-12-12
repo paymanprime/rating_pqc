@@ -11,22 +11,28 @@
   ],
   "probe_regions": {
     "use1": "us-east-1",
-    "usw2": "us-west-2"
+    "usw2": "us-west-2",
+    "euc1": "eu-central-1"
   },
   "probe_vpc_cidrs": [
     "10.50.0.0/16",
-    "10.51.0.0/16"
+    "10.51.0.0/16",
+    "10.52.0.0/16"
   ],
   "accounts": {
     "management": "000000000000",
     "security": "111111111111",
     "app": "222222222222",
-    "probe": "333333333333"
+    "probe": "333333333333",
+    "sandbox": "444444444444",
+    "staging": "555555555555"
   },
   "account_emails": {
     "security": "aws-security@pqr.example",
     "app": "aws-app-prod@pqr.example",
-    "probe": "aws-probe-prod@pqr.example"
+    "probe": "aws-probe-prod@pqr.example",
+    "sandbox": "aws-sandbox-prod@pqr.example",
+    "staging": "aws-staging@pqr.example"
   },
   "github": {
     "owner": "paymanprime",
@@ -77,5 +83,14 @@
   "budget_usd": 1500,
   "turnstile_site_key": "1x00000000000000000000AA",
   "scan_zone_name_servers": [],
-  "security_delegated": false
+  "security_delegated": false,
+  "_comment_stage3": "Stage 3 adds the sandbox account (upload conversion, no route out) and the staging account (a copy of the app stack for release rehearsal), the signer's single sign-on (an OpenID Connect issuer and client ID; the client secret is set by hand in Secrets Manager), and sandbox_applied, set to true once the sandbox stack has been applied so the app stack may point the quarantine bucket's events at its queue (docs/stage3/manual-steps.md).",
+  "staff_sso": {
+    "issuer": "",
+    "client_id": "",
+    "emails": [
+      "c@pqr.example"
+    ]
+  },
+  "sandbox_applied": false
 }

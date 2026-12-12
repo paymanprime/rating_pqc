@@ -5,7 +5,7 @@
 # application secret, the site certificate's renewal and the alarms.
 
 locals {
-  site       = local.cfg.domain
+  site       = local.domain
   probe_regs = local.cfg.probe_regions # short name => region
 
   fc_images = {
@@ -199,6 +199,14 @@ resource "aws_s3_bucket_notification" "results" {
     filter_suffix = ".json"
   }
 
+  # Stage 3: monitoring's results, onto the same queue.
+  queue {
+    queue_arn     = aws_sqs_queue.results_events.arn
+    events        = ["s3:ObjectCreated:*"]
+    filter_prefix = "results/monitor/"
+    filter_suffix = ".json"
+  }
+
   depends_on = [aws_sqs_queue_policy.results_events]
 }
 
@@ -302,14 +310,14 @@ resource "aws_iam_role_policy_attachment" "rds_monitoring" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonRDSEnhancedMonitoringRole"
 }
 
-# PostgreSQL 17, single zone until R1 (plan, Table "infra"), encrypted with
+# PostgreSQL 17, two zones from R1 (Stage 3) in production, encrypted with
 # the application key, seven days of point-in-time recovery. The master
 # password is managed by RDS in Secrets Manager.
 resource "aws_db_instance" "this" {
   identifier                          = "pqr"
   engine                              = "postgres"
   engine_version                      = "17"
-  instance_class                      = "db.t4g.small"
+  instance_class                      = local.production ? "db.t4g.small" : "db.t4g.micro"
   allocated_storage                   = 20
   max_allocated_storage               = 50
   storage_type                        = "gp3"
@@ -323,7 +331,7 @@ resource "aws_db_instance" "this" {
   vpc_security_group_ids              = [aws_security_group.db.id]
   parameter_group_name                = aws_db_parameter_group.this.name
   publicly_accessible                 = false
-  multi_az                            = false
+  multi_az                            = local.production # Stage 3 is R1: two zones in production
   backup_retention_period             = 7
   copy_tags_to_snapshot               = true
   deletion_protection                 = true
@@ -344,7 +352,9 @@ locals {
   db_secret_arn = aws_db_instance.this.master_user_secret[0].secret_arn
 
   fc_common = [
-    { Effect = "Allow", Action = "secretsmanager:GetSecretValue", Resource = [aws_secretsmanager_secret.app.arn, local.db_secret_arn] },
+    # Stage 3: no task role reads a database secret; ECS injects the
+    # credentials (stage3.tf).
+    { Effect = "Allow", Action = "secretsmanager:GetSecretValue", Resource = aws_secretsmanager_secret.app.arn },
     { Effect = "Allow", Action = ["kms:Decrypt", "kms:GenerateDataKey"], Resource = aws_kms_key.app_data.arn },
     { Effect = "Allow", Action = "cloudwatch:PutMetricData", Resource = "*", Condition = { StringEquals = { "cloudwatch:namespace" = "PQR/FreeCheck" } } },
   ]
@@ -404,7 +414,6 @@ locals {
     PQR_BASE_URL              = "https://${local.site}"
     PQR_SITE_HOST             = local.site
     PQR_APP_SECRET_ID         = aws_secretsmanager_secret.app.arn
-    PQR_DB_SECRET_ID          = local.db_secret_arn
     PQR_DB_HOST               = aws_db_instance.this.address
     PQR_DB_NAME               = aws_db_instance.this.db_name
     PQR_REPORTS_BUCKET        = module.reports_bucket.id
@@ -605,7 +614,8 @@ resource "aws_ecs_task_definition" "freecheck" {
       command                = ["migrate"]
       essential              = false
       readonlyRootFilesystem = true
-      environment            = [for k, v in local.fc_env : { name = k, value = v }]
+      environment            = [for k, v in merge(local.fc_env, local.stage3_env, local.container_db["migrate"].env) : { name = k, value = v }]
+      secrets                = [for k, v in local.container_db["migrate"].secrets : { name = k, valueFrom = v }]
 
       logConfiguration = {
         logDriver = "awslogs"
@@ -622,7 +632,8 @@ resource "aws_ecs_task_definition" "freecheck" {
       command                = each.value.command
       essential              = true
       readonlyRootFilesystem = true
-      environment            = [for k, v in local.fc_env : { name = k, value = v }]
+      environment            = [for k, v in merge(local.fc_env, local.stage3_env, local.container_db[each.key].env) : { name = k, value = v }]
+      secrets                = [for k, v in local.container_db[each.key].secrets : { name = k, valueFrom = v }]
       mountPoints            = [{ sourceVolume = "tmp", containerPath = "/tmp", readOnly = false }]
       portMappings           = [for p in each.value.ports : { containerPort = p, protocol = "tcp" }]
       dependsOn              = each.key != "admin" && local.fc_images["admin"] != "" ? [{ containerName = "migrate", condition = "SUCCESS" }] : null
@@ -650,7 +661,7 @@ resource "aws_ecs_service" "web" {
   name                              = "web"
   cluster                           = aws_ecs_cluster.app.id
   task_definition                   = aws_ecs_task_definition.freecheck["web"].arn
-  desired_count                     = 2
+  desired_count                     = local.production ? 2 : 1
   launch_type                       = "FARGATE"
   health_check_grace_period_seconds = 60
   propagate_tags                    = "SERVICE"
@@ -684,7 +695,7 @@ resource "aws_ecs_service" "worker" {
   name            = "worker"
   cluster         = aws_ecs_cluster.app.id
   task_definition = aws_ecs_task_definition.freecheck["worker"].arn
-  desired_count   = 2
+  desired_count   = local.production ? 2 : 1
   launch_type     = "FARGATE"
   propagate_tags  = "SERVICE"
 

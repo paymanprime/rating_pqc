@@ -18,6 +18,24 @@ type Acquire func(ctx context.Context) (release func(), err error)
 func (r *Runner) RunP2(ctx context.Context, t tlsprobe.Target, acquire Acquire) ([]Observation, []GroupSupport) {
 	var obs []Observation
 	var res []GroupSupport
+	for _, g := range P2Groups {
+		if ctx.Err() != nil {
+			break
+		}
+		o, s, ok := r.RunP2Group(ctx, t, g, acquire)
+		obs = append(obs, o...)
+		if !ok {
+			break
+		}
+		res = append(res, s)
+	}
+	return obs, res
+}
+
+// RunP2Group enumerates one group: at most two connections. Monitoring
+// spreads the twelve groups over a week, one or two a day (Stage 3). ok is
+// false when the limiter refused the first connection.
+func (r *Runner) RunP2Group(ctx context.Context, t tlsprobe.Target, g hello.Group, acquire Acquire) (obs []Observation, s GroupSupport, ok bool) {
 	send := func(name string) (*Observation, bool) {
 		if acquire != nil {
 			release, err := acquire(ctx)
@@ -30,25 +48,27 @@ func (r *Runner) RunP2(ctx context.Context, t tlsprobe.Target, acquire Acquire) 
 		obs = append(obs, o)
 		return &obs[len(obs)-1], true
 	}
-	for _, g := range P2Groups {
-		if ctx.Err() != nil {
-			break
-		}
-		first, ok := send(P2Name(g, false))
-		if !ok {
-			break
-		}
-		s := InferFirst(g, first)
-		if s == SupportNeeded {
-			second, ok := send(P2Name(g, true))
-			if !ok {
-				break
-			}
-			s = InferRetry(g, second)
-		}
-		res = append(res, GroupSupport{Group: uint16(g), Support: s})
+	first, ok := send(P2Name(g, false))
+	if !ok {
+		return nil, GroupSupport{}, false
 	}
-	return obs, res
+	sup := InferFirst(g, first)
+	if sup == SupportNeeded {
+		if second, ok := send(P2Name(g, true)); ok {
+			sup = InferRetry(g, second)
+		}
+	}
+	return obs, GroupSupport{Group: uint16(g), Support: sup}, true
+}
+
+// GroupByName finds a P2 group by its name (hello.Group's String).
+func GroupByName(name string) (hello.Group, bool) {
+	for _, g := range P2Groups {
+		if g.String() == name {
+			return g, true
+		}
+	}
+	return 0, false
 }
 
 // SupportedGroups lists the groups P2 found supported, in P2Groups order.

@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("nAme,domAin,tier,endpoints,serviCe\n0,aa\x00\x00\x03\xe8000A.0AA,\n0,A00AAA00AA.Co.CA,1,#000000000")

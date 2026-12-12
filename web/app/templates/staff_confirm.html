@@ -1,0 +1,13 @@
+{{template "head" .}}
+{{$d := .Data}}
+<h1>This grade changes a band</h1>
+<p>{{$d.Q.ID}}: rubric {{$d.Rubric}}, E{{$d.Grade}}. {{$d.Reason}}</p>
+<ul>{{range $d.Changes}}<li>A buyer's band moves from {{.From}} to {{.To}}.</li>{{end}}</ul>
+<form method="post" action="/staff/items/{{$d.ID}}">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="rubric" value="{{$d.Rubric}}"><input type="hidden" name="grade" value="{{$d.Grade}}">
+<input type="hidden" name="passage" value="{{$d.Passage}}"><input type="hidden" name="reason" value="{{$d.Reason}}">
+<input type="hidden" name="confirm" value="1">
+<button>Confirm the grade</button> <a href="/staff/items/{{$d.ID}}">Go back</a>
+</form>
+{{template "foot" .}}

@@ -1,0 +1,496 @@
+{
+ "version": "0.9.0-draft",
+ "note": "Draft by the build from the 5 December plan's crosswalk (Appendix A), for M to review and replace: the 31 joint questions in paraphrase and two of the three added items. The third, the observed response to dated events, is computed from scans and never asked.",
+ "tiers": {
+  "1": "full",
+  "2": "core12",
+  "3": "core12",
+  "4": "core5"
+ },
+ "items": [
+  {
+   "id": "L1",
+   "dim": 3,
+   "importance": 1,
+   "set": "core5",
+   "topic": "A current inventory of cryptographic dependencies, such as a CBOM",
+   "question": "Do you keep a current inventory of the cryptography in the product you provide to us, such as a cryptography bill of materials (CBOM)?",
+   "rubric": {
+    "meets": "A dated inventory covering the product's external interfaces, libraries and keys, maintained with releases.",
+    "partly": "An inventory exists but is partial, out of date, or covers only some components.",
+    "does_not": "No inventory."
+   },
+   "evidence": "A CBOM in CycloneDX 1.6 or 1.7 that validates and agrees with what we observe; or a dated inventory signed by a named owner."
+  },
+  {
+   "id": "L2",
+   "dim": 3,
+   "importance": 1,
+   "set": "full",
+   "topic": "Where cryptography is implemented, by layer",
+   "question": "Where is cryptography implemented in the product: transport, application, storage, hardware, third-party services?",
+   "rubric": {
+    "meets": "Each layer named, with the algorithms and libraries used at each.",
+    "partly": "Some layers described.",
+    "does_not": "Not described."
+   },
+   "evidence": "A CBOM with layers populated, or an architecture note signed by a named owner."
+  },
+  {
+   "id": "L3",
+   "dim": 4,
+   "importance": 1,
+   "set": "core12",
+   "topic": "Whether any cryptography is hard-coded, fixed or hardware-bound",
+   "question": "Is any of the product's cryptography hard-coded, fixed in firmware or bound to hardware, so that it cannot be changed by configuration?",
+   "rubric": {
+    "meets": "No: algorithms are selectable by configuration, shown by an export.",
+    "partly": "Some components are fixed, with a plan to change them.",
+    "does_not": "Cryptography is fixed and there is no plan."
+   },
+   "evidence": "A configuration export showing selectable groups or algorithms; CBOM properties."
+  },
+  {
+   "id": "L4",
+   "dim": 3,
+   "importance": 1,
+   "set": "full",
+   "topic": "Whether third-party dependencies introduce cryptography",
+   "question": "Which third-party libraries or services introduce cryptography into the product, and at which versions?",
+   "rubric": {
+    "meets": "Libraries and services named, with versions.",
+    "partly": "Some named, without versions.",
+    "does_not": "Not known."
+   },
+   "evidence": "The dependency section of an SBOM or CBOM naming libraries with versions."
+  },
+  {
+   "id": "L5",
+   "dim": 4,
+   "importance": 1,
+   "set": "core12",
+   "topic": "How cryptography is updated",
+   "question": "How are cryptographic algorithms and libraries updated in the product, and how quickly after a change in guidance?",
+   "rubric": {
+    "meets": "A documented process with a stated turnaround, borne out by past changes.",
+    "partly": "A process exists but without timings.",
+    "does_not": "No process."
+   },
+   "evidence": "An update policy and release notes showing past cryptographic changes."
+  },
+  {
+   "id": "L6",
+   "dim": 4,
+   "importance": 1,
+   "set": "full",
+   "topic": "Reliance on hardware roots of trust",
+   "question": "Does the product rely on hardware roots of trust (TPMs, HSMs, secure elements), and can they support post-quantum algorithms?",
+   "rubric": {
+    "meets": "Each dependency named, with its post-quantum support or replacement plan.",
+    "partly": "Named, without a plan.",
+    "does_not": "Not known."
+   },
+   "evidence": "Product documentation or a signed architecture note.",
+   "not_for": [
+    "software"
+   ]
+  },
+  {
+   "id": "L7",
+   "dim": 4,
+   "importance": 1,
+   "set": "full",
+   "topic": "How firmware authenticity is verified",
+   "question": "How is the authenticity of firmware verified, and with which signature algorithms?",
+   "rubric": {
+    "meets": "Algorithms named, with a post-quantum signature plan.",
+    "partly": "Algorithms named, no plan.",
+    "does_not": "Not described."
+   },
+   "evidence": "Signing documentation.",
+   "not_for": [
+    "software"
+   ]
+  },
+  {
+   "id": "L8",
+   "dim": 4,
+   "importance": 1,
+   "set": "full",
+   "topic": "Whether firmware and boot can be updated for post-quantum signatures",
+   "question": "Can the product's firmware and boot chain be updated to verify post-quantum signatures in the field?",
+   "rubric": {
+    "meets": "Yes, shown in a dated roadmap.",
+    "partly": "Partly, or only for new hardware.",
+    "does_not": "No."
+   },
+   "evidence": "A dated roadmap or a signed statement.",
+   "not_for": [
+    "software"
+   ]
+  },
+  {
+   "id": "A1",
+   "dim": 3,
+   "importance": 1,
+   "set": "core12",
+   "topic": "Which customer data flows rely on traditional asymmetric cryptography",
+   "question": "Which of our data flows to you rely on traditional (quantum-vulnerable) public-key cryptography today?",
+   "rubric": {
+    "meets": "Every flow listed with its key establishment, matching what we declared and observe.",
+    "partly": "Some flows listed.",
+    "does_not": "Not known."
+   },
+   "evidence": "A data-flow list we can compare with our declared endpoints and the scans."
+  },
+  {
+   "id": "A2",
+   "dim": 5,
+   "importance": 1,
+   "set": "full",
+   "topic": "Assumed data lifespan, and the customer's controls over it",
+   "question": "How long do you assume our data must stay confidential, and what controls do we have over its retention?",
+   "rubric": {
+    "meets": "A stated lifespan and customer controls, in policy or contract.",
+    "partly": "A lifespan without controls.",
+    "does_not": "Not stated."
+   },
+   "evidence": "A retention policy or contract terms."
+  },
+  {
+   "id": "A3",
+   "dim": 5,
+   "importance": 1,
+   "set": "core12",
+   "topic": "A documented, product-specific risk assessment",
+   "question": "Have you documented a post-quantum risk assessment specific to this product?",
+   "rubric": {
+    "meets": "A dated assessment naming the product, signed by a named owner.",
+    "partly": "A general assessment not specific to the product.",
+    "does_not": "None."
+   },
+   "evidence": "The risk assessment, dated and naming the product."
+  },
+  {
+   "id": "A4",
+   "dim": 5,
+   "importance": 1,
+   "set": "full",
+   "topic": "Whether signing, encryption and authentication risks are distinguished",
+   "question": "Does your assessment distinguish the risks to signatures, encryption and authentication?",
+   "rubric": {
+    "meets": "Each treated separately, with different timelines where they differ.",
+    "partly": "Partly.",
+    "does_not": "No."
+   },
+   "evidence": "The risk assessment's relevant sections."
+  },
+  {
+   "id": "A5",
+   "dim": 4,
+   "importance": 1,
+   "set": "core5",
+   "topic": "Whether customers can choose stronger settings today",
+   "question": "Can we choose post-quantum or stronger cryptographic settings today, and how?",
+   "rubric": {
+    "meets": "Yes, documented, and we observe the hybrid group offered.",
+    "partly": "On request, or only for some interfaces.",
+    "does_not": "No."
+   },
+   "evidence": "An administrator guide or configuration export; our probes confirm the group.",
+   "prefill": "kex"
+  },
+  {
+   "id": "A6",
+   "dim": 3,
+   "importance": 1,
+   "set": "full",
+   "topic": "Which authentication mechanisms rely on traditional asymmetric cryptography",
+   "question": "Which authentication mechanisms (certificates, token signing, SSO) rely on traditional public-key cryptography?",
+   "rubric": {
+    "meets": "Each mechanism listed with its algorithms, matching our chain and token observations.",
+    "partly": "Some listed.",
+    "does_not": "Not known."
+   },
+   "evidence": "A CBOM or identity architecture note.",
+   "prefill": "chain"
+  },
+  {
+   "id": "T1",
+   "dim": 5,
+   "importance": 1,
+   "set": "core12",
+   "topic": "Which products will be ready in time for customer rollout by the end of 2030",
+   "question": "When will this product be ready for post-quantum use in time for our rollout, and by the end of 2030 at the latest?",
+   "rubric": {
+    "meets": "A dated roadmap that meets our required date.",
+    "partly": "A roadmap without firm dates, or later than we require.",
+    "does_not": "No roadmap."
+   },
+   "evidence": "A dated roadmap signed by a named owner."
+  },
+  {
+   "id": "T2",
+   "dim": 4,
+   "importance": 1,
+   "set": "full",
+   "topic": "Which components need hardware replacement or re-architecture",
+   "question": "Which components will need hardware replacement or re-architecture to move to post-quantum cryptography?",
+   "rubric": {
+    "meets": "Components named with plans and dates.",
+    "partly": "Named without plans.",
+    "does_not": "Not known."
+   },
+   "evidence": "A roadmap or architecture note."
+  },
+  {
+   "id": "T3",
+   "dim": 5,
+   "importance": 1,
+   "set": "core5",
+   "topic": "Whether hybrid modes are supported, and the plan to move to post-quantum only",
+   "question": "Do you support hybrid (classical plus post-quantum) key establishment today, and what is your plan to move to post-quantum only?",
+   "rubric": {
+    "meets": "Hybrid supported now and observed, with a dated plan for post-quantum only.",
+    "partly": "Hybrid supported, no plan; or planned with dates.",
+    "does_not": "Neither."
+   },
+   "evidence": "A roadmap; our probes confirm hybrid support.",
+   "prefill": "kex"
+  },
+  {
+   "id": "T4",
+   "dim": 5,
+   "importance": 1,
+   "set": "full",
+   "topic": "How customer risk enters prioritisation",
+   "question": "How does customer risk, such as data that must stay confidential for years, enter your prioritisation?",
+   "rubric": {
+    "meets": "A described process that weighs customer data lifetimes.",
+    "partly": "Mentioned without a process.",
+    "does_not": "It does not."
+   },
+   "evidence": "A signed statement."
+  },
+  {
+   "id": "T5",
+   "dim": 5,
+   "importance": 1,
+   "set": "full",
+   "topic": "Internal governance of the transition",
+   "question": "Who owns the post-quantum transition in your organisation, and how is it governed?",
+   "rubric": {
+    "meets": "A named owner with a charter and reporting line.",
+    "partly": "An owner without a charter.",
+    "does_not": "No owner."
+   },
+   "evidence": "A named owner and charter; the signatory matches."
+  },
+  {
+   "id": "I1",
+   "dim": 5,
+   "importance": 1,
+   "set": "core5",
+   "topic": "Which algorithms will be supported, and when they will be generally available",
+   "question": "Which post-quantum algorithms and parameter sets will the product support, and when will each be generally available?",
+   "rubric": {
+    "meets": "Parameter sets named (for example ML-KEM-768, ML-DSA-65) with general-availability dates.",
+    "partly": "Algorithms named without dates or parameter sets.",
+    "does_not": "Not stated."
+   },
+   "evidence": "A roadmap naming parameter sets and dates."
+  },
+  {
+   "id": "I2",
+   "dim": 6,
+   "importance": 1,
+   "set": "core12",
+   "topic": "Whether the implementation is production-ready",
+   "question": "Is your post-quantum implementation in production use, or beta or preview?",
+   "rubric": {
+    "meets": "Generally available and in production, shown by release notes or a verifier transcript.",
+    "partly": "Beta or preview.",
+    "does_not": "Not implemented."
+   },
+   "evidence": "Release notes; a verifier transcript; a PQC Maturity Model level."
+  },
+  {
+   "id": "I3",
+   "dim": 6,
+   "importance": 1,
+   "set": "full",
+   "topic": "How cryptographic libraries are validated and maintained",
+   "question": "How are the cryptographic libraries in the product validated and maintained?",
+   "rubric": {
+    "meets": "Validated modules (a CMVP certificate) on a maintained list.",
+    "partly": "Maintained, not validated.",
+    "does_not": "Not described."
+   },
+   "evidence": "A validated-module certificate number; a library list."
+  },
+  {
+   "id": "I4",
+   "dim": 6,
+   "importance": 1,
+   "set": "full",
+   "topic": "How key management, certificate sizes and lifecycles change",
+   "question": "How will key management, certificate sizes and certificate lifecycles change with post-quantum algorithms?",
+   "rubric": {
+    "meets": "Changes described with a plan.",
+    "partly": "Acknowledged without a plan.",
+    "does_not": "Not considered."
+   },
+   "evidence": "A key-management design note."
+  },
+  {
+   "id": "I5",
+   "dim": 4,
+   "importance": 1,
+   "set": "core12",
+   "topic": "How customers enable post-quantum cryptography",
+   "question": "How do customers enable post-quantum cryptography: is it on by default or opt-in?",
+   "rubric": {
+    "meets": "On by default, as we observe.",
+    "partly": "Opt-in, documented.",
+    "does_not": "Not available."
+   },
+   "evidence": "An administrator guide or configuration; default-on or opt-in is recorded.",
+   "prefill": "kex"
+  },
+  {
+   "id": "I6",
+   "dim": 5,
+   "importance": 1,
+   "set": "full",
+   "topic": "Whether it is included in base licensing",
+   "question": "Is post-quantum cryptography included in the base licence, or sold as a premium feature?",
+   "rubric": {
+    "meets": "Included in the base licence.",
+    "partly": "Included in some tiers.",
+    "does_not": "A premium feature only."
+   },
+   "evidence": "A price list or contract."
+  },
+  {
+   "id": "C1",
+   "dim": 5,
+   "importance": 1,
+   "set": "full",
+   "topic": "How customers are notified of cryptographic changes",
+   "question": "How will you notify us of cryptographic changes to the product?",
+   "rubric": {
+    "meets": "A notification policy with lead times.",
+    "partly": "Ad hoc notices.",
+    "does_not": "No notification."
+   },
+   "evidence": "A notification policy."
+  },
+  {
+   "id": "C2",
+   "dim": 5,
+   "importance": 1,
+   "set": "full",
+   "topic": "Whether customer-ready transition guides exist",
+   "question": "Do you publish transition guides for customers?",
+   "rubric": {
+    "meets": "Published guides.",
+    "partly": "In preparation.",
+    "does_not": "None."
+   },
+   "evidence": "A guide."
+  },
+  {
+   "id": "C3",
+   "dim": 5,
+   "importance": 1,
+   "set": "full",
+   "topic": "How traditional cryptography will be deprecated, including in hybrids",
+   "question": "How and when will traditional algorithms be deprecated in the product, including inside hybrids?",
+   "rubric": {
+    "meets": "Dated deprecation plan.",
+    "partly": "A plan without dates.",
+    "does_not": "No plan."
+   },
+   "evidence": "A dated roadmap."
+  },
+  {
+   "id": "C4",
+   "dim": 5,
+   "importance": 1,
+   "set": "full",
+   "topic": "Whether support and engineering teams are trained",
+   "question": "Are your support and engineering teams trained on the post-quantum transition?",
+   "rubric": {
+    "meets": "Training delivered and recorded.",
+    "partly": "Planned.",
+    "does_not": "No."
+   },
+   "evidence": "A signed statement."
+  },
+  {
+   "id": "C5",
+   "dim": 5,
+   "importance": 1,
+   "set": "core5",
+   "topic": "Whether the roadmap aligns with guidance and the 2030 timeframe",
+   "question": "Does your roadmap align with current government guidance and the 2030 timeframe?",
+   "rubric": {
+    "meets": "Aligned, with dates checked against the guidance.",
+    "partly": "Partly aligned.",
+    "does_not": "Not aligned, or no roadmap."
+   },
+   "evidence": "A dated roadmap.",
+   "roadmap": true
+  },
+  {
+   "id": "C6",
+   "dim": 5,
+   "importance": 1,
+   "set": "full",
+   "topic": "Whether the vendor engages with or tracks standards bodies",
+   "question": "Do you engage with or track standards bodies (NIST, IETF, ETSI) on post-quantum cryptography?",
+   "rubric": {
+    "meets": "Active engagement on the public record.",
+    "partly": "Tracks them.",
+    "does_not": "No."
+   },
+   "evidence": "A statement; the public record."
+  },
+  {
+   "id": "X1",
+   "dim": 6,
+   "importance": 1,
+   "set": "full",
+   "topic": "Validated module confirmed on NIST's list",
+   "question": "Do you use a cryptographic module validated under FIPS 140-3? Give the certificate number.",
+   "rubric": {
+    "meets": "A certificate number found active on NIST's list, covering the algorithms used.",
+    "partly": "A certificate in process.",
+    "does_not": "None."
+   },
+   "evidence": "The validated-module certificate number; we look it up on NIST's list."
+  },
+  {
+   "id": "X2",
+   "dim": 6,
+   "importance": 1,
+   "set": "full",
+   "topic": "Independent assessment on file",
+   "question": "Has an independent party assessed your post-quantum implementation? Name the assessor, date and scope.",
+   "rubric": {
+    "meets": "A report naming assessor, date and scope.",
+    "partly": "An assessment under way.",
+    "does_not": "None."
+   },
+   "evidence": "A third-party report, including a PQC Maturity Model assessment."
+  }
+ ],
+ "observed": [
+  {
+   "id": "OBS",
+   "dim": 4,
+   "importance": 2,
+   "topic": "Observed response to dated events"
+  }
+ ]
+}

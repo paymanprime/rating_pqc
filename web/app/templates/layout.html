@@ -1,0 +1,31 @@
+{{define "head"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>{{.Title}} · PQC supplier ratings</title>
+<link rel="stylesheet" href="/static/site.css">
+<link rel="stylesheet" href="/app/static/app.css">
+</head>
+<body>
+<header class="bar"><div class="wrap">
+  <a class="brand" href="{{if .Staff}}/staff/{{else if .Supplier}}/portal/{{else}}/app/{{end}}">PQC supplier ratings</a>
+  <nav>
+  {{if .Staff}}<a href="/staff/">Queue</a><a href="/staff/contradictions">Contradictions</a><span class="who">{{.Staff}}</span>
+    <form method="post" action="/staff/signout" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="link">Sign out</button></form>
+  {{else if .Supplier}}<a href="/portal/">Requests</a><a href="/portal/uploads">Uploads</a><a href="/portal/submit">Submit</a><a href="/portal/grants">Who sees what</a><a href="/portal/ratings">Ratings</a>
+  {{else if .Role}}<a href="/app/triage">Triage</a><a href="/app/suppliers">Suppliers</a><a href="/app/campaigns">Campaigns</a><a href="/app/users">Users</a><a href="/app/settings">Settings</a>{{end}}
+  {{if and .Email (not .Staff)}}<span class="who">{{.Org}} · {{.Email}}</span><a href="/app/switch">Switch</a>
+    <form method="post" action="/app/signout" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="link">Sign out</button></form>{{end}}
+  </nav>
+</div></header>
+<main class="wrap">
+{{if .Notice}}<p class="notice">{{.Notice}}</p>{{end}}
+{{end}}
+{{define "foot"}}
+</main>
+<footer class="wrap foot"><p>Scores follow rating method 0.9; every rating names its method, profile and data snapshot, and can be recomputed from them.</p></footer>
+</body>
+</html>
+{{end}}

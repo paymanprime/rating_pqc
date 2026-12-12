@@ -12,6 +12,8 @@
 //	admin status -check ID
 //	admin canary [-wait 45m]                               run the canary now and wait for its verdict (exit 1 on failure)
 //	admin keys                                             print a fresh application secret (token and CSRF keys)
+//	admin tenant list|create|flag|owner ...                Stage 3's buyer organisations (internal/tools/tenants)
+//	admin ratings recompute -rating ID | -since 24h        score stored snapshots again; exit 1 unless every bit matches
 //	admin handcheck sheet|compare ...                      the hand-check tool (cmd/handcheck), inside the VPC
 //	admin loadtest replay|run ...                          the load-test tool (cmd/loadtest), inside the VPC
 //	admin panel candidates|run|collect|build|compare ...   Stage 2's regression panel (internal/tools/panel)
@@ -40,8 +42,11 @@ import (
 	"github.com/paymanprime/rating_pqc/internal/tools/handcheck"
 	"github.com/paymanprime/rating_pqc/internal/tools/loadtest"
 	"github.com/paymanprime/rating_pqc/internal/tools/panel"
+	"github.com/paymanprime/rating_pqc/internal/tools/tenants"
 	"github.com/paymanprime/rating_pqc/internal/tools/v1b"
+	"github.com/paymanprime/rating_pqc/internal/tools/validation"
 	"github.com/paymanprime/rating_pqc/lab"
+	"github.com/paymanprime/rating_pqc/ratings"
 	"github.com/paymanprime/rating_pqc/store"
 )
 
@@ -56,7 +61,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: admin migrate | flag list | flag set NAME VALUE | review list | review resolve | rerun | lab-check | status | keys")
+	fmt.Fprintln(os.Stderr, "usage: admin migrate | flag list | flag set NAME VALUE | review list | review resolve | rerun | lab-check | status | keys | tenant ... | ratings recompute ... | v2 ... | v4 ...")
 	os.Exit(2)
 }
 
@@ -91,6 +96,10 @@ func run(cmd string, args []string) error {
 		os.Exit(panel.Main(args))
 	case "v1b":
 		os.Exit(v1b.Main(args))
+	case "v2":
+		os.Exit(validation.MainV2(args))
+	case "v4":
+		os.Exit(validation.MainV4(args))
 	}
 	if cmd == "keys" {
 		k := func() []byte { b := make([]byte, 32); _, _ = rand.Read(b); return b }
@@ -103,6 +112,12 @@ func run(cmd string, args []string) error {
 		return err
 	}
 	defer db.Close()
+	if cmd == "tenant" {
+		return tenants.Run(ctx, db, args, os.Stdout)
+	}
+	if cmd == "ratings" {
+		return ratingsCmd(ctx, db, args)
+	}
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 	by := fs.String("by", "", "who is making the change")
 	reason := fs.String("reason", "", "why")
@@ -128,7 +143,17 @@ func run(cmd string, args []string) error {
 	case "migrate ":
 		applied, err := store.Migrate(ctx, db)
 		fmt.Println("applied:", strings.Join(applied, ", "))
-		return err
+		if err != nil {
+			return err
+		}
+		// Stage 3: the login roles' passwords, injected from Secrets Manager.
+		if err := store.SetRolePasswords(ctx, db, os.Getenv("PQR_DB_APP_PASSWORD"), os.Getenv("PQR_DB_GRADER_PASSWORD")); err != nil {
+			return err
+		}
+		if os.Getenv("PQR_DB_APP_PASSWORD") != "" {
+			fmt.Println("pqr_app and pqr_grader passwords set from their secrets")
+		}
+		return nil
 	case "flag list":
 		rows, err := db.QueryContext(ctx, `SELECT name, value::text, changed_by, changed_at FROM flag ORDER BY name`)
 		if err != nil {
@@ -247,5 +272,62 @@ func run(cmd string, args []string) error {
 		return w.Flush()
 	}
 	usage()
+	return nil
+}
+
+// ratingsCmd recomputes stored ratings from their snapshots, under the
+// profile and method each names, and compares the bits (F-5). It acts as
+// pqr_owner: it reads every tenant's ratings and changes nothing.
+func ratingsCmd(ctx context.Context, db *sql.DB, args []string) error {
+	if len(args) == 0 || args[0] != "recompute" {
+		return errors.New("ratings recompute -rating ID | -since DURATION")
+	}
+	fs := flag.NewFlagSet("ratings recompute", flag.ExitOnError)
+	id := fs.String("rating", "", "one rating's id")
+	since := fs.Duration("since", 0, "every rating computed within this long")
+	_ = fs.Parse(args[1:])
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() //nolint:errcheck
+	if _, err := tx.ExecContext(ctx, `SET LOCAL ROLE pqr_owner`); err != nil {
+		return err
+	}
+	var ids []string
+	switch {
+	case *id != "":
+		ids = []string{*id}
+	case *since > 0:
+		rs, err := tx.QueryContext(ctx, `SELECT id::text FROM pqr.rating WHERE computed_at > now() - $1::interval ORDER BY computed_at`,
+			fmt.Sprintf("%d seconds", int(since.Seconds())))
+		if err != nil {
+			return err
+		}
+		for rs.Next() {
+			var x string
+			_ = rs.Scan(&x)
+			ids = append(ids, x)
+		}
+		rs.Close()
+	default:
+		return errors.New("ratings recompute -rating ID | -since DURATION")
+	}
+	bad := 0
+	for _, r := range ids {
+		stored, again, err := ratings.Recompute(ctx, tx, r)
+		switch {
+		case err != nil:
+			bad++
+			fmt.Printf("%s  error: %v\n", r, err)
+		case stored != again:
+			bad++
+			fmt.Printf("%s  MISMATCH stored %s, now %s\n", r, stored, again)
+		}
+	}
+	fmt.Printf("%d ratings recomputed, %d differ\n", len(ids), bad)
+	if bad > 0 {
+		return fmt.Errorf("%d ratings did not reproduce", bad)
+	}
 	return nil
 }

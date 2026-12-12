@@ -59,6 +59,18 @@ provider "aws" {
   }
 }
 
+# Stage 3: eu-central-1, the third monitoring region.
+provider "aws" {
+  alias  = "euc1"
+  region = "eu-central-1"
+
+  default_tags {
+    tags = {
+      stack = "probe"
+    }
+  }
+}
+
 resource "aws_route53_zone" "scan" {
   name = local.cfg.scanner_zone
 }
@@ -231,8 +243,23 @@ module "usw2" {
   }
 }
 
+module "euc1" {
+  source                = "../modules/probe_region"
+  short                 = "euc1"
+  cidr                  = "10.52.0.0/16"
+  scan_zone_id          = aws_route53_zone.scan.zone_id
+  scan_zone_name        = local.cfg.scanner_zone
+  ami                   = local.amis["eu-central-1"]
+  flow_log_bucket_arn   = local.log_archive_arn
+  host_instance_profile = aws_iam_instance_profile.probe_host.name
+
+  providers = {
+    aws = aws.euc1
+  }
+}
+
 locals {
-  addresses = concat(module.use1.addresses, module.usw2.addresses)
+  addresses = concat(module.use1.addresses, module.usw2.addresses, module.euc1.addresses)
   in_use    = [for a in local.addresses : a if a.in_use]
   names     = concat([local.cfg.scanner_zone], [for a in local.addresses : a.name])
 
@@ -276,6 +303,19 @@ module "responder_usw2" {
 
   providers = {
     aws = aws.usw2
+  }
+}
+
+module "responder_euc1" {
+  source        = "../modules/responder_service"
+  short         = "euc1"
+  cluster_arn   = module.euc1.cluster_arn
+  image         = var.images["responder"]
+  config_json   = local.responder_config
+  task_role_arn = aws_iam_role.responder.arn
+
+  providers = {
+    aws = aws.euc1
   }
 }
 

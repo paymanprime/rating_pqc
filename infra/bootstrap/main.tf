@@ -18,7 +18,7 @@ terraform {
 
 locals {
   cfg            = jsondecode(file("${path.module}/../config.json"))
-  placeholder    = ["000000000000", "111111111111", "222222222222", "333333333333"]
+  placeholder    = ["000000000000", "111111111111", "222222222222", "333333333333", "444444444444", "555555555555"]
   members        = { for k, v in local.cfg.accounts : k => v if k != "management" && !contains(local.placeholder, v) }
   member_roles   = { for k, v in local.members : k => v if !contains(lookup(local.cfg, "retire_ci_roles", []), k) }
   member_ids     = [for k, v in local.cfg.accounts : v if k != "management"]

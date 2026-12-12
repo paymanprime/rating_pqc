@@ -51,7 +51,7 @@ resource "aws_kms_key" "logs" {
         Principal = { Service = "delivery.logs.amazonaws.com" }
         Action    = ["kms:Encrypt", "kms:Decrypt", "kms:ReEncrypt*", "kms:GenerateDataKey*", "kms:DescribeKey"]
         Resource  = "*"
-        Condition = { StringEquals = { "aws:SourceAccount" = [local.ids.probe, local.ids.app] } }
+        Condition = { StringEquals = { "aws:SourceAccount" = [local.ids.probe, local.ids.app, local.ids.sandbox] } }
       },
     ]
   })
@@ -91,7 +91,7 @@ module "log_archive" {
       Principal = { Service = "delivery.logs.amazonaws.com" }
       Action    = "s3:GetBucketAcl"
       Resource  = "arn:aws:s3:::${local.log_bucket}"
-      Condition = { StringEquals = { "aws:SourceAccount" = [local.ids.probe, local.ids.app] } }
+      Condition = { StringEquals = { "aws:SourceAccount" = [local.ids.probe, local.ids.app, local.ids.sandbox] } }
     },
     {
       Sid       = "FlowLogsWrite"
@@ -99,7 +99,7 @@ module "log_archive" {
       Principal = { Service = "delivery.logs.amazonaws.com" }
       Action    = "s3:PutObject"
       Resource  = "arn:aws:s3:::${local.log_bucket}/flow-logs/AWSLogs/*"
-      Condition = { StringEquals = { "aws:SourceAccount" = [local.ids.probe, local.ids.app] } }
+      Condition = { StringEquals = { "aws:SourceAccount" = [local.ids.probe, local.ids.app, local.ids.sandbox] } }
     },
   ]
 }

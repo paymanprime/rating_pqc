@@ -88,7 +88,7 @@ type env struct {
 }
 
 func newEnv(t *testing.T) *env {
-	db := storetest.New(t)
+	db, _ := storetest.Roles(t, storetest.New(t)) // as in production: pqr_app
 	e := &env{t: t, mail: &memMail{}, sv: &siteverify{used: map[string]bool{}}, reports: memObjects{}, metrics: map[string]float64{}}
 	svSrv := httptest.NewServer(e.sv)
 	t.Cleanup(svSrv.Close)

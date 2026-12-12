@@ -1,0 +1,363 @@
+{
+ "id": "payroll-outside-in",
+ "as_of": "2026-12-10T12:00:00Z",
+ "endpoints": [
+  {
+   "id": "api",
+   "omega": 1.0,
+   "attribution": 1.0,
+   "declared": true,
+   "observed_at": "2026-12-10T06:00:00Z",
+   "edge": true,
+   "browser_facing": true,
+   "kex": {
+    "protocol": "tls",
+    "group": "X25519MLKEM768"
+   },
+   "chain": [
+    {
+     "alg": "ecdsa",
+     "param": "P-256"
+    },
+    {
+     "alg": "ecdsa",
+     "param": "P-256",
+     "ca": true
+    }
+   ]
+  },
+  {
+   "id": "sftp",
+   "omega": 1.0,
+   "attribution": 1.0,
+   "declared": true,
+   "observed_at": "2026-12-10T06:00:00Z",
+   "kex": {
+    "protocol": "ssh",
+    "offered": [
+     "mlkem768x25519-sha256",
+     "curve25519-sha256",
+     "curve25519-sha256@libssh.org",
+     "ecdh-sha2-nistp256",
+     "ecdh-sha2-nistp384",
+     "ecdh-sha2-nistp521",
+     "kex-strict-s-v00@openssh.com"
+    ]
+   },
+   "chain": [
+    {
+     "alg": "ed25519"
+    }
+   ]
+  },
+  {
+   "id": "login",
+   "omega": 0.6,
+   "attribution": 1.0,
+   "declared": true,
+   "observed_at": "2026-12-10T06:00:00Z",
+   "browser_facing": true,
+   "kex": {
+    "protocol": "tls",
+    "group": "X25519"
+   },
+   "chain": [
+    {
+     "alg": "rsa",
+     "bits": 2048
+    },
+    {
+     "alg": "rsa",
+     "bits": 2048,
+     "ca": true
+    }
+   ]
+  },
+  {
+   "id": "portal",
+   "omega": 0.3,
+   "attribution": 0.9,
+   "observed_at": "2026-12-10T06:00:00Z",
+   "edge": true,
+   "browser_facing": true,
+   "kex": {
+    "protocol": "tls",
+    "group": "X25519MLKEM768"
+   },
+   "chain": [
+    {
+     "alg": "ecdsa",
+     "param": "P-256"
+    },
+    {
+     "alg": "ecdsa",
+     "param": "P-256",
+     "ca": true
+    }
+   ]
+  },
+  {
+   "id": "www",
+   "omega": 0.1,
+   "attribution": 0.9,
+   "observed_at": "2026-12-10T06:00:00Z",
+   "edge": true,
+   "browser_facing": true,
+   "kex": {
+    "protocol": "tls",
+    "group": "X25519MLKEM768"
+   },
+   "chain": [
+    {
+     "alg": "ecdsa",
+     "param": "P-256"
+    },
+    {
+     "alg": "ecdsa",
+     "param": "P-256",
+     "ca": true
+    }
+   ]
+  },
+  {
+   "id": "mx",
+   "omega": 0.3,
+   "attribution": 0.9,
+   "observed_at": "2026-12-10T06:00:00Z",
+   "kex": {
+    "protocol": "tls",
+    "group": "P-256"
+   },
+   "chain": [
+    {
+     "alg": "rsa",
+     "bits": 2048
+    },
+    {
+     "alg": "rsa",
+     "bits": 2048,
+     "ca": true
+    }
+   ]
+  }
+ ],
+ "items": [
+  {
+   "id": "L1",
+   "dim": 3,
+   "v": 1,
+   "applies": true
+  },
+  {
+   "id": "L2",
+   "dim": 3,
+   "v": 1,
+   "applies": true
+  },
+  {
+   "id": "L4",
+   "dim": 3,
+   "v": 1,
+   "applies": true
+  },
+  {
+   "id": "A1",
+   "dim": 3,
+   "v": 1,
+   "applies": true
+  },
+  {
+   "id": "A6",
+   "dim": 3,
+   "v": 1,
+   "applies": true
+  },
+  {
+   "id": "L3",
+   "dim": 4,
+   "v": 1,
+   "applies": true
+  },
+  {
+   "id": "L5",
+   "dim": 4,
+   "v": 1,
+   "applies": true
+  },
+  {
+   "id": "T2",
+   "dim": 4,
+   "v": 1,
+   "applies": true
+  },
+  {
+   "id": "A5",
+   "dim": 4,
+   "v": 1,
+   "applies": true
+  },
+  {
+   "id": "I5",
+   "dim": 4,
+   "v": 1,
+   "applies": true
+  },
+  {
+   "id": "A2",
+   "dim": 5,
+   "v": 1,
+   "applies": true
+  },
+  {
+   "id": "A3",
+   "dim": 5,
+   "v": 1,
+   "applies": true
+  },
+  {
+   "id": "A4",
+   "dim": 5,
+   "v": 1,
+   "applies": true
+  },
+  {
+   "id": "T1",
+   "dim": 5,
+   "v": 1,
+   "applies": true
+  },
+  {
+   "id": "T3",
+   "dim": 5,
+   "v": 1,
+   "applies": true
+  },
+  {
+   "id": "T4",
+   "dim": 5,
+   "v": 1,
+   "applies": true
+  },
+  {
+   "id": "T5",
+   "dim": 5,
+   "v": 1,
+   "applies": true
+  },
+  {
+   "id": "I1",
+   "dim": 5,
+   "v": 1,
+   "applies": true
+  },
+  {
+   "id": "I6",
+   "dim": 5,
+   "v": 1,
+   "applies": true
+  },
+  {
+   "id": "C1",
+   "dim": 5,
+   "v": 1,
+   "applies": true
+  },
+  {
+   "id": "C2",
+   "dim": 5,
+   "v": 1,
+   "applies": true
+  },
+  {
+   "id": "C3",
+   "dim": 5,
+   "v": 1,
+   "applies": true
+  },
+  {
+   "id": "C4",
+   "dim": 5,
+   "v": 1,
+   "applies": true
+  },
+  {
+   "id": "C5",
+   "dim": 5,
+   "v": 1,
+   "applies": true
+  },
+  {
+   "id": "C6",
+   "dim": 5,
+   "v": 1,
+   "applies": true
+  },
+  {
+   "id": "I2",
+   "dim": 6,
+   "v": 1,
+   "applies": true
+  },
+  {
+   "id": "I3",
+   "dim": 6,
+   "v": 1,
+   "applies": true
+  },
+  {
+   "id": "I4",
+   "dim": 6,
+   "v": 1,
+   "applies": true
+  },
+  {
+   "id": "VAL",
+   "dim": 6,
+   "v": 1,
+   "applies": true
+  },
+  {
+   "id": "IND",
+   "dim": 6,
+   "v": 1,
+   "applies": true
+  },
+  {
+   "id": "L6",
+   "dim": 4,
+   "v": 1,
+   "applies": false,
+   "na_reason": "firmware question; pure software service"
+  },
+  {
+   "id": "L7",
+   "dim": 4,
+   "v": 1,
+   "applies": false,
+   "na_reason": "firmware question; pure software service"
+  },
+  {
+   "id": "L8",
+   "dim": 4,
+   "v": 1,
+   "applies": false,
+   "na_reason": "firmware question; pure software service"
+  }
+ ],
+ "events": [
+  {
+   "id": "chrome-p256-ca",
+   "date": "2026-12-03T00:00:00Z",
+   "scope": [
+    "ca-key:ecdsa-p256"
+   ]
+  }
+ ],
+ "responses": [
+  {
+   "event": "chrome-p256-ca",
+   "announced": "2026-12-03T00:00:00Z",
+   "enforced": "2027-03-15T00:00:00Z"
+  }
+ ]
+}

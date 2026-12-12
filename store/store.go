@@ -127,3 +127,22 @@ func InTx(ctx context.Context, db *sql.DB, f func(*sql.Tx) error) error {
 	}
 	return tx.Commit()
 }
+
+// SetRolePasswords gives the Stage 3 login roles their passwords (from
+// Secrets Manager, injected into the migrate container). An empty password
+// leaves that role as it is. Run as the migrating user, after Migrate.
+func SetRolePasswords(ctx context.Context, db *sql.DB, app, grader string) error {
+	for _, r := range [][2]string{{"pqr_app", app}, {"pqr_grader", grader}} {
+		if r[1] == "" {
+			continue
+		}
+		var stmt string
+		if err := db.QueryRowContext(ctx, `SELECT format('ALTER ROLE %I LOGIN PASSWORD %L', $1::text, $2::text)`, r[0], r[1]).Scan(&stmt); err != nil {
+			return err
+		}
+		if _, err := db.ExecContext(ctx, stmt); err != nil {
+			return fmt.Errorf("setting %s's password: %w", r[0], err)
+		}
+	}
+	return nil
+}

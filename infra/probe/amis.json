@@ -1,5 +1,6 @@
 {
   "_comment": "ECS-optimised Amazon Linux 2023 (arm64) per region, from /aws/service/ecs/optimized-ami/amazon-linux-2023/arm64/recommended/image_id. Refreshed by the weekly ami-refresh workflow, which opens a pull request.",
   "us-east-1": "ami-00000000000000000",
-  "us-west-2": "ami-00000000000000000"
+  "us-west-2": "ami-00000000000000000",
+  "eu-central-1": "ami-00000000000000000"
 }

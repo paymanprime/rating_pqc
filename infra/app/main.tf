@@ -1,13 +1,22 @@
 # The application account (production): the product domain and email, the
 # queues and buckets the probe hosts use across accounts, the image registry,
 # the signing keys, and the scheduled reference-data and deny-list tasks.
+#
+# Stage 3: the same stack, in the workspace "staging", builds the staging
+# account: production-shaped and smaller, under staging.<domain>, with
+# synthetic tenants. It pulls production's signed images and has no probe
+# hosts or sandbox of its own: its probe and sandbox grants name its own
+# account, where no such role exists (docs/stage3/decisions.md).
 
 locals {
-  cfg     = jsondecode(file("${path.module}/../config.json"))
-  ids     = local.cfg.accounts
-  primary = local.cfg.primary_region
-  app     = local.ids.app
-  probe   = local.ids.probe
+  cfg        = jsondecode(file("${path.module}/../config.json"))
+  ids        = local.cfg.accounts
+  primary    = local.cfg.primary_region
+  env        = terraform.workspace == "staging" ? "staging" : "production"
+  production = local.env == "production"
+  app        = local.production ? local.ids.app : local.ids.staging
+  probe      = local.production ? local.ids.probe : local.ids.staging
+  domain     = local.production ? local.cfg.domain : "staging.${local.cfg.domain}"
 
   # Roles in the probe account that the cross-account grants name. Grants use
   # the account as principal and pin the role with aws:PrincipalArn, so they
@@ -68,6 +77,22 @@ resource "aws_kms_key" "app_data" {
         Action    = ["kms:Decrypt", "kms:GenerateDataKey", "kms:DescribeKey"]
         Resource  = "*"
         Condition = { ArnLike = { "aws:PrincipalArn" = [local.probe_host_role, local.probe_responder_role, local.probe_prober_role, local.probe_lab_role, "arn:aws:iam::${local.probe}:role/task-execution"] } }
+      },
+      {
+        Sid       = "StagingPullsImages"
+        Effect    = "Allow"
+        Principal = { AWS = "arn:aws:iam::${local.ids.staging}:root" }
+        Action    = ["kms:Decrypt", "kms:DescribeKey"]
+        Resource  = "*"
+        Condition = { ArnEquals = { "aws:PrincipalArn" = "arn:aws:iam::${local.ids.staging}:role/task-execution" } }
+      },
+      {
+        Sid       = "SandboxPullsImages"
+        Effect    = "Allow"
+        Principal = { AWS = "arn:aws:iam::${local.ids.sandbox}:root" }
+        Action    = ["kms:Decrypt", "kms:DescribeKey"]
+        Resource  = "*"
+        Condition = { ArnEquals = { "aws:PrincipalArn" = "arn:aws:iam::${local.ids.sandbox}:role/task-execution" } }
       },
       {
         Sid       = "ServicesInThisAccount"
@@ -225,7 +250,8 @@ module "evidence_bucket" {
 # ---------------------------------------------------------------- registry
 
 resource "aws_ecr_repository" "this" {
-  for_each             = toset(["responder", "refdata", "denylist", "certrenew", "ctsmoke", "web", "worker", "admin", "prober", "lab"])
+  # The registry is production's; staging pulls from it.
+  for_each             = local.production ? toset(["responder", "refdata", "denylist", "certrenew", "ctsmoke", "web", "worker", "admin", "prober", "lab", "convert"]) : toset([])
   name                 = "pqr/${each.value}"
   image_tag_mutability = "IMMUTABLE"
 
@@ -258,6 +284,20 @@ resource "aws_ecr_repository_policy" "this" {
         Sid       = "ProbeAccountPulls"
         Effect    = "Allow"
         Principal = { AWS = "arn:aws:iam::${local.probe}:root" }
+        Action    = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:BatchCheckLayerAvailability"]
+      },
+      # Stage 3: staging's tasks pull production's images.
+      {
+        Sid       = "StagingPulls"
+        Effect    = "Allow"
+        Principal = { AWS = "arn:aws:iam::${local.ids.staging}:root" }
+        Action    = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:BatchCheckLayerAvailability"]
+      },
+      # Stage 3: the sandbox pulls the converter's image, and only that.
+      {
+        Sid       = "SandboxPullsTheConverter"
+        Effect    = each.key == "convert" ? "Allow" : "Deny"
+        Principal = { AWS = "arn:aws:iam::${local.ids.sandbox}:root" }
         Action    = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:BatchCheckLayerAvailability"]
       },
     ]

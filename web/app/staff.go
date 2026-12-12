@@ -1,0 +1,693 @@
+package app
+
+import (
+	"context"
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/hmac"
+	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/sha512"
+	"crypto/x509"
+	"database/sql"
+	"encoding/asn1"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math/big"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/paymanprime/rating_pqc/evidence"
+	"github.com/paymanprime/rating_pqc/internal/jobq"
+)
+
+// The signer's grading queue (Stage 3 plan, "Grading in January"). The
+// signer signs in through the company's identity provider with a hardware
+// security key (OpenID Connect; the ID token's amr claim must name one), and
+// the queue reads the database as pqr_grader, which sees the queue, the
+// queued answers and artefacts, and nothing of any tenant.
+
+// StaffAuth is the signer's single sign-on.
+type StaffAuth struct {
+	Issuer       string
+	ClientID     string
+	ClientSecret string
+	RedirectURL  string          // https://<domain>/staff/callback
+	Allowed      map[string]bool // staff email addresses
+	RequireAMR   []string        // the ID token's amr must contain one: "hwk" (hardware key) by default
+	Key          []byte          // signs the staff cookies
+	Insecure     bool
+	HTTP         *http.Client
+	Now          func() time.Time
+
+	mu      sync.Mutex
+	meta    *oidcMeta
+	keys    map[string]crypto.PublicKey
+	fetched time.Time
+}
+
+type oidcMeta struct {
+	Issuer string `json:"issuer"`
+	Auth   string `json:"authorization_endpoint"`
+	Token  string `json:"token_endpoint"`
+	JWKS   string `json:"jwks_uri"`
+}
+
+type staffSession struct {
+	Email string `json:"email"`
+	Name  string `json:"name"`
+	Exp   int64  `json:"exp"`
+}
+
+// Impact reports how grading an item would move each affected buyer's band:
+// the ratings package supplies it. Nil skips the band check.
+type Impact func(ctx context.Context, queueID string, rubric float64, grade int) ([]BandChange, error)
+
+// BandChange is one buyer's band before and after a grade. Buyers are not
+// named to the signer.
+type BandChange struct {
+	From, To string
+}
+
+func (a *StaffAuth) now() time.Time {
+	if a.Now != nil {
+		return a.Now()
+	}
+	return time.Now()
+}
+
+func (a *StaffAuth) client() *http.Client {
+	if a.HTTP != nil {
+		return a.HTTP
+	}
+	return &http.Client{Timeout: 10 * time.Second}
+}
+
+func (a *StaffAuth) cookie(n string) string {
+	if a.Insecure {
+		return "pqr_" + n
+	}
+	return "__Host-pqr_" + n
+}
+
+func (a *StaffAuth) sign(v string) string {
+	m := hmac.New(sha256.New, a.Key)
+	m.Write([]byte("staff:" + v))
+	return v + "." + base64.RawURLEncoding.EncodeToString(m.Sum(nil))
+}
+
+func (a *StaffAuth) verify(signed string) (string, bool) {
+	i := strings.LastIndexByte(signed, '.')
+	if i < 0 {
+		return "", false
+	}
+	v := signed[:i]
+	return v, hmac.Equal([]byte(signed), []byte(a.sign(v)))
+}
+
+func (a *StaffAuth) session(r *http.Request) (*staffSession, bool) {
+	ck, err := r.Cookie(a.cookie("staff"))
+	if err != nil {
+		return nil, false
+	}
+	v, ok := a.verify(ck.Value)
+	if !ok {
+		return nil, false
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(v)
+	if err != nil {
+		return nil, false
+	}
+	var s staffSession
+	if json.Unmarshal(raw, &s) != nil || a.now().Unix() > s.Exp || !a.Allowed[s.Email] {
+		return nil, false
+	}
+	return &s, true
+}
+
+func (a *StaffAuth) metadata(ctx context.Context) (*oidcMeta, map[string]crypto.PublicKey, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.meta != nil && a.now().Sub(a.fetched) < time.Hour {
+		return a.meta, a.keys, nil
+	}
+	var m oidcMeta
+	if err := getJSON(ctx, a.client(), strings.TrimSuffix(a.Issuer, "/")+"/.well-known/openid-configuration", &m); err != nil {
+		return nil, nil, err
+	}
+	if m.Issuer != a.Issuer || !strings.HasPrefix(m.Auth, "https://") && !a.Insecure {
+		return nil, nil, errors.New("staff sign-in: the identity provider's metadata does not match its issuer")
+	}
+	var set struct {
+		Keys []struct {
+			Kty, Kid, Use, Alg, N, E, Crv, X, Y string
+		} `json:"keys"`
+	}
+	if err := getJSON(ctx, a.client(), m.JWKS, &set); err != nil {
+		return nil, nil, err
+	}
+	keys := map[string]crypto.PublicKey{}
+	for _, k := range set.Keys {
+		if k.Use != "" && k.Use != "sig" {
+			continue
+		}
+		switch k.Kty {
+		case "RSA":
+			n, err1 := base64.RawURLEncoding.DecodeString(k.N)
+			e, err2 := base64.RawURLEncoding.DecodeString(k.E)
+			if err1 != nil || err2 != nil || len(n) < 256 {
+				continue
+			}
+			keys[k.Kid] = &rsa.PublicKey{N: new(big.Int).SetBytes(n), E: int(new(big.Int).SetBytes(e).Int64())}
+		case "EC":
+			x, err1 := base64.RawURLEncoding.DecodeString(k.X)
+			y, err2 := base64.RawURLEncoding.DecodeString(k.Y)
+			if err1 != nil || err2 != nil {
+				continue
+			}
+			if pub, err := ecKey(k.Crv, x, y); err == nil {
+				keys[k.Kid] = pub
+			}
+		}
+	}
+	a.meta, a.keys, a.fetched = &m, keys, a.now()
+	return a.meta, keys, nil
+}
+
+// ecKey reads a JWK's EC public key through crypto/x509, which checks that
+// the point is on the curve, without the deprecated big.Int coordinates.
+func ecKey(crv string, x, y []byte) (*ecdsa.PublicKey, error) {
+	size, oid := 0, asn1.ObjectIdentifier(nil)
+	switch crv {
+	case "P-256":
+		size, oid = 32, asn1.ObjectIdentifier{1, 2, 840, 10045, 3, 1, 7}
+	case "P-384":
+		size, oid = 48, asn1.ObjectIdentifier{1, 3, 132, 0, 34}
+	default:
+		return nil, errors.New("unsupported curve")
+	}
+	if len(x) != size || len(y) != size {
+		return nil, errors.New("bad coordinate length")
+	}
+	point := append(append([]byte{4}, x...), y...)
+	der, err := asn1.Marshal(struct {
+		Algorithm struct{ Algorithm, Curve asn1.ObjectIdentifier }
+		Key       asn1.BitString
+	}{struct{ Algorithm, Curve asn1.ObjectIdentifier }{asn1.ObjectIdentifier{1, 2, 840, 10045, 2, 1}, oid}, asn1.BitString{Bytes: point, BitLength: 8 * len(point)}})
+	if err != nil {
+		return nil, err
+	}
+	k, err := x509.ParsePKIXPublicKey(der)
+	if err != nil {
+		return nil, err
+	}
+	pub, ok := k.(*ecdsa.PublicKey)
+	if !ok {
+		return nil, errors.New("not an EC key")
+	}
+	return pub, nil
+}
+
+func getJSON(ctx context.Context, c *http.Client, u string, v any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := c.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("%s: %s", u, resp.Status)
+	}
+	return json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(v)
+}
+
+// VerifyIDToken checks an ID token's signature, issuer, audience, times and
+// nonce, and returns its claims.
+func (a *StaffAuth) VerifyIDToken(ctx context.Context, tok, nonce string) (map[string]any, error) {
+	_, keys, err := a.metadata(ctx)
+	if err != nil {
+		return nil, err
+	}
+	parts := strings.Split(tok, ".")
+	if len(parts) != 3 {
+		return nil, errors.New("not a JWT")
+	}
+	var hdr struct{ Alg, Kid string }
+	if b, err := base64.RawURLEncoding.DecodeString(parts[0]); err != nil || json.Unmarshal(b, &hdr) != nil {
+		return nil, errors.New("bad JWT header")
+	}
+	sig, err := base64.RawURLEncoding.DecodeString(parts[2])
+	if err != nil {
+		return nil, errors.New("bad JWT signature encoding")
+	}
+	key, ok := keys[hdr.Kid]
+	if !ok {
+		return nil, fmt.Errorf("unknown signing key %q", hdr.Kid)
+	}
+	signed := []byte(parts[0] + "." + parts[1])
+	switch hdr.Alg {
+	case "RS256":
+		pub, ok := key.(*rsa.PublicKey)
+		h := sha256.Sum256(signed)
+		if !ok || rsa.VerifyPKCS1v15(pub, crypto.SHA256, h[:], sig) != nil {
+			return nil, errors.New("signature does not verify")
+		}
+	case "ES256", "ES384":
+		pub, ok := key.(*ecdsa.PublicKey)
+		var digest []byte
+		if hdr.Alg == "ES256" {
+			h := sha256.Sum256(signed)
+			digest = h[:]
+		} else {
+			h := sha512.Sum384(signed)
+			digest = h[:]
+		}
+		// ES256 is P-256 only and ES384 P-384 only (RFC 7518, 3.4); the
+		// signature is r and s at the curve's size each.
+		size := map[string]int{"ES256": 32, "ES384": 48}[hdr.Alg]
+		if ok && (pub.Curve.Params().BitSize != 8*size || len(sig) != 2*size) {
+			ok = false
+		}
+		n := len(sig) / 2
+		if !ok || !ecdsa.Verify(pub, digest, new(big.Int).SetBytes(sig[:n]), new(big.Int).SetBytes(sig[n:])) {
+			return nil, errors.New("signature does not verify")
+		}
+	default:
+		return nil, fmt.Errorf("algorithm %q not accepted", hdr.Alg)
+	}
+	var claims map[string]any
+	if b, err := base64.RawURLEncoding.DecodeString(parts[1]); err != nil || json.Unmarshal(b, &claims) != nil {
+		return nil, errors.New("bad JWT claims")
+	}
+	now := float64(a.now().Unix())
+	if claims["iss"] != a.Issuer {
+		return nil, errors.New("wrong issuer")
+	}
+	if !audHas(claims["aud"], a.ClientID) {
+		return nil, errors.New("wrong audience")
+	}
+	if exp, _ := claims["exp"].(float64); exp < now {
+		return nil, errors.New("expired")
+	}
+	if iat, _ := claims["iat"].(float64); iat > now+300 {
+		return nil, errors.New("issued in the future")
+	}
+	if claims["nonce"] != nonce {
+		return nil, errors.New("wrong nonce")
+	}
+	return claims, nil
+}
+
+func audHas(aud any, id string) bool {
+	switch v := aud.(type) {
+	case string:
+		return v == id
+	case []any:
+		for _, x := range v {
+			if x == id {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// ---------------------------------------------------------------- routes
+
+func (s *Server) staffRoutes() []Route {
+	return []Route{
+		{"GET", "/staff/signin", Public, "", s.staffSignin},
+		{"GET", "/staff/callback", Public, "", s.staffCallback},
+		{"POST", "/staff/signout", StaffWho, "", s.staffSignout},
+		{"GET", "/staff/{$}", StaffWho, "", s.staffQueue},
+		{"GET", "/staff/items/{id}", StaffWho, "", s.staffItem},
+		{"POST", "/staff/items/{id}", StaffWho, "", s.staffGrade},
+		{"GET", "/staff/items/{id}/pages/{n}", StaffWho, "", s.staffPage},
+		{"GET", "/staff/contradictions", StaffWho, "", s.staffContradictions},
+		{"POST", "/staff/contradictions/{id}", StaffWho, "", s.staffResolve},
+	}
+}
+
+func (s *Server) staffSignin(c *Call) error {
+	a := s.Staff
+	if a == nil {
+		return ErrNotFound
+	}
+	m, _, err := a.metadata(c.R.Context())
+	if err != nil {
+		return err
+	}
+	state, _ := randomToken()
+	nonce, _ := randomToken()
+	verifier, _ := randomToken()
+	ch := sha256.Sum256([]byte(verifier))
+	http.SetCookie(c.W, &http.Cookie{Name: a.cookie("staffauth"), Value: a.sign(state + "|" + nonce + "|" + verifier), Path: "/",
+		HttpOnly: true, Secure: !a.Insecure, SameSite: http.SameSiteLaxMode, MaxAge: 600})
+	q := url.Values{"response_type": {"code"}, "client_id": {a.ClientID}, "redirect_uri": {a.RedirectURL},
+		"scope": {"openid email profile"}, "state": {state}, "nonce": {nonce},
+		"code_challenge": {base64.RawURLEncoding.EncodeToString(ch[:])}, "code_challenge_method": {"S256"}}
+	http.Redirect(c.W, c.R, m.Auth+"?"+q.Encode(), http.StatusSeeOther)
+	return nil
+}
+
+func (s *Server) staffCallback(c *Call) error {
+	a := s.Staff
+	if a == nil {
+		return ErrNotFound
+	}
+	ck, err := c.R.Cookie(a.cookie("staffauth"))
+	if err != nil {
+		return Bad("The sign-in took too long. Start again.")
+	}
+	v, ok := a.verify(ck.Value)
+	parts := strings.Split(v, "|")
+	if !ok || len(parts) != 3 || c.R.URL.Query().Get("state") != parts[0] {
+		return Bad("The sign-in could not be checked. Start again.")
+	}
+	m, _, err := a.metadata(c.R.Context())
+	if err != nil {
+		return err
+	}
+	form := url.Values{"grant_type": {"authorization_code"}, "code": {c.R.URL.Query().Get("code")}, "redirect_uri": {a.RedirectURL},
+		"client_id": {a.ClientID}, "client_secret": {a.ClientSecret}, "code_verifier": {parts[2]}}
+	req, _ := http.NewRequestWithContext(c.R.Context(), http.MethodPost, m.Token, strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resp, err := a.client().Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	var tr struct {
+		IDToken string `json:"id_token"`
+	}
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&tr) != nil || tr.IDToken == "" {
+		return Bad("The identity provider did not sign you in.")
+	}
+	claims, err := a.VerifyIDToken(c.R.Context(), tr.IDToken, parts[1])
+	if err != nil {
+		s.Log.Warn("staff sign-in refused", "err", err)
+		return Bad("The sign-in could not be verified.")
+	}
+	email, _ := claims["email"].(string)
+	email = strings.ToLower(email)
+	if verified, ok := claims["email_verified"].(bool); (ok && !verified) || !a.Allowed[email] {
+		return &userError{http.StatusForbidden, "This account is not a signer."}
+	}
+	req2 := a.RequireAMR
+	if len(req2) == 0 {
+		req2 = []string{"hwk"}
+	}
+	amr, _ := claims["amr"].([]any)
+	hw := false
+	for _, x := range amr {
+		for _, want := range req2 {
+			if x == want {
+				hw = true
+			}
+		}
+	}
+	if !hw {
+		return &userError{http.StatusForbidden, "Sign in with your hardware security key: the grading queue requires one."}
+	}
+	name, _ := claims["name"].(string)
+	b, _ := json.Marshal(staffSession{Email: email, Name: name, Exp: a.now().Add(12 * time.Hour).Unix()})
+	http.SetCookie(c.W, &http.Cookie{Name: a.cookie("staff"), Value: a.sign(base64.RawURLEncoding.EncodeToString(b)), Path: "/",
+		HttpOnly: true, Secure: !a.Insecure, SameSite: http.SameSiteLaxMode, MaxAge: 12 * 3600})
+	http.SetCookie(c.W, &http.Cookie{Name: a.cookie("staffauth"), Value: "", Path: "/", MaxAge: -1, Secure: !a.Insecure, HttpOnly: true})
+	return c.redirect("/staff/", "")
+}
+
+// staffCSRF binds the signer's forms to the staff session.
+func (s *Server) staffCSRF(c *Call) string {
+	m := hmac.New(sha256.New, s.Staff.Key)
+	m.Write([]byte("staff-csrf:" + c.staff.Email + ":" + strconv.FormatInt(c.staff.Exp, 10)))
+	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
+}
+
+func (s *Server) staffPost(c *Call) error {
+	if o := c.R.Header.Get("Origin"); o != "" {
+		want, err := url.Parse(s.Cfg.BaseURL)
+		if err != nil || !strings.EqualFold(o, want.Scheme+"://"+want.Host) {
+			return &userError{http.StatusForbidden, "The form came from another site."}
+		}
+	}
+	if !hmac.Equal([]byte(c.R.PostFormValue("csrf")), []byte(s.staffCSRF(c))) {
+		return &userError{http.StatusForbidden, "The form had expired. Reload the page."}
+	}
+	return nil
+}
+
+func (c *Call) staffRender(name, title string, data any) error {
+	v := c.view(title, "")
+	v.Data, v.CSRF, v.Notice = data, c.S.staffCSRF(c), c.notice()
+	c.S.page(c.W, http.StatusOK, name, v)
+	return nil
+}
+
+func (s *Server) staffSignout(c *Call) error {
+	if err := s.staffPost(c); err != nil {
+		return err
+	}
+	http.SetCookie(c.W, &http.Cookie{Name: s.Staff.cookie("staff"), Value: "", Path: "/", MaxAge: -1, Secure: !s.Staff.Insecure, HttpOnly: true})
+	return c.redirect("/staff/signin", "")
+}
+
+type queueRow struct {
+	ID, Question, Supplier string
+	Queued                 time.Time
+	Pages                  int
+}
+
+func (s *Server) staffQueue(c *Call) error {
+	var rows []queueRow
+	var open int
+	err := func() error {
+		rs, err := s.Grader.QueryContext(c.R.Context(), `SELECT q.id::text, q.question_id, q.supplier_id::text, q.queued_at, coalesce(a.pages, 0)
+			FROM pqr.grade_queue q LEFT JOIN pqr.artefact a ON a.id = q.artefact_id WHERE q.state = 'queued' ORDER BY q.queued_at`)
+		if err != nil {
+			return err
+		}
+		defer rs.Close()
+		for rs.Next() {
+			var r queueRow
+			if err := rs.Scan(&r.ID, &r.Question, &r.Supplier, &r.Queued, &r.Pages); err != nil {
+				return err
+			}
+			r.Supplier = r.Supplier[:8]
+			rows = append(rows, r)
+		}
+		if err := rs.Err(); err != nil {
+			return err
+		}
+		return s.Grader.QueryRowContext(c.R.Context(), `SELECT count(*) FROM pqr.contradiction WHERE resolved_at IS NULL`).Scan(&open)
+	}()
+	if err != nil {
+		return err
+	}
+	return c.staffRender("staff_queue", "Grading queue", map[string]any{"Rows": rows, "Contradictions": open})
+}
+
+type gradeItem struct {
+	ID, Supplier, Body, NAReason, SignedBy, ArtefactID, Filename string
+	Q                                                            evidence.Question
+	NA, NoAction                                                 bool
+	Dated                                                        sql.NullTime
+	Confirmed                                                    sql.NullBool
+	Pages                                                        []int
+	Contradictions                                               []contradictionRow
+	State                                                        string
+	Changes                                                      []BandChange
+	Rubric, Grade, Passage, Reason                               string
+}
+
+func (s *Server) loadGradeItem(c *Call, id string) (*gradeItem, error) {
+	if !uuidLike(id) {
+		return nil, ErrNotFound
+	}
+	g := &gradeItem{ID: id}
+	var qid string
+	var art sql.NullString
+	var pages int
+	err := s.Grader.QueryRowContext(c.R.Context(), `SELECT q.question_id, q.supplier_id::text, q.state, a.body, a.not_applicable, a.na_reason, a.no_action,
+		a.dated_at, a.signed_by, a.prefill_confirmed, q.artefact_id::text, coalesce(f.filename, ''), coalesce(f.pages, 0)
+		FROM pqr.grade_queue q JOIN pqr.answer a ON a.id = q.answer_id LEFT JOIN pqr.artefact f ON f.id = q.artefact_id AND f.state = 'converted'
+		WHERE q.id = $1`, id).Scan(&qid, &g.Supplier, &g.State, &g.Body, &g.NA, &g.NAReason, &g.NoAction, &g.Dated, &g.SignedBy, &g.Confirmed, &art, &g.Filename, &pages)
+	if err != nil {
+		return nil, err
+	}
+	q, ok := s.Bank.Get(qid)
+	if !ok {
+		return nil, fmt.Errorf("question %s is not in the bank", qid)
+	}
+	g.Q, g.ArtefactID = *q, art.String
+	for i := 1; i <= pages; i++ {
+		g.Pages = append(g.Pages, i)
+	}
+	g.Contradictions, err = s.contradictions(c, `AND x.answer_id = (SELECT answer_id FROM pqr.grade_queue WHERE id = $1)`, id)
+	return g, err
+}
+
+func (s *Server) staffItem(c *Call) error {
+	g, err := s.loadGradeItem(c, c.R.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	return c.staffRender("staff_item", g.Q.ID+": "+g.Q.Topic, g)
+}
+
+// staffGrade records a grade: rubric level, grade E0 to E2, the passage
+// relied on and a one-line reason. A grade that changes any buyer's band is
+// shown on a summary screen and must be confirmed a second time. Grades and
+// reasons are audit-logged.
+func (s *Server) staffGrade(c *Call) error {
+	if err := s.staffPost(c); err != nil {
+		return err
+	}
+	id := c.R.PathValue("id")
+	g, err := s.loadGradeItem(c, id)
+	if err != nil {
+		return err
+	}
+	if g.State != "queued" {
+		return Bad("This item has been graded already.")
+	}
+	f := c.R.PostFormValue
+	g.Rubric, g.Grade, g.Passage, g.Reason = f("rubric"), f("grade"), strings.TrimSpace(f("passage")), strings.TrimSpace(f("reason"))
+	rubric, err1 := strconv.ParseFloat(g.Rubric, 64)
+	grade, err2 := strconv.Atoi(g.Grade)
+	if err1 != nil || (rubric != 0 && rubric != 0.5 && rubric != 1) || err2 != nil || grade < 0 || grade > 2 {
+		return Bad("Choose a rubric level and a grade from E0 to E2.")
+	}
+	if g.Reason == "" || len(g.Reason) > 300 || (grade > 0 && g.Passage == "") || len(g.Passage) > 200 {
+		return Bad("Give the passage relied on (page and line) and a one-line reason.")
+	}
+	if s.Impact != nil && f("confirm") != "1" {
+		changes, err := s.Impact(c.R.Context(), id, rubric, grade)
+		if err != nil {
+			return err
+		}
+		if len(changes) > 0 {
+			g.Changes = changes
+			return c.staffRender("staff_confirm", "Confirm a band change", g)
+		}
+	}
+	confirmed := f("confirm") == "1"
+	tx, err := s.Grader.BeginTx(c.R.Context(), nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() //nolint:errcheck
+	res, err := tx.ExecContext(c.R.Context(), `UPDATE pqr.grade_queue SET rubric = $2, grade = $3, passage = $4, reason = $5, graded_by = $6,
+		graded_at = now(), state = 'graded', band_change_confirmed = $7 WHERE id = $1 AND state = 'queued'`,
+		id, rubric, grade, g.Passage, g.Reason, c.staff.Email, confirmed)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return Bad("This item has been graded already.")
+	}
+	if _, err := tx.ExecContext(c.R.Context(), `INSERT INTO pqr.audit_log (supplier_id, actor, action, object, detail, prev, hash)
+		VALUES ($1, $2, 'grade', $3, $4, '', '')`, g.Supplier, "signer:"+c.staff.Email, "question:"+g.Q.ID,
+		fmt.Sprintf("rubric %g, E%d, %s; %s; band change confirmed %v", rubric, grade, g.Passage, g.Reason, confirmed)); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	// The supplier's ratings are recomputed for every buyer it released answers to.
+	if _, err := jobq.Insert(c.R.Context(), s.DB, KindRescoreSupplier, g.Supplier+":"+id, map[string]string{"supplier": g.Supplier}, time.Time{}); err != nil {
+		return err
+	}
+	return c.redirect("/staff/", "Graded "+g.Q.ID+".")
+}
+
+// KindRescoreSupplier recomputes a supplier's ratings (ratings package).
+const KindRescoreSupplier = "rescore_supplier"
+
+func (s *Server) staffPage(c *Call) error {
+	g, err := s.loadGradeItem(c, c.R.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	n, err := strconv.Atoi(c.R.PathValue("n"))
+	if err != nil || n < 1 || n > len(g.Pages) || g.ArtefactID == "" || s.Pages == nil {
+		return ErrNotFound
+	}
+	return servePage(c, s.Pages, g.ArtefactID, n)
+}
+
+type contradictionRow struct {
+	ID, Question, Observed, Claimed, Supplier string
+	At                                        time.Time
+}
+
+func (s *Server) contradictions(c *Call, extra string, args ...any) ([]contradictionRow, error) {
+	rs, err := s.Grader.QueryContext(c.R.Context(), `SELECT x.id::text, x.question_id, x.observed, x.claimed, x.supplier_id::text, x.created_at
+		FROM pqr.contradiction x WHERE x.resolved_at IS NULL `+extra+` ORDER BY x.created_at`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rs.Close()
+	var out []contradictionRow
+	for rs.Next() {
+		var r contradictionRow
+		if err := rs.Scan(&r.ID, &r.Question, &r.Observed, &r.Claimed, &r.Supplier, &r.At); err != nil {
+			return nil, err
+		}
+		r.Supplier = r.Supplier[:8]
+		out = append(out, r)
+	}
+	return out, rs.Err()
+}
+
+func (s *Server) staffContradictions(c *Call) error {
+	rows, err := s.contradictions(c, "")
+	if err != nil {
+		return err
+	}
+	return c.staffRender("staff_contradictions", "Contradictions", rows)
+}
+
+// staffResolve records C's resolution of a contradiction: the observation
+// stands (the claim stays at zero until a dispute changes it), or the claim
+// is upheld (the observation was wrong or out of date).
+func (s *Server) staffResolve(c *Call) error {
+	if err := s.staffPost(c); err != nil {
+		return err
+	}
+	id, res := c.R.PathValue("id"), strings.TrimSpace(c.R.PostFormValue("resolution"))
+	if !uuidLike(id) || res == "" || len(res) > 500 {
+		return Bad("Say how it was resolved.")
+	}
+	tx, err := s.Grader.BeginTx(c.R.Context(), nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() //nolint:errcheck
+	var sup string
+	if err := tx.QueryRowContext(c.R.Context(), `UPDATE pqr.contradiction SET resolved_at = now(), resolution = $2, resolved_by = $3
+		WHERE id = $1 AND resolved_at IS NULL RETURNING supplier_id::text`, id, res, c.staff.Email).Scan(&sup); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(c.R.Context(), `INSERT INTO pqr.audit_log (supplier_id, actor, action, object, detail, prev, hash)
+		VALUES ($1, $2, 'contradiction.resolve', $3, $4, '', '')`, sup, "signer:"+c.staff.Email, "contradiction:"+id, res); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if _, err := jobq.Insert(c.R.Context(), s.DB, KindRescoreSupplier, sup+":"+id, map[string]string{"supplier": sup}, time.Time{}); err != nil {
+		return err
+	}
+	return c.redirect("/staff/contradictions", "Resolved.")
+}

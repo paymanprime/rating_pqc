@@ -1,0 +1,17 @@
+{{template "head" .}}
+{{$d := .Data}}
+<h1>Uploads</h1>
+<p>PDF and images (PNG, JPEG) up to {{$d.Max}} MB. Each upload is converted to page images in an isolated account before anyone sees it; nobody opens the original. Word and Excel files are not converted: save them as PDF and upload that.</p>
+<table class="list"><tr><th>File</th><th>State</th><th>Pages</th></tr>
+{{range $d.Artefacts}}<tr><td>{{.Filename}}</td><td>{{if eq .State "needs-pdf"}}upload a PDF instead{{else}}{{.State}}{{end}}</td>
+<td>{{if eq .State "converted"}}<a href="/portal/uploads/{{.ID}}/pages/1">{{.Pages}} pages</a>{{end}}</td></tr>
+{{else}}<tr><td colspan="3">No uploads yet.</td></tr>{{end}}
+</table>
+<h2>Upload a document</h2>
+<form method="post" action="/portal/uploads" class="row">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>File name <input name="filename" required maxlength="200" placeholder="pqc-roadmap-2026.pdf"></label>
+<label>Type <select name="type"><option value="application/pdf">PDF</option><option value="image/png">PNG</option><option value="image/jpeg">JPEG</option></select></label>
+<button>Next</button>
+</form>
+{{template "foot" .}}

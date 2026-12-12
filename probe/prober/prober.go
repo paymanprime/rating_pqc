@@ -35,7 +35,8 @@ import (
 
 // Version names the prober build; it is recorded in every result and record.
 // 2.0.0 is R0.1: job version 2, the codec probes and handshake records.
-const Version = "prober-2.0.0"
+// 3.0.0 is R1: job version 3, monitoring (SSH, mail, DNSKEY, identity provider).
+const Version = "prober-3.0.0"
 
 // Message is a received queue message.
 type Message struct {
@@ -79,6 +80,8 @@ type Prober struct {
 	Log        *slog.Logger
 	// MaxGroups bounds groups handled at once; the limiter bounds handshakes.
 	MaxGroups int
+	// Monitor configures the Stage 3 monitoring probes.
+	Monitor Monitor
 	// TLS and Codec override the handshake and hello runners, for tests.
 	TLS   *tlsprobe.Prober
 	Codec *codecprobe.Runner
@@ -207,6 +210,8 @@ func (p *Prober) Handle(ctx context.Context, body []byte) error {
 		err = p.runProbes(dctx, g, &r)
 	case probemsg.KindFetch:
 		err = p.runFetches(dctx, g, &r)
+	case probemsg.KindMonitor:
+		err = p.runMonitor(dctx, g, &r)
 	}
 	if err != nil {
 		return err

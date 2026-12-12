@@ -1,0 +1,42 @@
+{{template "head" .}}
+{{$d := .Data}}{{$w := or (eq .Role "owner") (eq .Role "analyst")}}
+<h1>{{if $d.Label}}{{$d.Label}}{{else}}{{$d.Name}}{{end}} <small>{{$d.Domain}}</small></h1>
+{{with $d.Ratings}}{{with index . 0}}
+<p class="rating"><span class="band band-{{.Band}}">{{.Band}}</span> {{f1 .Score}}, interval {{f1 .Lo}} to {{f1 .Hi}}; coverage {{pct .Coverage}}. Triage {{.Class}}{{if .Reason}}: {{.Reason}}{{end}}. <small>{{.Profile}}, method {{.Method}}, {{date .At}}.</small></p>
+{{end}}{{end}}
+{{if $w}}<form method="post" action="/app/suppliers/{{$d.ID}}" class="row">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>Tier <select name="tier"><option {{if eq $d.Tier 1}}selected{{end}}>1</option><option {{if eq $d.Tier 2}}selected{{end}}>2</option><option {{if eq $d.Tier 3}}selected{{end}}>3</option><option {{if eq $d.Tier 4}}selected{{end}}>4</option></select></label>
+<label>Service <select name="service"><option {{if eq $d.Kind "software"}}selected{{end}}>software</option><option {{if eq $d.Kind "hardware"}}selected{{end}}>hardware</option><option {{if eq $d.Kind "mixed"}}selected{{end}}>mixed</option></select></label>
+<label>Our name for it <input name="label" value="{{$d.Label}}" maxlength="200"></label>
+<label>Required by <input type="date" name="required_by" value="{{if $d.RequiredBy.Valid}}{{$d.RequiredBy.Time.Format "2006-01-02"}}{{end}}"></label>
+<button>Save</button></form>{{end}}
+
+<h2>Endpoints</h2>
+<table class="list"><tr><th>Endpoint</th><th>Role</th><th>Source</th><th>Majority of three regions</th><th>Worst region</th><th>Observed</th><th>Data flow (years)</th><th></th></tr>
+{{range $d.Endpoints}}<tr{{if .Excluded}} class="excluded"{{end}}><td>{{.Host}}:{{.Port}}/{{.Protocol}}{{if .Edge}} <small>CDN</small>{{end}}</td><td>{{.Role}}</td>
+<td>{{if .Declared}}declared by you{{else}}discovered ({{.Attribution}}){{end}}</td><td>{{.Majority}}</td><td>{{if ne .Worst .Majority}}{{.Worst}}{{end}}</td><td>{{date .ObservedAt}}</td>
+<td>{{if $w}}<form method="post" action="/app/endpoints/{{.ID}}/flow" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input name="years" size="3" value="{{if .FlowYears.Valid}}{{.FlowYears.Float64}}{{end}}"><button class="link">Set</button></form>{{else if .FlowYears.Valid}}{{.FlowYears.Float64}}{{end}}</td>
+<td>{{if $w}}{{if .Excluded}}<form method="post" action="/app/endpoints/{{.ID}}/include" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="link">Include</button></form> <small>excluded: {{.ExcludeReason}}</small>
+{{else}}<form method="post" action="/app/endpoints/{{.ID}}/exclude" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input name="reason" placeholder="reason" size="12"><button class="link">Exclude</button></form>{{end}}
+{{if .Declared}}<form method="post" action="/app/endpoints/{{.ID}}/remove" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="link">Remove</button></form>{{end}}{{end}}</td></tr>
+{{else}}<tr><td colspan="8">No endpoints yet: discovery runs after import.</td></tr>{{end}}
+</table>
+{{if $w}}<form method="post" action="/app/suppliers/{{$d.ID}}/endpoints" class="row"><input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>Declare an endpoint your systems send data to <input name="endpoint" placeholder="api.example.com or sftp.example.com:22/ssh" size="40"></label><button>Declare</button></form>{{end}}
+
+{{with $d.Findings}}<h2>Findings</h2><ul>{{range .}}<li><b>{{.Code}}</b> {{.Ref}}{{if .Detail}}: {{.Detail}}{{end}}{{if not .Date.IsZero}} ({{date .Date}}){{end}}</li>{{end}}</ul>{{end}}
+
+<h2>Questions</h2>
+{{if not $d.Released}}<p>The supplier has not released answers to you yet.</p>{{end}}
+<table class="list"><tr><th>Item</th><th>Topic</th><th>Answer</th><th>Grade</th><th>Rubric</th><th>Dated</th></tr>
+{{range $d.Items}}<tr{{if not .Asked}} class="excluded"{{end}}><td>{{.ID}}</td><td>{{.Topic}}</td>
+<td>{{if .NA}}<small>{{.NA}}</small>{{else}}{{.Answer}}{{end}}{{if .Contradicted}} <span class="flag">contradicts an observation</span>{{end}}</td>
+<td>{{grade .Grade}}</td><td>{{if .Rubric.Valid}}{{.Rubric.Float64}}{{end}}</td><td>{{date .Dated}}</td></tr>{{end}}
+</table>
+{{with $d.Artefacts}}<h2>Documents released to you</h2><ul>{{range .}}<li>{{.Filename}}: {{if eq .State "converted"}}<a href="/app/artefacts/{{.ID}}/pages/1">page images ({{.Pages}})</a>{{else}}{{.State}}{{end}}</li>{{end}}</ul>{{end}}
+
+{{with $d.Ratings}}<h2>Rating history</h2><table class="list"><tr><th>Date</th><th>Band</th><th>Score</th><th>Interval</th><th>Coverage</th><th>Triage</th></tr>
+{{range .}}<tr><td>{{date .At}}</td><td>{{.Band}}</td><td>{{f1 .Score}}</td><td>{{f1 .Lo}}–{{f1 .Hi}}</td><td>{{pct .Coverage}}</td><td>{{.Class}}</td></tr>{{end}}</table>{{end}}
+{{if $w}}<form method="post" action="/app/suppliers/{{$d.ID}}/remove"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="link">Remove from my list</button></form>{{end}}
+{{template "foot" .}}

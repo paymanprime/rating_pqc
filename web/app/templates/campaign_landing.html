@@ -1,0 +1,9 @@
+{{template "head" .}}
+<h1>{{.Data.From}} asks {{.Data.Supplier}} for evidence</h1>
+<p>{{.Data.From}} has asked {{.Data.Supplier}} about its post-quantum cryptography, by {{date .Data.Due}}. You answer once; you choose which customers see your answers and uploads, and can revoke that at any time.</p>
+<p>We will email a sign-in link to {{.Data.Email}}. It works once, for 15 minutes, in this browser.</p>
+<form method="post" action="/portal/start/{{.Data.Token}}">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <button>Email me a sign-in link</button>
+</form>
+{{template "foot" .}}

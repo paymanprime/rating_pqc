@@ -35,7 +35,7 @@ jobs:
 
       - name: tofu validate, every stack
         run: |
-          for s in bootstrap org security app probe; do
+          for s in bootstrap org security app probe sandbox; do
             echo "::group::$s"
             (cd "infra/$s" && tofu init -backend=false -input=false >/dev/null && tofu validate)
             echo "::endgroup::"
@@ -69,6 +69,12 @@ jobs:
             account: app
           - stack: probe
             account: probe
+          - stack: sandbox
+            account: sandbox
+          - stack: staging
+            dir: app
+            account: staging
+            workspace: staging
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -90,9 +96,12 @@ jobs:
           tofu_wrapper: false
 
       - name: Plan
-        working-directory: infra/${{ matrix.stack }}
+        working-directory: infra/${{ matrix.dir || matrix.stack }}
+        env:
+          WORKSPACE: ${{ matrix.workspace || 'default' }}
         run: |
           tofu init -input=false -backend-config=../backend.hcl
+          tofu workspace select -or-create "$WORKSPACE"
           tofu plan -input=false -lock-timeout=5m -out=plan.tfplan
           tofu show -no-color plan.tfplan > plan.txt
           { echo "### ${{ matrix.stack }}"; echo '```'; tail -c 60000 plan.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
@@ -101,5 +110,5 @@ jobs:
         with:
           name: plan-${{ matrix.stack }}
           path: |
-            infra/${{ matrix.stack }}/plan.tfplan
-            infra/${{ matrix.stack }}/plan.txt
+            infra/${{ matrix.dir || matrix.stack }}/plan.tfplan
+            infra/${{ matrix.dir || matrix.stack }}/plan.txt

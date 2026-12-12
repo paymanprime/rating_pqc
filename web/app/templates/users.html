@@ -1,0 +1,13 @@
+{{template "head" .}}
+<h1>Users</h1>
+<table class="list"><tr><th>Email</th><th>Name</th><th>Role</th><th>Last sign-in</th><th></th></tr>
+{{range .Data}}<tr{{if .Removed}} class="excluded"{{end}}><td>{{.Email}}</td><td>{{.Name}}</td><td>{{.Role}}{{if .Removed}} (removed){{end}}</td><td>{{date .LastSignin}}</td>
+<td>{{if and (eq $.Role "owner") (not .Removed)}}<form method="post" action="/app/users/{{.ID}}" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+<select name="role"><option {{if eq .Role "owner"}}selected{{end}}>owner</option><option {{if eq .Role "analyst"}}selected{{end}}>analyst</option><option {{if eq .Role "viewer"}}selected{{end}}>viewer</option></select><button class="link">Change</button></form>
+<form method="post" action="/app/users/{{.ID}}" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="remove" value="1"><button class="link">Remove</button></form>{{end}}</td></tr>{{end}}
+</table>
+{{if eq .Role "owner"}}<h2>Invite</h2>
+<form method="post" action="/app/users" class="row"><input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>Email <input type="email" name="email" required></label><label>Name <input name="name"></label>
+<label>Role <select name="role"><option>analyst</option><option>viewer</option><option>owner</option></select></label><button>Invite</button></form>{{end}}
+{{template "foot" .}}

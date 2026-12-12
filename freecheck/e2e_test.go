@@ -221,7 +221,8 @@ const (
 )
 
 func newHarness(t *testing.T) *harness {
-	db := storetest.New(t)
+	// The free check runs as pqr_app in production (Stage 3), so it does here.
+	db, _ := storetest.Roles(t, storetest.New(t))
 	aiaLn, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

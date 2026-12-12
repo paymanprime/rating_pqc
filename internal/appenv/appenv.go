@@ -92,25 +92,71 @@ func DSN(ctx context.Context, c *awsapi.Client) (string, error) {
 	if u := Get("PQR_DATABASE_URL"); u != "" {
 		return u, nil
 	}
-	if err := Require("PQR_DB_SECRET_ID", "PQR_DB_HOST", "PQR_DB_NAME"); err != nil {
-		return "", err
-	}
-	raw, err := c.GetSecretString(ctx, Get("PQR_DB_SECRET_ID"))
-	if err != nil {
-		return "", err
-	}
 	var cred struct{ Username, Password string }
-	if err := json.Unmarshal([]byte(raw), &cred); err != nil {
-		return "", err
+	if Get("PQR_DB_USER") != "" && os.Getenv("PQR_DB_PASSWORD") != "" {
+		// Stage 3: ECS injects the credentials from Secrets Manager through the
+		// execution role, so the task role never reads a database secret. Web
+		// and worker get pqr_app's; only the migrate container gets the master's.
+		if err := Require("PQR_DB_HOST", "PQR_DB_NAME"); err != nil {
+			return "", err
+		}
+		cred.Username, cred.Password = Get("PQR_DB_USER"), os.Getenv("PQR_DB_PASSWORD")
+	} else {
+		if err := Require("PQR_DB_SECRET_ID", "PQR_DB_HOST", "PQR_DB_NAME"); err != nil {
+			return "", err
+		}
+		raw, err := c.GetSecretString(ctx, Get("PQR_DB_SECRET_ID"))
+		if err != nil {
+			return "", err
+		}
+		if err := json.Unmarshal([]byte(raw), &cred); err != nil {
+			return "", err
+		}
 	}
+	return dsnFor(cred.Username, cred.Password), nil
+}
+
+func dsnFor(user, password string) string {
 	q := url.Values{"sslmode": {"verify-full"}}
 	if root := Get("PQR_DB_SSLROOTCERT"); root != "" {
 		q.Set("sslrootcert", root)
 	} else {
 		q.Set("sslmode", "require")
 	}
-	u := url.URL{Scheme: "postgres", User: url.UserPassword(cred.Username, cred.Password), Host: Get("PQR_DB_HOST") + ":5432", Path: "/" + Get("PQR_DB_NAME"), RawQuery: q.Encode()}
-	return u.String(), nil
+	u := url.URL{Scheme: "postgres", User: url.UserPassword(user, password), Host: Get("PQR_DB_HOST") + ":5432", Path: "/" + Get("PQR_DB_NAME"), RawQuery: q.Encode()}
+	return u.String()
+}
+
+// GraderDSN is the connection for the signer's grading queue: as pqr_grader,
+// whose credentials ECS injects into the web service as PQR_DB_GRADER_USER
+// and PQR_DB_GRADER_PASSWORD, or PQR_GRADER_DATABASE_URL locally. Empty when
+// neither is set: the staff routes are then off.
+func GraderDSN() (string, error) {
+	if u := Get("PQR_GRADER_DATABASE_URL"); u != "" {
+		return u, nil
+	}
+	if Get("PQR_DB_GRADER_USER") == "" {
+		return "", nil
+	}
+	if err := Require("PQR_DB_GRADER_PASSWORD", "PQR_DB_HOST", "PQR_DB_NAME"); err != nil {
+		return "", err
+	}
+	return dsnFor(Get("PQR_DB_GRADER_USER"), os.Getenv("PQR_DB_GRADER_PASSWORD")), nil
+}
+
+// AppRoleDSN is the connection as pqr_app, for admin tools that must see what
+// the worker sees under row security (V2 and V4). The admin task holds the
+// role's password because "admin migrate" sets it (PQR_DB_APP_PASSWORD); the
+// master user it otherwise connects as passes every policy as a member of
+// pqr_owner. PQR_APP_DATABASE_URL overrides it locally.
+func AppRoleDSN() (string, error) {
+	if u := Get("PQR_APP_DATABASE_URL"); u != "" {
+		return u, nil
+	}
+	if err := Require("PQR_DB_APP_PASSWORD", "PQR_DB_HOST", "PQR_DB_NAME"); err != nil {
+		return "", err
+	}
+	return dsnFor("pqr_app", os.Getenv("PQR_DB_APP_PASSWORD")), nil
 }
 
 // ---------------------------------------------------------------- adapters
@@ -153,11 +199,7 @@ func (q *Queues) Send(ctx context.Context, region string, g probemsg.Group) erro
 	if err != nil {
 		return err
 	}
-	group := g.Addr
-	if group == "" {
-		group = "fetch-" + g.CheckID
-	}
-	failed, err := c.(*awsapi.Client).SendMessageBatch(ctx, u, []awsapi.Entry{{ID: "g", Body: string(b), GroupID: group, DedupID: fmt.Sprintf("%d-%d", g.GroupID, g.Attempt)}})
+	failed, err := c.(*awsapi.Client).SendMessageBatch(ctx, u, []awsapi.Entry{{ID: "g", Body: string(b), GroupID: MessageGroup(g), DedupID: DedupID(g)}})
 	if err != nil {
 		return err
 	}
@@ -165,6 +207,29 @@ func (q *Queues) Send(ctx context.Context, region string, g probemsg.Group) erro
 		return errors.New("sqs: " + f)
 	}
 	return nil
+}
+
+// MessageGroup is a group's FIFO message group: its destination address, so
+// one probe host at a time works on an address in a region. A monitoring
+// group's address is in its target; a DNSSEC or identity-provider group has
+// none and goes by its host name.
+func MessageGroup(g probemsg.Group) string {
+	switch {
+	case g.Addr != "":
+		return g.Addr
+	case g.Mon != nil && g.Mon.Addr != "":
+		return g.Mon.Addr
+	case g.Mon != nil:
+		return "name-" + g.Mon.Host
+	}
+	return "fetch-" + g.CheckID
+}
+
+// DedupID names a group for SQS's five-minute deduplication. The check ID is
+// part of it: group numbers restart with every check, and monitoring's are
+// job IDs.
+func DedupID(g probemsg.Group) string {
+	return fmt.Sprintf("%s-%d-%d", g.CheckID, g.GroupID, g.Attempt)
 }
 
 // Mail sends through SES.

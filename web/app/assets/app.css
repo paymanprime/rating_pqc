@@ -1,0 +1,28 @@
+/* The application's pages: plain, legible, no script. */
+.bar{border-bottom:1px solid #d7d7d2;background:#fafaf7}
+.bar .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem 1.5rem;padding:.6rem 0}
+.bar nav{display:flex;flex-wrap:wrap;gap:.4rem 1rem;align-items:center}
+.brand{font-weight:600;text-decoration:none;color:inherit}
+.who{color:#555;font-size:.9em}
+form.inline{display:inline}
+button.link{background:none;border:0;padding:0;color:#0b57a4;text-decoration:underline;cursor:pointer;font:inherit}
+form.row{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:flex-end;margin:1rem 0}
+form label{display:block;margin:.4rem 0}
+form.row label{margin:0}
+textarea{width:100%;max-width:48rem}
+table.list{border-collapse:collapse;width:100%;margin:.6rem 0 1.4rem}
+table.list th,table.list td{border-bottom:1px solid #e4e4df;padding:.35rem .5rem;text-align:left;vertical-align:top}
+table.list th{font-weight:600;font-size:.9em;color:#333}
+tr.excluded td{color:#888}
+.notice{background:#eef5ec;border-left:3px solid #3d7a35;padding:.5rem .8rem}
+.error{background:#fbeeee;border-left:3px solid #a33;padding:.5rem .8rem}
+.flag{color:#8a4b00;font-size:.9em}
+.band{display:inline-block;min-width:1.6em;text-align:center;font-weight:600;border:1px solid #999;border-radius:3px;padding:0 .3em}
+.figures{display:flex;flex-wrap:wrap;gap:.5rem 2rem;margin:.6rem 0 1rem}
+.figures b{display:block;font-size:.85em;color:#555}
+.question{font-size:1.05em;max-width:48rem}
+pre.answer{white-space:pre-wrap;background:#f6f6f2;padding:.6rem;max-width:48rem}
+.pages img{max-width:100%;border:1px solid #ccc;margin:.4rem 0;display:block}
+dl.rubric dt{font-weight:600}
+.foot{color:#666;font-size:.85em;margin-top:3rem}
+fieldset{border:1px solid #ddd;margin:.6rem 0;max-width:48rem}

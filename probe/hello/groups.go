@@ -31,6 +31,12 @@ const (
 
 // Sizes gives the client and server key_share lengths in bytes (RFC 10024 for
 // the hybrids; FIPS 203 and the point encodings for the rest).
+// Known lists every group the codec can name, in code point order. A group
+// added here must also get a level in every scoring profile (score's
+// TestProfileCoversEveryName).
+var Known = []Group{P256, P384, P521, X25519, FFDHE2048, FFDHE3072, MLKEM768, MLKEM1024,
+	SecP256r1MLKEM768, X25519MLKEM768, SecP384r1MLKEM1024, X25519Kyber768D00}
+
 var Sizes = map[Group][2]int{
 	P256: {65, 65}, P384: {97, 97}, P521: {133, 133}, X25519: {32, 32},
 	FFDHE2048: {256, 256}, FFDHE3072: {384, 384},

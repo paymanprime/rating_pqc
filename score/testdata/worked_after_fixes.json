@@ -1,0 +1,496 @@
+{
+ "id": "payroll-after-fixes",
+ "as_of": "2026-12-10T12:00:00Z",
+ "endpoints": [
+  {
+   "id": "api",
+   "omega": 1.0,
+   "attribution": 1.0,
+   "declared": true,
+   "observed_at": "2026-12-10T06:00:00Z",
+   "edge": true,
+   "browser_facing": true,
+   "kex": {
+    "protocol": "tls",
+    "group": "X25519MLKEM768"
+   },
+   "chain": [
+    {
+     "alg": "ecdsa",
+     "param": "P-384"
+    },
+    {
+     "alg": "ecdsa",
+     "param": "P-384",
+     "ca": true
+    }
+   ],
+   "origin_leg": 3
+  },
+  {
+   "id": "sftp",
+   "omega": 1.0,
+   "attribution": 1.0,
+   "declared": true,
+   "observed_at": "2026-12-10T06:00:00Z",
+   "kex": {
+    "protocol": "ssh",
+    "offered": [
+     "mlkem768x25519-sha256",
+     "curve25519-sha256",
+     "curve25519-sha256@libssh.org",
+     "ecdh-sha2-nistp256",
+     "ecdh-sha2-nistp384",
+     "ecdh-sha2-nistp521",
+     "kex-strict-s-v00@openssh.com"
+    ]
+   },
+   "chain": [
+    {
+     "alg": "ed25519"
+    }
+   ]
+  },
+  {
+   "id": "login",
+   "omega": 0.6,
+   "attribution": 1.0,
+   "declared": true,
+   "observed_at": "2026-12-10T06:00:00Z",
+   "browser_facing": true,
+   "kex": {
+    "protocol": "tls",
+    "group": "X25519MLKEM768"
+   },
+   "chain": [
+    {
+     "alg": "ecdsa",
+     "param": "P-384"
+    },
+    {
+     "alg": "ecdsa",
+     "param": "P-384",
+     "ca": true
+    }
+   ]
+  },
+  {
+   "id": "portal",
+   "omega": 0.3,
+   "attribution": 0.9,
+   "observed_at": "2026-12-10T06:00:00Z",
+   "edge": true,
+   "browser_facing": true,
+   "kex": {
+    "protocol": "tls",
+    "group": "X25519MLKEM768"
+   },
+   "chain": [
+    {
+     "alg": "ecdsa",
+     "param": "P-384"
+    },
+    {
+     "alg": "ecdsa",
+     "param": "P-384",
+     "ca": true
+    }
+   ],
+   "origin_leg": 3
+  },
+  {
+   "id": "www",
+   "omega": 0.1,
+   "attribution": 0.9,
+   "observed_at": "2026-12-10T06:00:00Z",
+   "edge": true,
+   "browser_facing": true,
+   "kex": {
+    "protocol": "tls",
+    "group": "X25519MLKEM768"
+   },
+   "chain": [
+    {
+     "alg": "ecdsa",
+     "param": "P-384"
+    },
+    {
+     "alg": "ecdsa",
+     "param": "P-384",
+     "ca": true
+    }
+   ],
+   "origin_leg": 3
+  },
+  {
+   "id": "mx",
+   "omega": 0.3,
+   "attribution": 0.9,
+   "observed_at": "2026-12-10T06:00:00Z",
+   "kex": {
+    "protocol": "tls",
+    "group": "P-256"
+   },
+   "chain": [
+    {
+     "alg": "rsa",
+     "bits": 2048
+    },
+    {
+     "alg": "rsa",
+     "bits": 2048,
+     "ca": true
+    }
+   ]
+  }
+ ],
+ "items": [
+  {
+   "id": "L1",
+   "dim": 3,
+   "v": 1,
+   "applies": true,
+   "answered": true,
+   "rubric": 1.0,
+   "grade": 3,
+   "dated_at": "2026-12-10T12:00:00Z",
+   "artefact": "cbom-1"
+  },
+  {
+   "id": "L2",
+   "dim": 3,
+   "v": 1,
+   "applies": true,
+   "answered": true,
+   "rubric": 1.0,
+   "grade": 2,
+   "dated_at": "2026-12-10T12:00:00Z",
+   "artefact": "inventory"
+  },
+  {
+   "id": "L4",
+   "dim": 3,
+   "v": 1,
+   "applies": true,
+   "answered": true,
+   "rubric": 0.5,
+   "grade": 1,
+   "dated_at": "2026-12-10T12:00:00Z",
+   "artefact": "form"
+  },
+  {
+   "id": "A1",
+   "dim": 3,
+   "v": 1,
+   "applies": true,
+   "answered": true,
+   "rubric": 1.0,
+   "grade": 2,
+   "dated_at": "2026-12-10T12:00:00Z",
+   "artefact": "inventory"
+  },
+  {
+   "id": "A6",
+   "dim": 3,
+   "v": 1,
+   "applies": true,
+   "answered": true,
+   "rubric": 0.5,
+   "grade": 2,
+   "dated_at": "2026-12-10T12:00:00Z",
+   "artefact": "inventory"
+  },
+  {
+   "id": "L3",
+   "dim": 4,
+   "v": 1,
+   "applies": true,
+   "answered": true,
+   "rubric": 0.5,
+   "grade": 2,
+   "dated_at": "2026-12-10T12:00:00Z",
+   "artefact": "agility-note"
+  },
+  {
+   "id": "L5",
+   "dim": 4,
+   "v": 1,
+   "applies": true,
+   "answered": true,
+   "rubric": 1.0,
+   "grade": 2,
+   "dated_at": "2026-12-10T12:00:00Z",
+   "artefact": "agility-note"
+  },
+  {
+   "id": "T2",
+   "dim": 4,
+   "v": 1,
+   "applies": true,
+   "answered": true,
+   "rubric": 1.0,
+   "grade": 1,
+   "dated_at": "2026-12-10T12:00:00Z",
+   "artefact": "form"
+  },
+  {
+   "id": "A5",
+   "dim": 4,
+   "v": 1,
+   "applies": true,
+   "answered": true,
+   "rubric": 0.5,
+   "grade": 3,
+   "dated_at": "2026-12-10T12:00:00Z",
+   "artefact": "tls-export"
+  },
+  {
+   "id": "I5",
+   "dim": 4,
+   "v": 1,
+   "applies": true,
+   "answered": true,
+   "rubric": 1.0,
+   "grade": 3,
+   "dated_at": "2026-12-10T12:00:00Z",
+   "artefact": "tls-export"
+  },
+  {
+   "id": "A2",
+   "dim": 5,
+   "v": 1,
+   "applies": true,
+   "answered": true,
+   "rubric": 0.5,
+   "grade": 1,
+   "dated_at": "2026-12-10T12:00:00Z",
+   "artefact": "form"
+  },
+  {
+   "id": "A3",
+   "dim": 5,
+   "v": 1,
+   "applies": true
+  },
+  {
+   "id": "A4",
+   "dim": 5,
+   "v": 1,
+   "applies": true,
+   "answered": true,
+   "rubric": 0.5,
+   "grade": 1,
+   "dated_at": "2026-12-10T12:00:00Z",
+   "artefact": "form"
+  },
+  {
+   "id": "T1",
+   "dim": 5,
+   "v": 1,
+   "applies": true,
+   "answered": true,
+   "rubric": 1.0,
+   "grade": 2,
+   "dated_at": "2026-12-10T12:00:00Z",
+   "artefact": "roadmap"
+  },
+  {
+   "id": "T3",
+   "dim": 5,
+   "v": 1,
+   "applies": true,
+   "answered": true,
+   "rubric": 1.0,
+   "grade": 2,
+   "dated_at": "2026-12-10T12:00:00Z",
+   "artefact": "roadmap"
+  },
+  {
+   "id": "T4",
+   "dim": 5,
+   "v": 1,
+   "applies": true,
+   "answered": true,
+   "rubric": 0.5,
+   "grade": 1,
+   "dated_at": "2026-12-10T12:00:00Z",
+   "artefact": "form"
+  },
+  {
+   "id": "T5",
+   "dim": 5,
+   "v": 1,
+   "applies": true,
+   "answered": true,
+   "rubric": 1.0,
+   "grade": 2,
+   "dated_at": "2026-12-10T12:00:00Z",
+   "artefact": "roadmap"
+  },
+  {
+   "id": "I1",
+   "dim": 5,
+   "v": 1,
+   "applies": true,
+   "answered": true,
+   "rubric": 1.0,
+   "grade": 2,
+   "dated_at": "2026-12-10T12:00:00Z",
+   "artefact": "roadmap"
+  },
+  {
+   "id": "I6",
+   "dim": 5,
+   "v": 1,
+   "applies": true,
+   "answered": true,
+   "rubric": 1.0,
+   "grade": 2,
+   "dated_at": "2026-12-10T12:00:00Z",
+   "artefact": "policy"
+  },
+  {
+   "id": "C1",
+   "dim": 5,
+   "v": 1,
+   "applies": true,
+   "answered": true,
+   "rubric": 1.0,
+   "grade": 2,
+   "dated_at": "2026-12-10T12:00:00Z",
+   "artefact": "policy"
+  },
+  {
+   "id": "C2",
+   "dim": 5,
+   "v": 1,
+   "applies": true,
+   "answered": true,
+   "rubric": 0.5,
+   "grade": 1,
+   "dated_at": "2026-12-10T12:00:00Z",
+   "artefact": "form"
+  },
+  {
+   "id": "C3",
+   "dim": 5,
+   "v": 1,
+   "applies": true,
+   "answered": true,
+   "rubric": 0.5,
+   "grade": 1,
+   "dated_at": "2026-12-10T12:00:00Z",
+   "artefact": "form"
+  },
+  {
+   "id": "C4",
+   "dim": 5,
+   "v": 1,
+   "applies": true
+  },
+  {
+   "id": "C5",
+   "dim": 5,
+   "v": 1,
+   "applies": true,
+   "answered": true,
+   "rubric": 1.0,
+   "grade": 2,
+   "dated_at": "2026-12-10T12:00:00Z",
+   "artefact": "policy"
+  },
+  {
+   "id": "C6",
+   "dim": 5,
+   "v": 1,
+   "applies": true,
+   "answered": true,
+   "rubric": 0.5,
+   "grade": 1,
+   "dated_at": "2026-12-10T12:00:00Z",
+   "artefact": "form"
+  },
+  {
+   "id": "I2",
+   "dim": 6,
+   "v": 1,
+   "applies": true,
+   "answered": true,
+   "rubric": 1.0,
+   "grade": 3,
+   "dated_at": "2026-12-10T12:00:00Z",
+   "artefact": "cbom-1"
+  },
+  {
+   "id": "I3",
+   "dim": 6,
+   "v": 1,
+   "applies": true,
+   "answered": true,
+   "rubric": 0.5,
+   "grade": 2,
+   "dated_at": "2026-12-10T12:00:00Z",
+   "artefact": "policy"
+  },
+  {
+   "id": "I4",
+   "dim": 6,
+   "v": 1,
+   "applies": true,
+   "answered": true,
+   "rubric": 0.5,
+   "grade": 1,
+   "dated_at": "2026-12-10T12:00:00Z",
+   "artefact": "form"
+  },
+  {
+   "id": "VAL",
+   "dim": 6,
+   "v": 1,
+   "applies": true
+  },
+  {
+   "id": "IND",
+   "dim": 6,
+   "v": 1,
+   "applies": true
+  },
+  {
+   "id": "L6",
+   "dim": 4,
+   "v": 1,
+   "applies": false,
+   "na_reason": "firmware question; pure software service"
+  },
+  {
+   "id": "L7",
+   "dim": 4,
+   "v": 1,
+   "applies": false,
+   "na_reason": "firmware question; pure software service"
+  },
+  {
+   "id": "L8",
+   "dim": 4,
+   "v": 1,
+   "applies": false,
+   "na_reason": "firmware question; pure software service"
+  }
+ ],
+ "events": [
+  {
+   "id": "chrome-p256-ca",
+   "date": "2026-12-03T00:00:00Z",
+   "scope": [
+    "ca-key:ecdsa-p256"
+   ]
+  }
+ ],
+ "responses": [
+  {
+   "event": "chrome-p256-ca",
+   "announced": "2026-12-03T00:00:00Z",
+   "enforced": "2027-03-15T00:00:00Z"
+  }
+ ]
+}

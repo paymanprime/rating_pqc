@@ -84,6 +84,34 @@ resource "aws_organizations_account" "probe" {
   }
 }
 
+# Stage 3: the sandbox converts supplier uploads with no route out; staging
+# rehearses each release on a copy of the app stack.
+resource "aws_organizations_account" "sandbox" {
+  name              = "pqr-sandbox-prod"
+  email             = local.cfg.account_emails.sandbox
+  parent_id         = aws_organizations_organizational_unit.workloads.id
+  role_name         = "OrganizationAccountAccessRole"
+  close_on_deletion = false
+
+  lifecycle {
+    ignore_changes  = [role_name]
+    prevent_destroy = true
+  }
+}
+
+resource "aws_organizations_account" "staging" {
+  name              = "pqr-staging"
+  email             = local.cfg.account_emails.staging
+  parent_id         = aws_organizations_organizational_unit.workloads.id
+  role_name         = "OrganizationAccountAccessRole"
+  close_on_deletion = false
+
+  lifecycle {
+    ignore_changes  = [role_name]
+    prevent_destroy = true
+  }
+}
+
 # Guardrail policies (texts in policies/). They limit every principal in the
 # attached units, an Admin included.
 resource "aws_organizations_policy" "baseline" {
@@ -107,6 +135,13 @@ resource "aws_organizations_policy" "probe_no_data" {
   content     = file("${path.module}/policies/probe-no-data.json")
 }
 
+resource "aws_organizations_policy" "sandbox_isolation" {
+  name        = "sandbox-isolation"
+  description = "The sandbox account may build no route out of its VPCs and hold no data store or secret"
+  type        = "SERVICE_CONTROL_POLICY"
+  content     = file("${path.module}/policies/sandbox-isolation.json")
+}
+
 resource "aws_organizations_policy_attachment" "baseline" {
   for_each = {
     security  = aws_organizations_organizational_unit.security.id
@@ -123,8 +158,23 @@ resource "aws_organizations_policy_attachment" "regions" {
 }
 
 resource "aws_organizations_policy_attachment" "probe_no_data" {
+  for_each = {
+    probe   = aws_organizations_account.probe.id
+    sandbox = aws_organizations_account.sandbox.id
+  }
+
   policy_id = aws_organizations_policy.probe_no_data.id
-  target_id = aws_organizations_account.probe.id
+  target_id = each.value
+}
+
+moved {
+  from = aws_organizations_policy_attachment.probe_no_data
+  to   = aws_organizations_policy_attachment.probe_no_data["probe"]
+}
+
+resource "aws_organizations_policy_attachment" "sandbox_isolation" {
+  policy_id = aws_organizations_policy.sandbox_isolation.id
+  target_id = aws_organizations_account.sandbox.id
 }
 
 # Root-access management: member accounts have no root credentials; a task
@@ -153,6 +203,8 @@ locals {
     security = aws_organizations_account.security.id
     app      = aws_organizations_account.app.id
     probe    = aws_organizations_account.probe.id
+    sandbox  = aws_organizations_account.sandbox.id
+    staging  = aws_organizations_account.staging.id
   }
 
   contacts = merge(

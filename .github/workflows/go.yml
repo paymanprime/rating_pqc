@@ -42,6 +42,7 @@ jobs:
       PQR_TEST_DATABASE_URL: host=localhost port=5432 user=postgres password=postgres dbname=postgres sslmode=disable
       PQR_REQUIRE_DATABASE: "1"
       PQR_REQUIRE_TYPST: "1"
+      PQR_REQUIRE_POPPLER: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,7 +58,7 @@ jobs:
           test "$(go env GOVERSION)" = "go${GO_VERSION}" || { echo "toolchain $(go env GOVERSION), want go${GO_VERSION}"; exit 1; }
           grep -q "^toolchain go${GO_VERSION}$" go.mod || { echo "go.mod toolchain line does not match ${GO_VERSION}"; exit 1; }
 
-      - name: Typst (pinned, checksum-verified) and pdftotext for the PDF tests
+      - name: Typst (pinned, checksum-verified), and Poppler for the PDF and conversion tests
         run: |
           scripts/fetch-typst.sh x86_64 "$RUNNER_TEMP/bin/typst"
           echo "PQR_TYPST=$RUNNER_TEMP/bin/typst" >> "$GITHUB_ENV"
@@ -78,6 +79,11 @@ jobs:
 
       - name: Tests with the race detector
         run: go test -race -count=1 ./...
+
+      # The race detector's runtime cannot start under the converter's
+      # address-space limit, so the limits are checked in a normal build.
+      - name: Converter resource limits (without the race detector)
+        run: go test -count=1 -run 'TestLimitMode' -v ./convert
 
       - name: Golden ClientHello (pinned TLS behaviour)
         env:
@@ -107,10 +113,25 @@ jobs:
           ./report FuzzCSV
           ./probe/hello FuzzRead
           ./probe/record FuzzVerify
+          ./probe/sshprobe FuzzParseKexInit
+          ./probe/dnskey FuzzParse
+          ./probe/mailprobe FuzzReply
+          ./probe/oidcprobe FuzzClassify
+          ./convert FuzzImages
+          ./convert FuzzParseEvent
+          ./evidence FuzzParseImport
+          ./evidence FuzzParseSESEvent
           LIST
 
       - name: probing.txt expires at least 90 days ahead
         run: scripts/check-scanner-expiry.sh 90
+
+      # Stage 3 (U-13): the engine's bits on arm64, under emulation here and
+      # natively in the arm64 job below, must equal the pinned value.
+      - name: Scoring engine under arm64 emulation
+        run: |
+          sudo apt-get install -y -q qemu-user-static
+          GOARCH=arm64 go test -count=1 -exec qemu-aarch64-static ./score/
 
       - name: Observed ClientHello lists
         if: always()
@@ -119,3 +140,22 @@ jobs:
           name: golden-clienthello
           path: ${{ runner.temp }}/golden
           if-no-files-found: ignore
+
+  # Stage 3 (U-13): the scoring engine and the pure packages on an arm64
+  # machine, as production runs them.
+  arm64:
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+
+      - name: Scoring engine, planner, monitoring classes and conversion checks, natively on arm64
+        run: go test -count=1 ./score/ ./monitor/sched/ ./probe/probemsg/ ./evidence/

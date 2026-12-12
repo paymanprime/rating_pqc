@@ -1,0 +1,12 @@
+{{template "head" .}}
+<h1>Import</h1>
+<p>{{len .Data.Rows}} suppliers imported, {{.Data.New}} of them new to your list. Discovery starts for each; their endpoints appear within the hour.</p>
+{{if .Data.Problems}}<h2>Lines not imported</h2>
+<table><tr><th>Line</th><th>Content</th><th>Why</th></tr>
+{{range .Data.Problems}}<tr><td>{{.Line}}</td><td>{{.Raw}}</td><td>{{.Reason}}</td></tr>{{end}}</table>{{end}}
+<h2>Imported</h2>
+<table><tr><th>Supplier</th><th>Domain</th><th>Tier</th><th>Declared endpoints</th><th>Notes</th></tr>
+{{range .Data.Rows}}<tr><td>{{.Name}}</td><td>{{.Domain}}</td><td>{{.Tier}}</td><td>{{range .Declared}}{{.Host}}:{{.Port}}/{{.Protocol}} {{end}}</td><td>{{join .Warnings "; "}}</td></tr>{{end}}
+</table>
+<p><a href="/app/suppliers">Back to suppliers</a></p>
+{{template "foot" .}}

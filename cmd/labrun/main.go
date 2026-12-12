@@ -30,7 +30,7 @@ func main() {
 	dir := flag.String("dir", "lab/stage2/expected", "directory of expected-result files")
 	anchorsPath := flag.String("anchors", "", "PEM file of lab roots (the lab server writes it)")
 	only := flag.String("only", "", "comma-separated configuration numbers")
-	all := flag.Bool("all", false, "also run configurations that gate R1")
+	all := flag.Bool("all", false, "kept for old command lines: from R1 every configuration runs")
 	parallel := flag.Int("parallel", 6, "configurations probed at once")
 	out := flag.String("out", "", "write every observed field here as JSON")
 	resolve := flag.String("resolve", "", "host=ip:port or host:port=ip:port overrides, comma-separated, for running outside Compose")
@@ -124,9 +124,7 @@ func main() {
 			state = "skip"
 		case !r.Passed():
 			state = "FAIL"
-			if c.Gates == labrun.GatesStage2 {
-				failed++
-			}
+			failed++ // from R1 every configuration gates
 		}
 		fmt.Printf("%02d  %-4s %-6s %s/%-8s %s\n", c.ID, state, c.Gates, c.Kind, c.Status, c.About)
 		if r.Error != "" {
@@ -170,10 +168,8 @@ func readAnchors(path string) ([]*x509.Certificate, error) {
 func waitReady(cs []labrun.Config, anchors string, all bool, d time.Duration) error {
 	deadline := time.Now().Add(d)
 	pending := map[string]bool{}
+	_ = all // from R1 every configuration runs
 	for _, c := range cs {
-		if c.Gates == labrun.GatesR1 && !all {
-			continue
-		}
 		for _, t := range c.Targets {
 			pending[net.JoinHostPort(t.Host, strconv.Itoa(t.Port))] = true
 		}

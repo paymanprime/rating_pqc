@@ -66,7 +66,13 @@ type Candidate struct {
 	NotBefore   time.Time `json:"not_before,omitempty"`
 	IssuerSPKI  string    `json:"issuer_spki,omitempty"` // hex SHA-256 of the issuing CA's key
 	IssuerClass string    `json:"issuer_class,omitempty"`
+	// Names on that certificate, at most MaxCertNames: the evidence a V2
+	// labeller reads to judge whether the host is the supplier's.
+	CertNames []string `json:"cert_names,omitempty"`
 }
+
+// MaxCertNames bounds the certificate names kept per candidate.
+const MaxCertNames = 12
 
 // Score is s(h) = 1000[typed] + 500[h in {d, www.d}] + 200[first label in L]
 // + 100 exp(-a/90), with a the age in days of the newest unexpired
@@ -120,6 +126,13 @@ func Candidates(domain string, typed []string, iss []ctsearch.Issuance, now time
 			if !c.HasCert || is.NotBefore.After(c.NotBefore) {
 				c.HasCert, c.NotBefore = true, is.NotBefore
 				c.IssuerSPKI, c.IssuerClass = strings.ToLower(is.Issuer.PubkeySHA256), is.Issuer.KeyClass
+				c.CertNames = c.CertNames[:0]
+				for _, m := range is.DNSNames {
+					if len(c.CertNames) == MaxCertNames {
+						break
+					}
+					c.CertNames = append(c.CertNames, strings.ToLower(m))
+				}
 			}
 		}
 	}

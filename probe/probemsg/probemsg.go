@@ -71,6 +71,9 @@ type Group struct {
 	AfterP1  []string `json:"after_p1,omitempty"` // run for a target only if one of its P1 handshakes completed
 	Record   bool     `json:"record,omitempty"`   // keep P1a's bytes and handshake secrets
 	Shadow   bool     `json:"shadow,omitempty"`   // write to results-shadow/, never to reports
+
+	// Version 3, kind monitor: one target and its due jobs.
+	Mon *MonTarget `json:"mon,omitempty"`
 }
 
 // Target is one name to probe at the group's address.
@@ -105,6 +108,15 @@ func knownProbe(v int, p string) bool {
 // Validate checks a group before a probe host acts on it. A group naming a
 // probe this version does not run is refused.
 func (g Group) Validate() error {
+	if g.Kind == KindMonitor {
+		if g.CheckID != MonitorID || g.GroupID <= 0 || g.Attempt < 1 || g.Deadline.IsZero() || len(g.Targets) > 0 || len(g.Fetches) > 0 {
+			return errors.New("probemsg: monitor group identifiers")
+		}
+		return g.validateMonitor()
+	}
+	if g.Mon != nil {
+		return errors.New("probemsg: a monitor target in a group of another kind")
+	}
 	if g.V != Version && g.V != Version1 {
 		return fmt.Errorf("probemsg: version %d", g.V)
 	}
@@ -184,6 +196,8 @@ type Result struct {
 	Certs map[string][]byte `json:"certs,omitempty"`
 	// Peaks summarises the limiter log for this group (T-05).
 	Peaks ratelimit.Peak `json:"peaks"`
+
+	Monitor []MonObs `json:"monitor,omitempty"` // version 3, kind monitor
 }
 
 // Observation is one handshake.
@@ -227,6 +241,9 @@ const ShadowPrefix = "results-shadow/"
 
 // ResultKeyFor is ResultKey, under results-shadow/ for a shadow group.
 func ResultKeyFor(g Group, region string) string {
+	if g.Kind == KindMonitor {
+		return MonitorResultKey(region, g.Deadline, g.GroupID, g.Attempt)
+	}
 	k := ResultKey(region, g.CheckID, g.GroupID, g.Attempt)
 	if g.Shadow {
 		return ShadowPrefix + k[len("results/"):]
