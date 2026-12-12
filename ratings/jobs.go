@@ -55,13 +55,6 @@ func (d *Deps) bank() *evidence.Bank {
 	return evidence.Default()
 }
 
-func (d *Deps) method() score.Method {
-	if d.Method != nil {
-		return *d.Method
-	}
-	return score.Method09()
-}
-
 // methodFor is the method a tenant's ratings use: 1.0 once its "method10"
 // flag is on (R2), 0.9 before. A Deps.Method set in tests wins.
 func (d *Deps) methodFor(ctx context.Context, tx *sql.Tx, tenant string) (score.Method, error) {
