@@ -1,0 +1,28 @@
+{
+  "id": 20,
+  "about": "Go 1.23.12 server, defaults",
+  "kind": "S",
+  "gates": "stage2",
+  "status": "frozen",
+  "basis": "Go 1.23 enables X25519Kyber768Draft00 by default and has no X25519MLKEM768, so P1a gets X25519 and the draft-only hello is accepted.",
+  "probes": [
+    "P1",
+    "P4",
+    "P6-drop",
+    "P6-draft",
+    "P2"
+  ],
+  "targets": [
+    {
+      "name": "",
+      "host": "lab20",
+      "port": 443,
+      "sni": "lab20.lab.test",
+      "expect": {
+        "p1a.group": "X25519",
+        "draft": "true",
+        "findings.has": "DRAFT,CLS"
+      }
+    }
+  ]
+}

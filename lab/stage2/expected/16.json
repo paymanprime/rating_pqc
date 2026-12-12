@@ -1,0 +1,30 @@
+{
+  "id": 16,
+  "about": "BoringSSL 0.20261208.0 bssl server, curves X25519MLKEM768:X25519:P-256:P-384",
+  "kind": "C",
+  "gates": "stage2",
+  "status": "awaiting",
+  "basis": "P1a's hybrid result follows from the configuration; the P4 class awaits the first CI run.",
+  "probes": [
+    "P1",
+    "P4",
+    "P6-drop",
+    "P6-draft",
+    "P2"
+  ],
+  "characterise": [
+    "p4",
+    "p2.supported"
+  ],
+  "targets": [
+    {
+      "name": "",
+      "host": "lab16",
+      "port": 443,
+      "sni": "lab16.lab.test",
+      "expect": {
+        "p1a.group": "X25519MLKEM768"
+      }
+    }
+  ]
+}

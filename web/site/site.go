@@ -24,6 +24,7 @@ import (
 
 	"github.com/paymanprime/rating_pqc/discovery/normalise"
 	"github.com/paymanprime/rating_pqc/freecheck"
+	"github.com/paymanprime/rating_pqc/probe/codecprobe"
 	"github.com/paymanprime/rating_pqc/report"
 )
 
@@ -184,10 +185,15 @@ type page struct {
 	Token    string
 	Cfg      Config
 	Accepted int
+	Hellos   []codecprobe.MethodHello
+	R01      bool // the probe_set_r01 flag: the method page describes R0.1's hellos only once they run
 }
 
+// methodHellos are the R0.1 hellos the method page lists, computed once.
+var methodHellos = codecprobe.MethodHellos()
+
 func (s *Server) render(w http.ResponseWriter, code int, name string, p page) {
-	p.Cfg = s.Cfg
+	p.Cfg, p.Hellos = s.Cfg, methodHellos
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(code)
@@ -203,7 +209,11 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, code int, msg stri
 func (s *Server) static(name string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "public, max-age=300")
-		s.render(w, http.StatusOK, name, page{Title: strings.ToUpper(name[:1]) + name[1:]})
+		p := page{Title: strings.ToUpper(name[:1]) + name[1:]}
+		if name == "method" && s.Deps != nil && s.Deps.DB != nil {
+			p.R01, _ = freecheck.BoolFlag(r.Context(), s.Deps.DB, freecheck.FlagProbeSetR01)
+		}
+		s.render(w, http.StatusOK, name, p)
 	}
 }
 

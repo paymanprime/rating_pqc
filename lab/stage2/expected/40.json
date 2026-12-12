@@ -1,0 +1,22 @@
+{
+  "id": 40,
+  "about": "OpenID provider with ES256 and RS256 keys",
+  "kind": "S",
+  "gates": "r1",
+  "status": "frozen",
+  "basis": "Built in Stage 2; its probe arrives in R1 (Stage 3), when this configuration joins the gate.",
+  "probes": [
+    "oidc"
+  ],
+  "targets": [
+    {
+      "name": "",
+      "host": "lab40",
+      "port": 443,
+      "sni": "lab40.lab.test",
+      "expect": {
+        "oidc.algs": "ES256,RS256"
+      }
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "id": 4,
+  "about": "OpenSSL 3.6, SecP384r1MLKEM1024 only",
+  "kind": "S",
+  "gates": "stage2",
+  "status": "frozen",
+  "basis": "Only SecP384r1MLKEM1024 is configured. P1a never offers that group (its pinned groups are X25519MLKEM768, X25519, P-256, P-384), so it fails with alert 40; the 10 December line 'P1a selects it after a retry' cannot hold. P1b offers exactly that group and succeeds on Go 1.27.",
+  "probes": [
+    "P1",
+    "P4",
+    "P6-drop",
+    "P6-draft",
+    "P2"
+  ],
+  "targets": [
+    {
+      "name": "",
+      "host": "lab04",
+      "port": 443,
+      "sni": "lab04.lab.test",
+      "expect": {
+        "p1a.outcome": "tls_alert:40",
+        "p1b.outcome": "ok",
+        "p1b.group": "SecP384r1MLKEM1024",
+        "p4": "inconclusive",
+        "p2.supported": "SecP384r1MLKEM1024"
+      }
+    }
+  ]
+}

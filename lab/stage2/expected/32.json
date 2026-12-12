@@ -1,0 +1,22 @@
+{
+  "id": 32,
+  "about": "OpenSSH 10.0 (Debian), defaults",
+  "kind": "S",
+  "gates": "r1",
+  "status": "frozen",
+  "basis": "Built in Stage 2; its probe arrives in R1 (Stage 3), when this configuration joins the gate.",
+  "probes": [
+    "ssh"
+  ],
+  "targets": [
+    {
+      "name": "",
+      "host": "lab32",
+      "port": 22,
+      "sni": "lab32.lab.test",
+      "expect": {
+        "ssh.kex": "mlkem768x25519-sha256"
+      }
+    }
+  ]
+}

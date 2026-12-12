@@ -1,0 +1,28 @@
+{
+  "id": 2,
+  "about": "OpenSSL 3.6, hybrid and X25519 in one group tuple, hybrid first",
+  "kind": "C",
+  "gates": "stage2",
+  "status": "awaiting",
+  "basis": "Characterised 11 December 2026 against OpenSSL 3.6.5 s_server -groups 'X25519MLKEM768:X25519', run by labrun locally; OpenSSL 3.6.5 s_client with H1's, H2's and H3's offers gave the same groups and retries. Awaiting C's sign-off and the first CI run. The 10 December plan expected 'prefers the hybrid'; within one tuple OpenSSL follows the client's order, so H2 gets X25519.",
+  "probes": [
+    "P1",
+    "P4",
+    "P6-drop",
+    "P6-draft",
+    "P2"
+  ],
+  "targets": [
+    {
+      "name": "",
+      "host": "lab02",
+      "port": 443,
+      "sni": "lab02.lab.test",
+      "expect": {
+        "p1a.group": "X25519MLKEM768",
+        "p4": "client-led",
+        "p2.supported": "X25519MLKEM768,X25519"
+      }
+    }
+  ]
+}

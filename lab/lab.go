@@ -40,6 +40,7 @@ type Case struct {
 	Key          crypto.Signer
 	Curves       []tls.CurveID // nil: our server default, hybrid groups first
 	MaxVersion   uint16        // 0: TLS 1.3
+	Drop         *DropPolicy   // a filter in front of the server, or nil
 }
 
 // Expect is what the classifier must say about one lab case.
@@ -66,6 +67,22 @@ var Matrix = []Expect{
 	{"L10", "l10", "X25519MLKEM768 offered", classify.ClassA, []string{"HYB"}, []string{"CLS"}},
 	{"L11", "l11", "X25519 and P-256 only", classify.ClassA, []string{"CLS"}, []string{"HYB"}},
 	{"L12", "l12", "TLS 1.2 only", classify.ClassA, []string{"T12"}, []string{"HYB"}},
+	// Stage 2's chain configurations add three cases (Stage 2 plan, Appendix
+	// "Lab configurations": 24, 31 and 27).
+	{"L13", "l13", "P-256 upper intermediate, no alternative path", classify.ClassB, []string{"HYB"}, nil},
+	{"L14", "l14", "P-256 leaf under a P-384 chain", classify.ClassA, []string{"LEAF"}, nil},
+	// Lab configuration 19: a hybrid server behind a filter that drops hellos
+	// larger than one segment (L16) or offering a post-quantum group (L17).
+	// P1c is answered, so the chain is classified; the drop test's findings
+	// are checked by the Stage 2 lab runner and the weekly drop test.
+	{"L16", "l16", "Hybrid server behind a filter dropping hellos larger than one segment", classify.ClassA, nil, []string{"HYB"}},
+	{"L17", "l17", "Hybrid server behind a filter dropping hellos offering a post-quantum group", classify.ClassA, nil, []string{"HYB"}},
+}
+
+func init() {
+	if mldsaAvailable { // Go 1.27 and later: crypto/x509 and crypto/tls support ML-DSA
+		Matrix = append(Matrix, Expect{"L15", "l15", "ML-DSA-65 leaf and intermediate under a private root", classify.ClassE, nil, nil})
+	}
 }
 
 // Expected returns the expectation for a host under the lab domain.
@@ -107,6 +124,8 @@ func newKey(kind string) (crypto.Signer, error) {
 		return ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	case "rsa":
 		return rsa.GenerateKey(rand.Reader, 2048)
+	case "mldsa65":
+		return newMLDSA65()
 	}
 	return nil, fmt.Errorf("lab: key kind %q", kind)
 }
@@ -177,6 +196,11 @@ func New(domain, aiaBase string, now time.Time) (*PKI, error) {
 	u256 := must(mk("PQR Lab Upper P-256", "p256", r384, far))
 	i384d := must(mk("PQR Lab Issuing P-384 D", "p384", u256, far))
 	ipriv := must(mk("PQR Lab Private Issuing", "p384", priv, far))
+	var imldsa, rmldsa *ca
+	if mldsaAvailable {
+		rmldsa = must(mk("PQR Lab Private Root ML-DSA-65", "mldsa65", nil, far))
+		imldsa = must(mk("PQR Lab Issuing ML-DSA-65", "mldsa65", rmldsa, far))
+	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
@@ -217,6 +241,16 @@ func New(domain, aiaBase string, now time.Time) (*PKI, error) {
 		{"L10", "l10", "X25519MLKEM768 offered", i384, "p384", leafAfter, now, nil, false, classify.ClassA, []string{"HYB"}, []string{"CLS"}, []tls.CurveID{tlsconfig.X25519MLKEM768, tlsconfig.X25519}, 0},
 		{"L11", "l11", "X25519 and P-256 only", i384, "p384", leafAfter, now, nil, false, classify.ClassA, []string{"CLS"}, []string{"HYB"}, []tls.CurveID{tlsconfig.X25519, tlsconfig.P256}, 0},
 		{"L12", "l12", "TLS 1.2 only", i384, "p384", leafAfter, now, nil, false, classify.ClassA, []string{"T12"}, []string{"HYB"}, nil, tls.VersionTLS12},
+		{"L13", "l13", "", i384d, "p384", leafAfter, now, []*x509.Certificate{u256.cert}, false, 0, nil, nil, nil, 0},
+		{"L14", "l14", "", i384, "p256", leafAfter, now, nil, false, 0, nil, nil, nil, 0},
+		{"L16", "l16", "", i384, "p384", leafAfter, now, nil, false, 0, nil, nil, []tls.CurveID{tlsconfig.X25519MLKEM768, tlsconfig.X25519}, 0},
+		{"L17", "l17", "", i384, "p384", leafAfter, now, nil, false, 0, nil, nil, []tls.CurveID{tlsconfig.X25519MLKEM768, tlsconfig.X25519}, 0},
+	}
+	if mldsaAvailable {
+		specs = append(specs, spec{"L15", "l15", "", imldsa, "mldsa65", leafAfter, now, []*x509.Certificate{rmldsa.cert}, false, 0, nil, nil, nil, 0})
+	}
+	if len(specs) != len(Matrix) {
+		return nil, fmt.Errorf("lab: %d cases for a matrix of %d", len(specs), len(Matrix))
 	}
 	for i, s := range specs {
 		m := Matrix[i]
@@ -248,7 +282,7 @@ func New(domain, aiaBase string, now time.Time) (*PKI, error) {
 		}
 		chain = append(chain, s.extra...)
 		p.Cases = append(p.Cases, Case{ID: s.id, Host: host, About: s.about, Want: s.want, WantFindings: s.findings, NotFindings: s.not,
-			Chain: chain, Key: k, Curves: s.curves, MaxVersion: s.maxVersion})
+			Chain: chain, Key: k, Curves: s.curves, MaxVersion: s.maxVersion, Drop: dropFor(s.id)})
 	}
 	return p, nil
 }

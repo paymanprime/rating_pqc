@@ -15,7 +15,9 @@ import (
 	"github.com/lib/pq"
 
 	"github.com/paymanprime/rating_pqc/internal/jobq"
+	"github.com/paymanprime/rating_pqc/probe/codecprobe"
 	"github.com/paymanprime/rating_pqc/probe/probemsg"
+	"github.com/paymanprime/rating_pqc/probe/record"
 	"github.com/paymanprime/rating_pqc/probe/tlsprobe"
 )
 
@@ -88,7 +90,7 @@ func (d *Deps) ingest(ctx context.Context, tx *sql.Tx, j jobq.Job) error {
 	if err := json.Unmarshal(b, &r); err != nil {
 		return jobq.Permanent(fmt.Errorf("results object %s: %w", a.Key, err))
 	}
-	if r.V != probemsg.Version || r.CheckID != checkID || r.GroupID != groupID || r.Attempt != attempt || r.Region != region {
+	if (r.V != probemsg.Version && r.V != probemsg.Version1) || r.CheckID != checkID || r.GroupID != groupID || r.Attempt != attempt || r.Region != region {
 		return jobq.Permanent(fmt.Errorf("results object %s does not match its key", a.Key))
 	}
 	var gCheck, gKind, gState, gRegion string
@@ -110,6 +112,9 @@ func (d *Deps) ingest(ctx context.Context, tx *sql.Tx, j jobq.Job) error {
 	}
 	var gm groupMessage
 	_ = json.Unmarshal(msg, &gm)
+	if r.V != gm.version() {
+		return jobq.Permanent(fmt.Errorf("results object %s is version %d for a version %d group", a.Key, r.V, gm.version()))
+	}
 	allowed := map[int64]bool{}
 	for _, t := range gm.Targets {
 		allowed[t.EndpointID] = true
@@ -149,14 +154,29 @@ func (d *Deps) ingest(ctx context.Context, tx *sql.Tx, j jobq.Job) error {
 		if o.Transcript != "" {
 			transcript = o.Transcript
 		}
+		digest := ""
+		if o.RecordDigest != "" && gm.Record && o.Probe == "P1a" {
+			if _, _, err := record.ParseKey(record.Key(record.KindFree, o.RecordDigest)); err != nil {
+				return jobq.Permanent(fmt.Errorf("results object %s: record digest %q", a.Key, o.RecordDigest))
+			}
+			digest = o.RecordDigest
+		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO observation (endpoint_id, probe, region, src_addr, dst_addr, started_at, outcome,
-				tls_version, cipher, curve_id, hrr, alpn, chain, transcript, group_id, attempt, connect_ms, handshake_ms, scts, mismatch, error)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
+				tls_version, cipher, curve_id, hrr, alpn, chain, transcript, group_id, attempt, connect_ms, handshake_ms, scts, mismatch, error, record_digest)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
 			ON CONFLICT DO NOTHING`,
 			o.EndpointID, o.Probe, r.Region, r.SourceAddr, o.Addr, o.StartedAt, o.Outcome,
 			nullInt(int(o.Version)), nullInt(int(o.Cipher)), nullInt(int(o.CurveID)), o.HRR, nullStr(o.ALPN), pq.Array(chain), transcript,
-			groupID, attempt, o.ConnectMS, o.HandshakeMS, pq.Array(o.SCTs), nullStr(o.Mismatch), nullStr(truncate(o.Error, 500))); err != nil {
+			groupID, attempt, o.ConnectMS, o.HandshakeMS, pq.Array(o.SCTs), nullStr(o.Mismatch), nullStr(truncate(o.Error, 500)), nullStr(digest)); err != nil {
 			return err
+		}
+		if digest != "" { // the checker job verifies every record within the hour
+			if _, err := tx.ExecContext(ctx, `INSERT INTO record_check (digest, check_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, digest, checkID); err != nil {
+				return err
+			}
+			if _, err := jobq.Insert(ctx, tx, KindCheckRecord, digest, recordArgs{Digest: digest}, time.Time{}); err != nil {
+				return err
+			}
 		}
 		if attempt == 1 && tlsprobe.Retryable(o.Outcome) {
 			rt := retries[o.EndpointID]
@@ -165,6 +185,67 @@ func (d *Deps) ingest(ctx context.Context, tx *sql.Tx, j jobq.Job) error {
 				retries[o.EndpointID] = rt
 			}
 			rt.probes = append(rt.probes, o.Probe)
+		}
+	}
+	// The codec hellos (R0.1): stored as sent and answered. A lost hello, and
+	// a drop-test pattern that must repeat before it counts, are retried once
+	// from the other region, with P1c: the codec probes run there only after a
+	// P1 handshake completes, and P1c is the drop test's small classical hello.
+	codecBy := map[int64]map[string]*probemsg.CodecObs{}
+	for i := range r.Codec {
+		c := &r.Codec[i]
+		if !allowed[c.EndpointID] || c.Probe == "" {
+			continue
+		}
+		offer, _ := json.Marshal(c.Offer)
+		var alert any
+		if c.Kind == codecprobe.KindAlert {
+			alert = c.Alert
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO codec_observation (endpoint_id, probe, region, src_addr, dst_addr, started_at, group_id, attempt,
+				offer, hello_bytes, outcome, lost, kind, tls_version, suite, grp, share_len, alert, downgrade, connect_ms, answer_ms, error)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
+			ON CONFLICT DO NOTHING`,
+			c.EndpointID, truncate(c.Probe, 40), r.Region, r.SourceAddr, c.Addr, c.StartedAt, groupID, attempt,
+			offer, c.HelloBytes, truncate(c.Outcome, 40), nullStr(c.Lost), nullStr(c.Kind), nullInt(int(c.Version)), nullInt(int(c.Suite)),
+			nullInt(int(c.Group)), nullInt(c.ShareLen), alert, c.Downgrade, c.ConnectMS, c.AnswerMS, nullStr(truncate(c.Error, 500))); err != nil {
+			return err
+		}
+		if codecBy[c.EndpointID] == nil {
+			codecBy[c.EndpointID] = map[string]*probemsg.CodecObs{}
+		}
+		codecBy[c.EndpointID][c.Probe] = c
+	}
+	if attempt == 1 && gm.version() >= probemsg.Version {
+		p1c := map[int64]codecprobe.P1{}
+		for _, o := range r.Observations {
+			if o.Probe == "P1c" {
+				p1c[o.EndpointID] = codecprobe.P1{Outcome: o.Outcome, Group: o.CurveID}
+			}
+		}
+		for id, by := range codecBy {
+			var again []string
+			for _, h := range []struct{ job, hello string }{{codecprobe.JobP4, codecprobe.H2}, {codecprobe.JobP4, codecprobe.H3},
+				{codecprobe.JobP4, codecprobe.H4}, {codecprobe.JobDraft, codecprobe.Draft}} {
+				if o := by[h.hello]; o != nil && o.Outcome == codecprobe.Lost {
+					again = append(again, h.job)
+				}
+			}
+			sc, lc, lh := codecprobe.StatusOfP1(p1c[id]), codecprobe.StatusOf(obsOf(by[codecprobe.LC])), codecprobe.StatusOf(obsOf(by[codecprobe.H1]))
+			if by[codecprobe.LC] != nil && codecprobe.NeedsSecondRegion(codecprobe.Drop(sc, lc, lh)) {
+				again = append(again, codecprobe.JobDrop)
+			} else if lh == codecprobe.LostIt {
+				again = append(again, codecprobe.JobP4) // H1 lost outside a drop pattern
+			}
+			if len(again) == 0 {
+				continue
+			}
+			rt := retries[id]
+			if rt == nil {
+				rt = &retry{}
+				retries[id] = rt
+			}
+			rt.probes = append(rt.probes, append([]string{"P1c"}, again...)...)
 		}
 	}
 	for _, f := range r.Fetched {
@@ -205,7 +286,7 @@ func (d *Deps) ingest(ctx context.Context, tx *sql.Tx, j jobq.Job) error {
 		if err := tx.QueryRowContext(ctx, `SELECT host(addr), cdn FROM probe_group WHERE id = $1`, groupID).Scan(&addr, &cdn); err != nil {
 			return err
 		}
-		if _, err := d.newGroup(ctx, tx, checkID, probemsg.KindProbe, addr, cdn, targets, nil, nil, d.regionFor(addr, region), 2, groupID); err != nil {
+		if _, err := d.newGroup(ctx, tx, checkID, probemsg.KindProbe, addr, cdn, gm.withTargets(targets), d.regionFor(addr, region), 2, groupID); err != nil {
 			return err
 		}
 	}
@@ -227,6 +308,13 @@ func (d *Deps) maybeClassify(ctx context.Context, tx *sql.Tx, checkID string) er
 	}
 	_, err := jobq.Insert(ctx, tx, KindClassify, fmt.Sprintf("%s:r%d", checkID, round), checkArgs{checkID}, time.Time{})
 	return err
+}
+
+func obsOf(c *probemsg.CodecObs) *codecprobe.Observation {
+	if c == nil {
+		return nil
+	}
+	return &c.Observation
 }
 
 func dedupe(ss []string) []string {
@@ -324,7 +412,7 @@ func (d *Deps) watchdog(ctx context.Context, tx *sql.Tx, _ jobq.Job) error {
 			if _, err := tx.ExecContext(ctx, `UPDATE probe_group SET state = 'abandoned' WHERE id = $1`, s.id); err != nil {
 				return err
 			}
-			if _, err := d.newGroup(ctx, tx, s.check, s.kind, s.addr, s.cdn, gm.Targets, nil, nil, d.regionFor(s.addr, s.region), 2, s.id); err != nil {
+			if _, err := d.newGroup(ctx, tx, s.check, s.kind, s.addr, s.cdn, gm.withTargets(gm.Targets), d.regionFor(s.addr, s.region), 2, s.id); err != nil {
 				return err
 			}
 			d.log().Warn("probe group silent; resent to another region", "group", s.id, "check", s.check, "from", s.region)
@@ -398,7 +486,7 @@ func (d *Deps) publishMetrics(ctx context.Context, tx *sql.Tx) error {
 	if d.CTLimits.WholeDomainPerHour > 0 {
 		d.metric(ctx, "CTWholeDomainBudgetLeftPercent", 100*float64(d.CTLimits.WholeDomainPerHour-used)/float64(d.CTLimits.WholeDomainPerHour))
 	}
-	return nil
+	return d.publishStage2Metrics(ctx, tx)
 }
 
 func usedWhole(ctx context.Context, tx *sql.Tx) (int, error) {

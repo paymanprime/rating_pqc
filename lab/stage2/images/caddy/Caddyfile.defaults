@@ -1,0 +1,9 @@
+{
+	admin off
+	auto_https off
+}
+
+:443 {
+	tls /cert.pem /key.pem
+	respond 204
+}

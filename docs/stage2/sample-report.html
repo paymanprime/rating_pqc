@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Post-quantum readiness check: report</title>
+<link rel="stylesheet" href="/static/report.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <p class="kicker">Post-quantum readiness check</p>
+    <h1>Supplier report</h1>
+    <p class="meta">Measured 18 December 2026 to 2026-12-18 09:35 UTC &middot; report 6f1c2a90-1b2c-4d3e-8f00-123456789abc</p>
+    <nav class="downloads" aria-label="Downloads">
+      <a href="?download=pdf">PDF</a>
+      <a href="?download=csv">CSV</a>
+      <a href="?download=json">JSON</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+<section aria-labelledby="summary">
+  <h2 id="summary">Summary</h2>
+  <p class="lede">13 endpoints at 3 suppliers. From 00:00 UTC on 15 March 2027, Chrome and Edge are expected to show a full-page warning on sites whose certificate chain includes a CA key on ECDSA P-256.</p>
+  <ul class="tiles">
+    <li class="tile cls-B"><span class="n">1</span><span class="l"><b>B</b> expected to warn from 15 March</span></li>
+    <li class="tile cls-D"><span class="n">0</span><span class="l"><b>D</b> depend on the path browsers build</span></li>
+    <li class="tile cls-C"><span class="n">0</span><span class="l"><b>C</b> replacement must avoid P-256 CAs</span></li>
+    <li class="tile cls-A"><span class="n">10</span><span class="l"><b>A</b> meet the 15 March rule</span></li>
+    <li class="tile cls-E"><span class="n">1</span><span class="l"><b>E</b> no valid path today</span></li>
+    <li class="tile cls-X"><span class="n">0</span><span class="l">under review</span></li>
+    <li class="tile cls-X"><span class="n">1</span><span class="l">not measured</span></li>
+    <li class="tile cls-H"><span class="n">5</span><span class="l">offer hybrid post-quantum key exchange</span></li>
+  </ul>
+</section>
+
+
+<section class="supplier" aria-labelledby="s-acme.example">
+  <h2 id="s-acme.example">acme.example</h2>
+  <p class="oneline">2 endpoints: 1 expected to warn from 15 March; 1 hybrid</p>
+  <div class="scroll">
+  <table>
+    <thead><tr><th scope="col">Endpoint</th><th scope="col">Class</th><th scope="col">CA owner</th><th scope="col">Certificate expires</th><th scope="col">Key exchange</th><th scope="col">Edge</th><th scope="col">Findings</th></tr></thead>
+    <tbody>
+    
+      <tr>
+        <th scope="row" class="host">www.acme.example</th>
+        <td><span class="badge cls-B">B</span> Expected to warn from 15 March</td>
+        <td>=HYPERLINK(&#34;http://evil.example/&#34;,&#34;click&#34;)</td>
+        <td>2027-08-01</td>
+        <td>x25519</td>
+        <td>cloudfront</td>
+        <td><span class="finding" title="x25519">CLS</span> <span class="finding" title="cloudfront">EDGE</span> </td>
+      </tr>
+      <tr class="wording"><td colspan="7">Chrome and Edge are expected to show a full-page warning on this endpoint from 15 March 2027 unless its certificate is replaced. Every certificate path we found includes a CA key on ECDSA P-256. Ask the supplier for a written reissue date.<br><b>CLS</b> Classical only: x25519<br><b>EDGE</b> Probably managed by a CDN: cloudfront</td></tr>
+    
+      <tr>
+        <th scope="row" class="host">api.acme.example<span class="addr">45.33.10.10</span></th>
+        <td><span class="badge cls-A">A</span> Meets the 15 March rule</td>
+        <td>#panic(&#34;owned&#34;) *bold* $x^2$ = Heading #import &#34;@preview/x:1.0.0&#34;</td>
+        <td>2027-06-01</td>
+        <td>X25519MLKEM768</td>
+        <td></td>
+        <td><span class="finding" title="X25519MLKEM768">HYB</span> </td>
+      </tr>
+      <tr class="wording"><td colspan="7">No certificate path we found includes a P-256 CA key. The chain meets the 15 March rule as served on the date measured.<br><b>HYB</b> Hybrid key exchange: X25519MLKEM768</td></tr>
+    
+    </tbody>
+  </table>
+  </div>
+  <div class="ask"><h3>What to ask acme.example</h3><p>1 endpoint (B): Ask the supplier for a written reissue date.</p></div>
+</section>
+
+<section class="supplier" aria-labelledby="s-bank-supplier.example">
+  <h2 id="s-bank-supplier.example">bank-supplier.example</h2>
+  <p class="oneline">2 endpoints: 1 with no valid path today; 1 not measured</p>
+  <div class="scroll">
+  <table>
+    <thead><tr><th scope="col">Endpoint</th><th scope="col">Class</th><th scope="col">CA owner</th><th scope="col">Certificate expires</th><th scope="col">Key exchange</th><th scope="col">Edge</th><th scope="col">Findings</th></tr></thead>
+    <tbody>
+    
+      <tr>
+        <th scope="row" class="host">bank-supplier.example</th>
+        <td><span class="badge cls-E">E</span> No valid path today</td>
+        <td>line one
+line two
+line three</td>
+        <td></td>
+        <td></td>
+        <td></td>
+        <td></td>
+      </tr>
+      <tr class="wording"><td colspan="7">We found no valid path to the Chrome Root Store (reason: untrusted root). The 15 March rule does not change this endpoint&#39;s status.</td></tr>
+    
+      <tr>
+        <th scope="row" class="host">sso.bank-supplier.example</th>
+        <td><span class="badge cls-X">&ndash;</span> Not measured</td>
+        <td></td>
+        <td></td>
+        <td></td>
+        <td></td>
+        <td></td>
+      </tr>
+      <tr class="wording"><td colspan="7">Not measured: the server did not answer on port 443 within our time limit, from either region.</td></tr>
+    
+    </tbody>
+  </table>
+  </div>
+  
+</section>
+
+<section class="supplier" aria-labelledby="s-r01.example">
+  <h2 id="s-r01.example">r01.example</h2>
+  <p class="oneline">9 endpoints: all meet the 15 March rule; 4 hybrid</p>
+  <div class="scroll">
+  <table>
+    <thead><tr><th scope="col">Endpoint</th><th scope="col">Class</th><th scope="col">CA owner</th><th scope="col">Certificate expires</th><th scope="col">Key exchange</th><th scope="col">Edge</th><th scope="col">Findings</th></tr></thead>
+    <tbody>
+    
+      <tr>
+        <th scope="row" class="host">classical-first.r01.example</th>
+        <td><span class="badge cls-A">A</span> Meets the 15 March rule</td>
+        <td></td>
+        <td>2027-09-01</td>
+        <td>x25519</td>
+        <td></td>
+        <td><span class="finding" title="x25519; the server supports hybrid key exchange">CLS</span> <span class="finding info" title="Classical first">POL</span> </td>
+      </tr>
+      <tr class="wording"><td colspan="7">No certificate path we found includes a P-256 CA key. The chain meets the 15 March rule as served on the date measured.<br><b>CLS</b> Classical only: x25519; the server supports hybrid key exchange<br><b>POL</b> Key-exchange policy: Classical first. This server supports hybrid key exchange, but gives a browser-like client a classical group. Changing the server&#39;s group order would fix this; no upgrade is needed.</td></tr>
+    
+      <tr>
+        <th scope="row" class="host">client.r01.example</th>
+        <td><span class="badge cls-A">A</span> Meets the 15 March rule</td>
+        <td></td>
+        <td>2027-09-01</td>
+        <td>X25519MLKEM768</td>
+        <td></td>
+        <td><span class="finding" title="X25519MLKEM768">HYB</span> <span class="finding info" title="Client-led">POL</span> </td>
+      </tr>
+      <tr class="wording"><td colspan="7">No certificate path we found includes a P-256 CA key. The chain meets the 15 March rule as served on the date measured.<br><b>HYB</b> Hybrid key exchange: X25519MLKEM768<br><b>POL</b> Key-exchange policy: Client-led. This server follows the client&#39;s preference: it uses hybrid key exchange when the client lists it first.</td></tr>
+    
+      <tr>
+        <th scope="row" class="host">no-hybrid.r01.example</th>
+        <td><span class="badge cls-A">A</span> Meets the 15 March rule</td>
+        <td></td>
+        <td>2027-09-01</td>
+        <td>x25519</td>
+        <td></td>
+        <td><span class="finding" title="x25519; the server does not support hybrid key exchange">CLS</span> <span class="finding info" title="No hybrid">POL</span> <span class="finding info" title="">DRAFT</span> </td>
+      </tr>
+      <tr class="wording"><td colspan="7">No certificate path we found includes a P-256 CA key. The chain meets the 15 March rule as served on the date measured.<br><b>CLS</b> Classical only: x25519; the server does not support hybrid key exchange<br><b>POL</b> Key-exchange policy: No hybrid. This server does not support hybrid key exchange. A software upgrade is needed before it can offer it.<br><b>DRAFT</b> Obsolete draft hybrid accepted. This server still accepts X25519Kyber768Draft00, the pre-standard hybrid that the hybrid key-exchange standard records as obsolete. Current browsers no longer offer it.</td></tr>
+    
+      <tr>
+        <th scope="row" class="host">pqlost.r01.example</th>
+        <td><span class="badge cls-A">A</span> Meets the 15 March rule</td>
+        <td></td>
+        <td>2027-09-01</td>
+        <td>x25519</td>
+        <td></td>
+        <td><span class="finding" title="from eu-west-2 and us-east-1; cause: hellos offering hybrid key exchange are lost (PQLOST)">PQF</span> <span class="finding" title="">PQLOST</span> </td>
+      </tr>
+      <tr class="wording"><td colspan="7">No certificate path we found includes a P-256 CA key. The chain meets the 15 March rule as served on the date measured.<br><b>PQF</b> Post-quantum hello failed: from eu-west-2 and us-east-1; cause: hellos offering hybrid key exchange are lost (PQLOST)<br><b>PQLOST</b> Post-quantum hello lost. Large classical hellos were answered, but the same-sized hello offering hybrid key exchange got no answer. Something on the path appears to reject the hybrid offer itself.</td></tr>
+    
+      <tr>
+        <th scope="row" class="host">prefers.r01.example</th>
+        <td><span class="badge cls-A">A</span> Meets the 15 March rule</td>
+        <td></td>
+        <td>2027-09-01</td>
+        <td>X25519MLKEM768</td>
+        <td></td>
+        <td><span class="finding" title="X25519MLKEM768">HYB</span> <span class="finding info" title="Prefers the hybrid">POL</span> </td>
+      </tr>
+      <tr class="wording"><td colspan="7">No certificate path we found includes a P-256 CA key. The chain meets the 15 March rule as served on the date measured.<br><b>HYB</b> Hybrid key exchange: X25519MLKEM768<br><b>POL</b> Key-exchange policy: Prefers the hybrid. This server uses hybrid key exchange whenever a client sends a hybrid key, and otherwise accepts a classical one without asking.</td></tr>
+    
+      <tr>
+        <th scope="row" class="host">required.r01.example</th>
+        <td><span class="badge cls-A">A</span> Meets the 15 March rule</td>
+        <td></td>
+        <td>2027-09-01</td>
+        <td>X25519MLKEM768</td>
+        <td></td>
+        <td><span class="finding" title="X25519MLKEM768">HYB</span> <span class="finding info" title="Post-quantum required">POL</span> </td>
+      </tr>
+      <tr class="wording"><td colspan="7">No certificate path we found includes a P-256 CA key. The chain meets the 15 March rule as served on the date measured.<br><b>HYB</b> Hybrid key exchange: X25519MLKEM768<br><b>POL</b> Key-exchange policy: Post-quantum required. This server refuses clients that do not offer hybrid post-quantum key exchange.</td></tr>
+    
+      <tr>
+        <th scope="row" class="host">retries.r01.example</th>
+        <td><span class="badge cls-A">A</span> Meets the 15 March rule</td>
+        <td></td>
+        <td>2027-09-01</td>
+        <td>X25519MLKEM768</td>
+        <td></td>
+        <td><span class="finding" title="X25519MLKEM768">HYB</span> <span class="finding info" title="Retries for the hybrid">POL</span> <span class="finding info" title="the server asks for the hybrid when a client offers it without a key">HRR</span> </td>
+      </tr>
+      <tr class="wording"><td colspan="7">No certificate path we found includes a P-256 CA key. The chain meets the 15 March rule as served on the date measured.<br><b>HYB</b> Hybrid key exchange: X25519MLKEM768<br><b>POL</b> Key-exchange policy: Retries for the hybrid. When a client offers hybrid key exchange without sending a hybrid key, this server asks for one. It still serves clients that do not support hybrid key exchange.<br><b>HRR</b> Second key share requested: the server asks for the hybrid when a client offers it without a key</td></tr>
+    
+      <tr>
+        <th scope="row" class="host">split.r01.example</th>
+        <td><span class="badge cls-A">A</span> Meets the 15 March rule</td>
+        <td></td>
+        <td>2027-09-01</td>
+        <td>x25519</td>
+        <td></td>
+        <td><span class="finding" title="from eu-west-2 and us-east-1; cause: large hellos are lost (SPLIT)">PQF</span> <span class="finding" title="">SPLIT</span> </td>
+      </tr>
+      <tr class="wording"><td colspan="7">No certificate path we found includes a P-256 CA key. The chain meets the 15 March rule as served on the date measured.<br><b>PQF</b> Post-quantum hello failed: from eu-west-2 and us-east-1; cause: large hellos are lost (SPLIT)<br><b>SPLIT</b> Large hello lost. From both of our test locations, a ClientHello larger than one network packet got no answer, whether or not it offered post-quantum key exchange. Browsers that send post-quantum key shares send hellos of this size. A firewall, load balancer or server on the path is the likely cause.</td></tr>
+    
+      <tr>
+        <th scope="row" class="host">unknown.r01.example</th>
+        <td><span class="badge cls-A">A</span> Meets the 15 March rule</td>
+        <td></td>
+        <td>2027-09-01</td>
+        <td>x25519</td>
+        <td></td>
+        <td><span class="finding" title="from eu-west-2 and us-east-1; cause not determined">PQF</span> </td>
+      </tr>
+      <tr class="wording"><td colspan="7">No certificate path we found includes a P-256 CA key. The chain meets the 15 March rule as served on the date measured.<br><b>PQF</b> Post-quantum hello failed: from eu-west-2 and us-east-1; cause not determined</td></tr>
+    
+    </tbody>
+  </table>
+  </div>
+  
+</section>
+
+
+
+<section aria-labelledby="notchecked">
+  <h2 id="notchecked">Lines not checked</h2>
+  <table class="plain"><thead><tr><th scope="col">Line</th><th scope="col">Input</th><th scope="col">Reason</th></tr></thead><tbody>
+  <tr><td>7</td><td class="mono">&lt;script&gt;alert(1)&lt;/script&gt;&lt;img src=x onerror=alert(2)&gt;</td><td>IP addresses are not accepted</td></tr>
+  </tbody></table>
+</section>
+
+
+<section aria-labelledby="method">
+  <h2 id="method">Method</h2>
+  <p>Chrome&#39;s P-256 CA rule</p>
+  <dl class="method">
+    <dt>Measured</dt><dd>2026-12-18 09:05 to 2026-12-18 09:35 UTC</dd>
+    <dt>From</dt><dd>203.0.113.10, 203.0.113.20 (us-east-1, eu-west-2)</dd>
+    <dt>Probes</dt><dd>prober-2.0.0, go1.27.5: a browser-like hello (X25519MLKEM768, X25519, P-256, P-384), a CNSA-level hello (SecP384r1MLKEM1024) and a classical control; after a completed handshake, four hellos that differ in group order and key shares (P4), a 2,048-byte classical hello and a 2,048-byte hybrid hello (the drop test) and an obsolete draft-hybrid hello, each closed after the server's first reply</dd>
+    <dt>Classifier</dt><dd>classify-1.1.0, report report-1.1.0</dd>
+    <dt>Root store</dt><dd>Chrome Root Store at Chromium commit 0123456789abcdef0123456789abcdef01234567</dd>
+  </dl>
+  <h3>Not measured</h3>
+  <ul><li>IPv6 addresses are recorded but not probed in this release.</li><li>Only port 443 is measured.</li><li>Names that do not resolve, and names whose every address is private or reserved, are not measured.</li><li>Revocation is not checked, and Chrome&#39;s own path builder is not modelled: class D depends on it.</li></ul>
+  <h3>Notes on this check</h3><ul><li>bank-supplier.example: certificate search used the fast path (14 standard names)</li></ul>
+  <h3>Classes</h3>
+  <dl class="classes">
+    <dt><span class="badge cls-B">B</span></dt><dd>Chrome and Edge are expected to show a full-page warning on this endpoint from 15 March 2027 unless its certificate is replaced. Every certificate path we found includes a CA key on ECDSA P-256. Ask the supplier for a written reissue date.</dd>
+    <dt><span class="badge cls-D">D</span></dt><dd>One certificate path we found includes a P-256 CA key and another does not. Whether browsers warn depends on which path they build. Ask the supplier to stop serving the path through the P-256 CA.</dd>
+    <dt><span class="badge cls-C">C</span></dt><dd>Every path includes a P-256 CA key, but this certificate expires before 15 March 2027. Ask the supplier to confirm that its replacement will chain to a CA without a P-256 key.</dd>
+    <dt><span class="badge cls-A">A</span></dt><dd>No certificate path we found includes a P-256 CA key. The chain meets the 15 March rule as served on the date measured.</dd>
+    <dt><span class="badge cls-E">E</span></dt><dd>We found no valid path to the Chrome Root Store (reason: untrusted root). The 15 March rule does not change this endpoint&#39;s status.</dd>
+  </dl>
+</section>
+
+<section aria-labelledby="appendix">
+  <h2 id="appendix">Appendix: certificate paths</h2>
+  
+  <h3 class="mono">www.acme.example</h3>
+  
+  <p class="pathlabel">valid now and at 15 March 2027</p>
+  <ol class="path"><li><span class="key key-ecdsa-p384">ecdsa-p384</span> CN=www.acme.example<span class="sub">expires 2027-08-01 &middot; SHA-256 abababababababababababababababababababababababababababababababab</span></li><li><span class="key key-ecdsa-p256">ecdsa-p256</span> CN=#panic(&#34;owned&#34;) *bold* $x^2$ = Heading #import &#34;@preview/x:1.0.0&#34;,&lt;script&gt;alert(1)&lt;/script&gt;&lt;img src=x onerror=alert(2)&gt; <i>(fetched from an issuer URL)</i><span class="sub">expires 2030-01-01 &middot; SHA-256 cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd</span></li></ol>
+  
+  
+</section>
+
+<section aria-labelledby="manifest">
+  <h2 id="manifest">Files</h2>
+  <p>SHA-256 of each file, so a copy can be checked against this page.</p>
+  <table class="plain mono"><tbody><tr><td>report.csv</td><td>e4264df8ae0ff6beea32f26f87784d0698413cf9e1867ac69bcb4502e6c202f3</td></tr><tr><td>report.json</td><td>5f0400553d2f16e5272be2779d7253a77b9cd196e199ba264fc2842d96fd0965</td></tr><tr><td>report.pdf</td><td>0a746b58f2e4d438e86bd76d84785bf0ddfb6445153784afcf47822634e2499b</td></tr></tbody></table>
+</section>
+</main>
+<footer class="wrap foot">
+  <p>The report describes the certificate chains and key exchange each endpoint offered on the date measured. Chains change; measure again before acting. This is not legal advice. Links to this report stop working seven days after delivery, and every input and result is deleted 30 days after the check was submitted.</p>
+</footer>
+</body>
+</html>

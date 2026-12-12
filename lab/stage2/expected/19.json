@@ -1,0 +1,38 @@
+{
+  "id": 19,
+  "about": "Hybrid server behind a filter: one name drops hellos larger than one segment, the other hellos offering a post-quantum group",
+  "kind": "S",
+  "gates": "stage2",
+  "status": "frozen",
+  "basis": "The lab's drop filters (lab.DropPolicy), chosen by name rather than port so the internet lab host serves them on 443. Also observed in process (lab TestStage2Findings).",
+  "probes": [
+    "P1",
+    "P4",
+    "P6-drop",
+    "P6-draft"
+  ],
+  "targets": [
+    {
+      "name": "split",
+      "host": "pki",
+      "port": 443,
+      "sni": "l16.lab.test",
+      "expect": {
+        "drop": "split",
+        "findings.has": "PQF,SPLIT",
+        "findings.not": "PQLOST"
+      }
+    },
+    {
+      "name": "pqdrop",
+      "host": "pki",
+      "port": 443,
+      "sni": "l17.lab.test",
+      "expect": {
+        "drop": "pq_lost",
+        "findings.has": "PQF,PQLOST",
+        "findings.not": "SPLIT"
+      }
+    }
+  ]
+}

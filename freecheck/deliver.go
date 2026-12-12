@@ -150,6 +150,9 @@ func (d *Deps) BuildReport(ctx context.Context, q *sql.Tx, checkID string) (*rep
 	}
 	rows.Close()
 	m.Regions, m.SourceAddrs = keys(regions), keys(srcs)
+	if err := q.QueryRowContext(ctx, `SELECT COALESCE(probe_set, '') FROM free_check WHERE id = $1`, checkID).Scan(&m.ProbeSet); err != nil {
+		return nil, err
+	}
 	m.ProbeVersion, m.GoVersion = strings.Join(keys(probeVersions), ", "), strings.Join(keys(goVersions), ", ")
 	if m.MeasuredFrom.IsZero() {
 		m.MeasuredFrom, m.MeasuredTo = r.GeneratedAt, r.GeneratedAt

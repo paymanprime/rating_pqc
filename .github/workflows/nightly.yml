@@ -16,7 +16,8 @@ env:
 jobs:
   # Stage 1: ten minutes of fuzzing on each parser the plan names (the
   # normaliser, the certificate-search answer, the transcript parser, the CSV
-  # writer), and 2,000 random hierarchies for the classifier.
+  # writer), and 2,000 random hierarchies for the classifier. Stage 2 adds the
+  # hello codec's parser (U-03).
   fuzz:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -48,7 +49,41 @@ jobs:
           ./pki/ctsearch FuzzParseIssuances
           ./probe/tlsprobe FuzzParseServerFlight
           ./report FuzzCSV
+          ./probe/hello FuzzRead
+          ./probe/record FuzzVerify
           LIST
+
+  # Stage 2: the static OpenSSL the prober image carries for V1(b) still
+  # cross-builds from its pinned, checksum-verified release, and the V1(b)
+  # harness agrees with it against an OpenSSL 3.6 server (the runner's own
+  # OpenSSL is too old for X25519MLKEM768).
+  openssl-static:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5"
+          cache: false
+      - name: Cross-build for arm64
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu file
+          scripts/build-openssl-static.sh aarch64 "$RUNNER_TEMP/openssl-arm64"
+          file "$RUNNER_TEMP/openssl-arm64" | tee /dev/stderr | grep -q "ARM aarch64.*statically linked"
+      - name: V1(b) harness against OpenSSL 3.6
+        run: |
+          scripts/build-openssl-static.sh x86_64 "$RUNNER_TEMP/openssl"
+          cd "$RUNNER_TEMP"
+          ./openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout key.pem -out cert.pem -days 1 -subj /CN=lab.test 2>/dev/null
+          ./openssl s_server -accept 127.0.0.1:4403 -cert cert.pem -key key.pem -tls1_3 -groups 'X25519MLKEM768/X25519:secp256r1:secp384r1' -www -quiet &
+          sleep 1
+          cd "$GITHUB_WORKSPACE"
+          PQR_OPENSSL="$RUNNER_TEMP/openssl" PQR_V1B_SERVER=127.0.0.1:4403 go test -run 'TestHarness' -v -count=1 ./internal/tools/v1b | tee /dev/stderr | grep -q -- "--- PASS: TestHarness"
 
   expiry:
     runs-on: ubuntu-24.04

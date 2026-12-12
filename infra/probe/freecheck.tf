@@ -6,6 +6,10 @@ locals {
   lab_domain   = "lab.${local.cfg.scanner_zone}"
   app_data_key = "arn:aws:kms:${local.app_region}:${local.app}:key/*"
 
+  # V1(b) runs from the release candidate's image while there is one (its
+  # mode is new in Stage 2), otherwise from production's.
+  v1b_on_production = lookup(var.images, "prober-candidate", "") == ""
+
   prober_env = {
     PQR_APP_REGION      = local.app_region
     PQR_RESULTS_BUCKET  = "pqr-results-${local.app}"
@@ -32,8 +36,14 @@ resource "aws_iam_role_policy" "prober" {
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
-      { Effect = "Allow", Action = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility", "sqs:GetQueueAttributes"], Resource = "arn:aws:sqs:*:${local.app}:probe-jobs.fifo" },
+      # Stage 2: the release candidate takes the panel's groups from its own queue.
+      { Effect = "Allow", Action = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility", "sqs:GetQueueAttributes"], Resource = ["arn:aws:sqs:*:${local.app}:probe-jobs.fifo", "arn:aws:sqs:*:${local.app}:probe-jobs-candidate.fifo"] },
       { Effect = "Allow", Action = "s3:PutObject", Resource = "arn:aws:s3:::pqr-results-${local.app}/results/*" },
+      # Stage 2: shadow results and handshake records; never read back (U-14).
+      { Effect = "Allow", Action = "s3:PutObject", Resource = ["arn:aws:s3:::pqr-results-${local.app}/results-shadow/*", "arn:aws:s3:::pqr-results-${local.app}/records/*"] },
+      { Effect = "Deny", Action = "s3:GetObject", Resource = "arn:aws:s3:::pqr-results-${local.app}/records/*" },
+      # Stage 2: V1(b)'s sampled hosts, written by the admin task.
+      { Effect = "Allow", Action = "s3:GetObject", Resource = "arn:aws:s3:::pqr-results-${local.app}/results-shadow/v1b-input/*" },
       { Effect = "Allow", Action = "s3:GetObject", Resource = "arn:aws:s3:::pqr-denylist-${local.app}/denylist/signed.json" },
       { Effect = "Allow", Action = ["kms:GenerateDataKey", "kms:Decrypt"], Resource = local.app_data_key, Condition = { "ForAnyValue:StringEquals" = { "kms:ResourceAliases" = "alias/app-data" } } },
       { Effect = "Allow", Action = "kms:GetPublicKey", Resource = local.app_data_key, Condition = { "ForAnyValue:StringEquals" = { "kms:ResourceAliases" = "alias/denylist-signing" } } },
@@ -48,6 +58,7 @@ module "prober_use1" {
   image         = lookup(var.images, "prober", "")
   task_role_arn = aws_iam_role.prober.arn
   env           = merge(local.prober_env, { PQR_PROBE_QUEUE_URL = "https://sqs.us-east-1.amazonaws.com/${local.app}/probe-jobs.fifo" })
+  v1b           = local.v1b_on_production
 
   providers = {
     aws = aws.use1
@@ -61,6 +72,51 @@ module "prober_usw2" {
   image         = lookup(var.images, "prober", "")
   task_role_arn = aws_iam_role.prober.arn
   env           = merge(local.prober_env, { PQR_PROBE_QUEUE_URL = "https://sqs.us-west-2.amazonaws.com/${local.app}/probe-jobs.fifo" })
+  v1b           = local.v1b_on_production
+
+  providers = {
+    aws = aws.usw2
+  }
+}
+
+# Stage 2: the release candidate for the regression panel (plan, "The
+# regression panel"), beside the production prober on every probe host so
+# both probe from the same address. It takes only the panel's shadow groups
+# from its own queue. It exists while images["prober-candidate"] is set
+# (infra/probe/pins.json): from the candidate freeze until the production
+# deploy.
+module "prober_candidate_use1" {
+  source        = "../modules/prober_service"
+  short         = "use1"
+  name          = "prober-candidate"
+  memory        = 512
+  cluster_arn   = module.use1.cluster_arn
+  image         = lookup(var.images, "prober-candidate", "")
+  task_role_arn = aws_iam_role.prober.arn
+  env = merge(local.prober_env, {
+    PQR_PROBE_QUEUE_URL = "https://sqs.us-east-1.amazonaws.com/${local.app}/probe-jobs-candidate.fifo"
+    PQR_HEALTH_ADDR     = "127.0.0.1:9101"
+  })
+  v1b = true
+
+  providers = {
+    aws = aws.use1
+  }
+}
+
+module "prober_candidate_usw2" {
+  source        = "../modules/prober_service"
+  short         = "usw2"
+  name          = "prober-candidate"
+  memory        = 512
+  cluster_arn   = module.usw2.cluster_arn
+  image         = lookup(var.images, "prober-candidate", "")
+  task_role_arn = aws_iam_role.prober.arn
+  env = merge(local.prober_env, {
+    PQR_PROBE_QUEUE_URL = "https://sqs.us-west-2.amazonaws.com/${local.app}/probe-jobs-candidate.fifo"
+    PQR_HEALTH_ADDR     = "127.0.0.1:9101"
+  })
+  v1b = true
 
   providers = {
     aws = aws.usw2

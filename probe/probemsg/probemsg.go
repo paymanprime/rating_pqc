@@ -14,12 +14,25 @@ import (
 	"regexp"
 	"time"
 
+	"github.com/paymanprime/rating_pqc/probe/codecprobe"
 	"github.com/paymanprime/rating_pqc/probe/ratelimit"
 	"github.com/paymanprime/rating_pqc/probe/tlsprobe"
 )
 
-// Version of the formats.
-const Version = 1
+// Versions of the formats. Version 2 (Stage 2 plan, Appendix "Probe job")
+// adds the codec probes, the record and shadow flags and the probe set; the
+// prober accepts both for one release, so groups in flight across a deploy
+// finish with the version they started with.
+const (
+	Version  = 2
+	Version1 = 1
+)
+
+// Probe sets: the free check's probes before and after R0.1.
+const (
+	ProbeSetR0  = "r0"   // P1a, P1b, P1c
+	ProbeSetR01 = "r0.1" // adds P4 and the drop and draft tests
+)
 
 // Group kinds.
 const (
@@ -52,6 +65,12 @@ type Group struct {
 	// anchor subject (hex), at which the fetcher stops chasing URLs.
 	Fetches      []Fetch  `json:"fetches,omitempty"`
 	StopSubjects []string `json:"stop_subjects,omitempty"`
+
+	// Version 2.
+	ProbeSet string   `json:"probe_set,omitempty"`
+	AfterP1  []string `json:"after_p1,omitempty"` // run for a target only if one of its P1 handshakes completed
+	Record   bool     `json:"record,omitempty"`   // keep P1a's bytes and handshake secrets
+	Shadow   bool     `json:"shadow,omitempty"`   // write to results-shadow/, never to reports
 }
 
 // Target is one name to probe at the group's address.
@@ -70,10 +89,32 @@ type Fetch struct {
 
 var hostRE = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
-// Validate checks a group before a probe host acts on it.
+// p1Probes are the Stage 1 probes, the only ones a version 1 group may list.
+var p1Probes = map[string]bool{"P1a": true, "P1b": true, "P1c": true}
+
+// MaxProbes bounds a target's probe list: P1a, P1b, P1c and the five codec probes.
+const MaxProbes = 8
+
+func knownProbe(v int, p string) bool {
+	if p1Probes[p] {
+		return true
+	}
+	return v >= Version && codecprobe.Known(p)
+}
+
+// Validate checks a group before a probe host acts on it. A group naming a
+// probe this version does not run is refused.
 func (g Group) Validate() error {
-	if g.V != Version {
+	if g.V != Version && g.V != Version1 {
 		return fmt.Errorf("probemsg: version %d", g.V)
+	}
+	if g.V == Version1 && (g.ProbeSet != "" || len(g.AfterP1) > 0 || g.Record || g.Shadow) {
+		return errors.New("probemsg: version 2 fields in a version 1 group")
+	}
+	for _, p := range g.AfterP1 {
+		if !knownProbe(g.V, p) || p1Probes[p] {
+			return fmt.Errorf("probemsg: after_p1 probe %q", p)
+		}
 	}
 	if g.CheckID == "" || g.GroupID <= 0 || g.Attempt < 1 || g.Deadline.IsZero() {
 		return errors.New("probemsg: missing identifiers or deadline")
@@ -94,11 +135,11 @@ func (g Group) Validate() error {
 			if !hostRE.MatchString(t.Host) || len(t.Host) > 253 {
 				return fmt.Errorf("probemsg: host %q", t.Host)
 			}
-			if len(t.Probes) == 0 || len(t.Probes) > 3 {
+			if len(t.Probes) == 0 || len(t.Probes) > MaxProbes {
 				return fmt.Errorf("probemsg: %d probes for %s", len(t.Probes), t.Host)
 			}
 			for _, p := range t.Probes {
-				if p != "P1a" && p != "P1b" && p != "P1c" {
+				if !knownProbe(g.V, p) {
 					return fmt.Errorf("probemsg: probe %q", p)
 				}
 			}
@@ -136,6 +177,8 @@ type Result struct {
 	DenylistSerial uint64 `json:"denylist_serial"`
 
 	Observations []Observation `json:"observations,omitempty"`
+	Codec        []CodecObs    `json:"codec,omitempty"` // version 2: one per hello sent
+	P2           []P2Result    `json:"p2,omitempty"`    // version 2: group enumeration, when asked for
 	Fetched      []Fetched     `json:"fetched,omitempty"`
 	// Certs holds every certificate once, keyed by hex SHA-256.
 	Certs map[string][]byte `json:"certs,omitempty"`
@@ -147,8 +190,21 @@ type Result struct {
 type Observation struct {
 	EndpointID int64 `json:"endpoint_id"`
 	tlsprobe.Result
-	Chain      []string `json:"chain,omitempty"`      // hex SHA-256 of each certificate, as sent
-	Transcript string   `json:"transcript,omitempty"` // object key
+	Chain        []string `json:"chain,omitempty"`         // hex SHA-256 of each certificate, as sent
+	Transcript   string   `json:"transcript,omitempty"`    // object key
+	RecordDigest string   `json:"record_digest,omitempty"` // version 2: the handshake record, when kept
+}
+
+// CodecObs is one codec hello (P4, P6, P2) and its answer.
+type CodecObs struct {
+	EndpointID int64 `json:"endpoint_id"`
+	codecprobe.Observation
+}
+
+// P2Result is group enumeration for one endpoint.
+type P2Result struct {
+	EndpointID int64                     `json:"endpoint_id"`
+	Groups     []codecprobe.GroupSupport `json:"groups"`
 }
 
 // Fetched is one issuer fetch.
@@ -159,15 +215,37 @@ type Fetched struct {
 	Error      string   `json:"error,omitempty"`
 }
 
-// Keys in the results bucket. Probe hosts may only write under results/;
-// S3 events are raised for results/groups/ only.
+// Keys in the results bucket. Probe hosts may only write under results/,
+// results-shadow/ and records/; S3 events are raised for results/groups/
+// only, so shadow results (the regression panel, V1(b)) never reach a report.
 func ResultKey(region, checkID string, groupID int64, attempt int) string {
 	return fmt.Sprintf("results/groups/%s/%s/%d-%d.json", region, checkID, groupID, attempt)
+}
+
+// ShadowPrefix holds shadow runs' results; the report renderer cannot read it.
+const ShadowPrefix = "results-shadow/"
+
+// ResultKeyFor is ResultKey, under results-shadow/ for a shadow group.
+func ResultKeyFor(g Group, region string) string {
+	k := ResultKey(region, g.CheckID, g.GroupID, g.Attempt)
+	if g.Shadow {
+		return ShadowPrefix + k[len("results/"):]
+	}
+	return k
 }
 
 // TranscriptKey is where one handshake's transcript goes.
 func TranscriptKey(checkID string, groupID int64, attempt int, endpointID int64, probe, addr string) string {
 	return fmt.Sprintf("results/transcripts/%s/%d-%d/%d-%s-%s.bin", checkID, groupID, attempt, endpointID, probe, addr)
+}
+
+// TranscriptKeyFor is TranscriptKey, under results-shadow/ for a shadow group.
+func TranscriptKeyFor(g Group, endpointID int64, probe string) string {
+	k := TranscriptKey(g.CheckID, g.GroupID, g.Attempt, endpointID, probe, g.Addr)
+	if g.Shadow {
+		return ShadowPrefix + k[len("results/"):]
+	}
+	return k
 }
 
 var resultKeyRE = regexp.MustCompile(`^results/groups/([a-z0-9-]+)/([0-9a-f-]{36})/([0-9]+)-([0-9]+)\.json$`)

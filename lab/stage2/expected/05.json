@@ -1,0 +1,28 @@
+{
+  "id": 5,
+  "about": "OpenSSL 3.5.5 (before the CVE-2026-2673 fix), group list 'DEFAULT:-X448'",
+  "kind": "C",
+  "gates": "stage2",
+  "status": "awaiting",
+  "basis": "Characterised 11 December 2026 against OpenSSL 3.5.5 s_server -groups 'DEFAULT:-X448', run by labrun locally; OpenSSL 3.6.5 s_client with H1's, H2's and H3's offers gave the same groups and retries. Awaiting C's sign-off and the first CI run. The defect flattens the default tuples, so the server never retries: H3 gets X25519 and H2 follows the client. The class is client-led, not 'prefers the hybrid' as the 10 December plan expected; the same setting on the fixed 3.6.5 gives 'retries for the hybrid'.",
+  "probes": [
+    "P1",
+    "P4",
+    "P6-drop",
+    "P6-draft",
+    "P2"
+  ],
+  "targets": [
+    {
+      "name": "",
+      "host": "lab05",
+      "port": 443,
+      "sni": "lab05.lab.test",
+      "expect": {
+        "p1a.group": "X25519MLKEM768",
+        "p4": "client-led",
+        "hello.P4-H3": "server_hello 1.3 X25519"
+      }
+    }
+  ]
+}

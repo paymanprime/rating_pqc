@@ -1,0 +1,22 @@
+{
+  "id": 34,
+  "about": "OpenSSH, sntrup761x25519-sha512 only",
+  "kind": "S",
+  "gates": "r1",
+  "status": "frozen",
+  "basis": "Built in Stage 2; its probe arrives in R1 (Stage 3), when this configuration joins the gate.",
+  "probes": [
+    "ssh"
+  ],
+  "targets": [
+    {
+      "name": "",
+      "host": "lab34",
+      "port": 22,
+      "sni": "lab34.lab.test",
+      "expect": {
+        "ssh.kex": "sntrup761x25519-sha512"
+      }
+    }
+  ]
+}

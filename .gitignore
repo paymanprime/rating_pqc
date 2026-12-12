@@ -17,3 +17,4 @@ deploy.tfvars.json
 .env.*
 /tmp/
 cmd/worker/kodata/
+cmd/prober/kodata/

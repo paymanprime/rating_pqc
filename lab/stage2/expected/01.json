@@ -1,0 +1,30 @@
+{
+  "id": 1,
+  "about": "OpenSSL 3.6, X25519 only",
+  "kind": "S",
+  "gates": "stage2",
+  "status": "frozen",
+  "basis": "An X25519-only server can negotiate no other group (s_server -groups X25519). Also observed locally on 3.6.5.",
+  "probes": [
+    "P1",
+    "P4",
+    "P6-drop",
+    "P6-draft",
+    "P2"
+  ],
+  "targets": [
+    {
+      "name": "",
+      "host": "lab01",
+      "port": 443,
+      "sni": "lab01.lab.test",
+      "expect": {
+        "p1a.outcome": "ok",
+        "p1a.group": "X25519",
+        "p4": "no-hybrid",
+        "p2.supported": "X25519",
+        "drop": "none"
+      }
+    }
+  ]
+}

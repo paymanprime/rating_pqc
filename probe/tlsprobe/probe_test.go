@@ -10,6 +10,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"errors"
+	"fmt"
 	"io"
 	"math/big"
 	"net"
@@ -20,6 +21,7 @@ import (
 	"time"
 
 	"github.com/paymanprime/rating_pqc/probe/guard"
+	"github.com/paymanprime/rating_pqc/probe/record"
 	"github.com/paymanprime/rating_pqc/probe/tlsconfig"
 )
 
@@ -234,4 +236,33 @@ func FuzzParseServerFlight(f *testing.F) {
 			t.Fatalf("alert %d", fl.Alert)
 		}
 	})
+}
+
+// TestRunRecorded: P1a's recorded handshake verifies offline with the group
+// the probe reports, and the hello is the same as an unrecorded run's.
+func TestRunRecorded(t *testing.T) {
+	ap := serve(t, tlsconfig.ServerConfig(func(*tls.ClientHelloInfo) (*tls.Certificate, error) { c := testCert(t); return &c, nil }))
+	r, c := open.RunRecorded(context.Background(), tlsconfig.P1a, Target{Addr: ap.Addr(), Port: ap.Port(), SNI: "probe.test"})
+	if r.Outcome != OK || c == nil {
+		t.Fatalf("%+v %v", r, c)
+	}
+	res, err := record.Verify(c.ToServer, c.ToClient, c.KeyLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Group != r.CurveID || !bytes.Equal(res.Leaf.Raw, r.Chain[0]) {
+		t.Fatalf("record proves group %04x, probe reported %04x", res.Group, r.CurveID)
+	}
+	plain := run(open, tlsconfig.P1a, ap)
+	if h1, err1 := tlsconfig.ParseClientHelloMessage(r.Out[5:]); err1 == nil {
+		if h2, err2 := tlsconfig.ParseClientHelloMessage(plain.Out[5:]); err2 != nil || fmt.Sprint(h1.SupportedGroups, h1.KeyShares) != fmt.Sprint(h2.SupportedGroups, h2.KeyShares) {
+			t.Errorf("recording changed the hello: %v %v", h1, h2)
+		}
+	}
+	// A TLS 1.2 handshake is not kept: the checker verifies TLS 1.3 only.
+	c12 := testCert(t)
+	ap12 := serve(t, &tls.Config{Certificates: []tls.Certificate{c12}, MaxVersion: tls.VersionTLS12})
+	if r, c := open.RunRecorded(context.Background(), tlsconfig.P1a, Target{Addr: ap12.Addr(), Port: ap12.Port(), SNI: "probe.test"}); r.Outcome != OK || c != nil {
+		t.Errorf("TLS 1.2: %s, capture %v", r.Outcome, c != nil)
+	}
 }

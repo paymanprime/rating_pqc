@@ -1,0 +1,30 @@
+{
+  "id": 12,
+  "about": "Caddy 2.11.9 built with Go 1.27.5, defaults",
+  "kind": "S",
+  "gates": "stage2",
+  "status": "frozen",
+  "basis": "Go 1.27's server prefers the hybrid and asks for it by retry (crypto/tls defaults). The set of hybrids P2 finds depends on Caddy's own default curve list, so it is characterised on the first run.",
+  "probes": [
+    "P1",
+    "P4",
+    "P6-drop",
+    "P6-draft",
+    "P2"
+  ],
+  "characterise": [
+    "p2.supported"
+  ],
+  "targets": [
+    {
+      "name": "",
+      "host": "lab12",
+      "port": 443,
+      "sni": "lab12.lab.test",
+      "expect": {
+        "p1a.group": "X25519MLKEM768",
+        "p4": "retries-for-hybrid"
+      }
+    }
+  ]
+}

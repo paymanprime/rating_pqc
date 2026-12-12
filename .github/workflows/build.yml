@@ -66,6 +66,11 @@ jobs:
       - name: Typst for the worker image (pinned, checksum-verified)
         run: scripts/fetch-typst.sh aarch64 cmd/worker/kodata/typst
 
+      - name: OpenSSL 3.6 for the prober image's V1(b) mode (static, checksum-verified)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu file
+          scripts/build-openssl-static.sh aarch64 cmd/prober/kodata/openssl
+
       - name: Build, push, SBOM and sign
         env:
           REGISTRY: ${{ steps.acct.outputs.app }}.dkr.ecr.us-east-1.amazonaws.com

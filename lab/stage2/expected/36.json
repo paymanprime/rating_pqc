@@ -1,0 +1,22 @@
+{
+  "id": 36,
+  "about": "Postfix with OpenSSL 3.5, defaults",
+  "kind": "S",
+  "gates": "r1",
+  "status": "frozen",
+  "basis": "Built in Stage 2; its probe arrives in R1 (Stage 3), when this configuration joins the gate.",
+  "probes": [
+    "smtp"
+  ],
+  "targets": [
+    {
+      "name": "",
+      "host": "lab36",
+      "port": 25,
+      "sni": "lab36.lab.test",
+      "expect": {
+        "smtp.group": "X25519MLKEM768"
+      }
+    }
+  ]
+}

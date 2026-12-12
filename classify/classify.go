@@ -25,7 +25,7 @@ import (
 
 // Version names the classifier's definitions and code. It is stored with every
 // check, and a change to the definitions or wording changes it.
-const Version = "classify-1.0.0"
+const Version = "classify-1.1.0"
 
 // Rule is a dated rule about CA keys. It is data, so more than one can exist.
 type Rule struct {

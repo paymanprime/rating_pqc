@@ -182,6 +182,10 @@ const (
 	FlagAllowlist = "preview_allowlist"
 	FlagHold      = "hold_reports"
 	FlagLab       = "lab_rootstore"
+	// FlagProbeSetR01 adds P4 and the drop and draft tests to new checks
+	// (Stage 2 plan, "Release"). Off returns to Stage 1's probe set within a
+	// minute; a check keeps the probe set it started with.
+	FlagProbeSetR01 = "probe_set_r01"
 )
 
 // Flag reads a flag's value into v.
@@ -295,6 +299,9 @@ type NewCheck struct {
 	Source      netip.Addr
 	Lines       []normalise.Line
 	Lab         bool
+	// ProbeSet fixes a lab check's probe set at creation, whatever
+	// probe_set_r01 says (the load test, U-10). Empty: from the flag.
+	ProbeSet string
 }
 
 // Created is what the web application needs after a submission.
@@ -336,9 +343,16 @@ func (d *Deps) Create(ctx context.Context, nc NewCheck, send func(c Created) err
 				}
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO free_check (id, email, email_domain, source_net, state, verify_hash, status_hash, lab)
-			VALUES ($1, $2, $3, $4, 'submitted', $5, $6, $7)`,
-			id, nc.Email, nc.EmailDomain, SourceNet(nc.Source).String(), Hash(c.VerifyToken), Hash(c.StatusToken), nc.Lab); err != nil {
+		var probeSet *string
+		if nc.ProbeSet != "" {
+			if !nc.Lab || (nc.ProbeSet != probemsg.ProbeSetR0 && nc.ProbeSet != probemsg.ProbeSetR01) {
+				return fmt.Errorf("probe set %q: only a lab check may name one, and only r0 or r0.1", nc.ProbeSet)
+			}
+			probeSet = &nc.ProbeSet
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO free_check (id, email, email_domain, source_net, state, verify_hash, status_hash, lab, probe_set)
+			VALUES ($1, $2, $3, $4, 'submitted', $5, $6, $7, $8)`,
+			id, nc.Email, nc.EmailDomain, SourceNet(nc.Source).String(), Hash(c.VerifyToken), Hash(c.StatusToken), nc.Lab, probeSet); err != nil {
 			return err
 		}
 		for _, l := range nc.Lines {

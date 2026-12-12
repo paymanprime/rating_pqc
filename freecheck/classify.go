@@ -147,6 +147,10 @@ func (d *Deps) classify(ctx context.Context, tx *sql.Tx, j jobq.Job) error {
 	if err != nil {
 		return err
 	}
+	codec, err := loadCodec(ctx, tx, a.CheckID)
+	if err != nil {
+		return err
+	}
 	results := map[int64]classify.EndpointResult{}
 	var fetches []probemsg.Fetch
 	for _, e := range eps {
@@ -154,7 +158,7 @@ func (d *Deps) classify(ctx context.Context, tx *sql.Tx, j jobq.Job) error {
 			continue
 		}
 		in := classify.EndpointInput{Host: e.host, Now: now, Anchors: anchors, Edge: e.edge.String,
-			CTIssuerSPKI: e.ctSPKI, CTIssuerClass: e.ctClass.String}
+			CTIssuerSPKI: e.ctSPKI, CTIssuerClass: e.ctClass.String, Codec: codec[e.id]}
 		for _, h := range e.fetched {
 			if c := certs[string(h)]; c != nil && len(in.Fetched) < classify.MaxFetches {
 				in.Fetched = append(in.Fetched, c)
@@ -186,7 +190,7 @@ func (d *Deps) classify(ctx context.Context, tx *sql.Tx, j jobq.Job) error {
 		if len(fetches) > probemsg.MaxFetches {
 			fetches = fetches[:probemsg.MaxFetches]
 		}
-		if _, err := d.newGroup(ctx, tx, a.CheckID, probemsg.KindFetch, "", false, nil, fetches, stop, d.Regions[0], 1, 0); err != nil {
+		if _, err := d.newGroup(ctx, tx, a.CheckID, probemsg.KindFetch, "", false, groupMessage{Fetches: fetches, StopSubjects: stop}, d.Regions[0], 1, 0); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `UPDATE free_check SET fetch_round = 1 WHERE id = $1`, a.CheckID)
@@ -251,6 +255,30 @@ func (d *Deps) loadEvidence(ctx context.Context, tx *sql.Tx, checkID string) ([]
 	rows.Close()
 	certs, err := d.loadCerts(ctx, tx, hashes)
 	return eps, obs, certs, err
+}
+
+// loadCodec reads a check's codec hellos (R0.1) for the classifier.
+func loadCodec(ctx context.Context, tx *sql.Tx, checkID string) (map[int64][]classify.CodecObs, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT o.endpoint_id, o.region, o.attempt, o.probe, o.outcome, COALESCE(o.lost, ''), COALESCE(o.kind, ''),
+			COALESCE(o.tls_version, 0), COALESCE(o.suite, 0), COALESCE(o.grp, 0), COALESCE(o.share_len, 0), COALESCE(o.alert, 0), COALESCE(o.downgrade, false)
+		FROM codec_observation o JOIN endpoint e ON e.id = o.endpoint_id WHERE e.check_id = $1 ORDER BY o.id`, checkID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64][]classify.CodecObs{}
+	for rows.Next() {
+		var id int64
+		var c classify.CodecObs
+		var version, suite, grp int
+		o := &c.Obs
+		if err := rows.Scan(&id, &c.Region, &c.Attempt, &o.Probe, &o.Outcome, &o.Lost, &o.Kind, &version, &suite, &grp, &o.ShareLen, &o.Alert, &o.Downgrade); err != nil {
+			return nil, err
+		}
+		o.Version, o.Suite, o.Group = uint16(version), uint16(suite), uint16(grp)
+		out[id] = append(out[id], c)
+	}
+	return out, rows.Err()
 }
 
 // pathsJSON is the endpoint.paths column: for every distinct chain served,
@@ -325,9 +353,13 @@ func writeResult(ctx context.Context, tx *sql.Tx, id int64, res classify.Endpoin
 			}
 		}
 	}
+	var p4, drop, draft any
+	if res.Stage2.Ran {
+		p4, drop, draft = string(res.Stage2.Policy), string(res.Stage2.Drop), res.Stage2.Draft
+	}
 	if _, err := tx.ExecContext(ctx, `UPDATE endpoint SET class = $2, status = $3, basis = $4, paths = $5, e_reason = $6, review_reason = $7,
-			not_measured_reason = COALESCE($8, not_measured_reason) WHERE id = $1`,
-		id, class, res.Status, basis, nullBytes(paths), eReason, review, notMeasured); err != nil {
+			not_measured_reason = COALESCE($8, not_measured_reason), p4_class = $9, drop_finding = $10, draft = $11 WHERE id = $1`,
+		id, class, res.Status, basis, nullBytes(paths), eReason, review, notMeasured, p4, drop, draft); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM finding WHERE endpoint_id = $1`, id); err != nil {

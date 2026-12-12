@@ -1,0 +1,12 @@
+{
+  "P2-0100": {"bytes": 185, "offer": {"versions": [772], "groups": [256], "shares": []}},
+  "P2-11EC": {"bytes": 185, "offer": {"versions": [772], "groups": [4588], "shares": []}},
+  "P2-11EC-share": {"bytes": 1405, "offer": {"versions": [772], "groups": [4588], "shares": [4588]}},
+  "P4-H1": {"bytes": 2048, "offer": {"versions": [772], "groups": [4588, 29], "shares": [4588, 29], "pad_to": 2048}},
+  "P4-H2": {"bytes": 1443, "offer": {"versions": [772], "groups": [29, 4588], "shares": [29, 4588]}},
+  "P4-H3": {"bytes": 223, "offer": {"versions": [772], "groups": [4588, 29], "shares": [29]}},
+  "P4-H4": {"bytes": 185, "offer": {"versions": [772], "groups": [4588], "shares": []}},
+  "P6-LC": {"bytes": 2048, "offer": {"versions": [772, 771], "groups": [29, 23, 24], "shares": [29], "pad_to": 2048}},
+  "P6-draft": {"bytes": 1405, "offer": {"versions": [772], "groups": [25497], "shares": [25497]}},
+  "P6-t12": {"bytes": 191, "offer": {"versions": [771], "groups": [29, 23, 24], "shares": []}}
+}

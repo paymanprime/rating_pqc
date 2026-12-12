@@ -17,13 +17,22 @@
 <p>For a certificate valid past the cutoff, the class is decided on the paths that will still be valid on 15 March: a clean path through an intermediate that expires in February does not help. An endpoint whose paths cannot be enumerated within our bounds (eight certificates a path, 256 paths) is marked under review and checked by a person.</p>
 
 <h2>Key exchange</h2>
-<p>Each endpoint gets three hellos: a browser-like one offering X25519MLKEM768, X25519, P-256 and P-384; a CNSA-level one offering only SecP384r1MLKEM1024; and a classical control. Findings name hybrid post-quantum key exchange, CNSA-level support, classical-only servers, and servers that drop the larger post-quantum hello while answering the classical one.</p>
+<p>Each endpoint gets three complete handshakes: a browser-like one offering X25519MLKEM768, X25519, P-256 and P-384; a CNSA-level one offering only SecP384r1MLKEM1024; and a classical control offering X25519, P-256 and P-384. Findings name hybrid post-quantum key exchange, CNSA-level support, classical-only servers, and servers that drop the larger post-quantum hello while answering the classical one.</p>
+{{if .R01}}<p>If one of those handshakes completes, the endpoint gets six more connections. Each sends one ClientHello and closes the connection after the server's first reply; none completes a handshake or sends application data. Together they show the server's key-exchange policy (which of six policies it follows, or none we can name), whether a large hello is lost on the way, and whether the server still accepts the obsolete draft hybrid. Every hello offers TLS 1.3 only, except the large classical one, which offers TLS 1.3 and 1.2 as the classical control does.</p>
+<table class="hellos">
+  <thead><tr><th scope="col">Hello</th><th scope="col">Question</th><th scope="col">Groups offered</th><th scope="col">Key shares</th><th scope="col">Bytes</th></tr></thead>
+  <tbody>
+  {{range .Hellos}}<tr><td><code>{{.Name}}</code></td><td>{{.Purpose}}</td><td>{{.Groups}}</td><td>{{.Shares}}</td><td>{{if .Fixed}}{{.Fixed}}{{else}}{{.Base}} + length of the name{{end}}</td></tr>
+  {{end}}</tbody>
+</table>
+<p>A large hello is reported as lost only if it goes unanswered from both of our regions while the small classical hello is answered. We describe what we observed; a finding never says a server is vulnerable or non-compliant.</p>{{end}}
 
 <h2>How we scan</h2>
 <ul>
   <li>Only after the requester confirms from a link sent to a work email address.</li>
   <li>From published addresses that identify us in reverse DNS and on port 443, with a page explaining what we do and how to opt out.</li>
-  <li>At most one new connection a second to any site, ten a second to any address (fifty for published CDN ranges), and only complete TLS handshakes: no application data, no login attempts, no vulnerability tests.</li>
+  {{if .R01}}<li>At most one new connection a second to any site, ten a second to any address (fifty for published CDN ranges), and only TLS handshakes, some closed after the server's first reply: no application data, no login attempts, no vulnerability tests. At most nine connections to an endpoint, eighteen if each is retried once from our other region.</li>
+  {{else}}<li>At most one new connection a second to any site, ten a second to any address (fifty for published CDN ranges), and only complete TLS handshakes: no application data, no login attempts, no vulnerability tests.</li>{{end}}
   <li>Never to private or reserved addresses, and never to names or networks that have opted out.</li>
 </ul>
 

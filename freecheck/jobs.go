@@ -17,6 +17,7 @@ import (
 
 	"github.com/paymanprime/rating_pqc/discovery"
 	"github.com/paymanprime/rating_pqc/internal/jobq"
+	"github.com/paymanprime/rating_pqc/probe/codecprobe"
 	"github.com/paymanprime/rating_pqc/probe/probemsg"
 )
 
@@ -51,6 +52,7 @@ func (d *Deps) Register(q *jobq.Queue) {
 		KindPurge:         {Handler: d.purge, Timeout: 10 * time.Minute},
 		KindApology:       {Handler: d.apology, Timeout: time.Minute},
 		KindCanary:        {Handler: d.canary, Timeout: time.Minute, MaxAttempts: 2},
+		KindCheckRecord:   {Handler: d.checkRecord, Timeout: time.Minute},
 	}
 	q.OnDiscard = d.onDiscard
 }
@@ -309,7 +311,12 @@ func (d *Deps) planProbes(ctx context.Context, tx *sql.Tx, j jobq.Job) error {
 		}
 	}
 	// One group per address: P1a, P1b and P1c at an endpoint's first IPv4
-	// address, P1a at its second.
+	// address, P1a at its second. Under R0.1 the first address also gets P4
+	// and the drop and draft tests.
+	ps, err := d.probeSet(ctx, tx, a.CheckID)
+	if err != nil {
+		return err
+	}
 	set, _ := d.Ref.CDN(ctx)
 	groups := map[string][]probemsg.Target{}
 	for _, e := range keep {
@@ -318,6 +325,9 @@ func (d *Deps) planProbes(ctx context.Context, tx *sql.Tx, j jobq.Job) error {
 				break
 			}
 			probes := []string{"P1a", "P1b", "P1c"}
+			if ps == probemsg.ProbeSetR01 {
+				probes = r01Probes
+			}
 			if i == 1 {
 				probes = []string{"P1a"}
 			}
@@ -340,7 +350,11 @@ func (d *Deps) planProbes(ctx context.Context, tx *sql.Tx, j jobq.Job) error {
 			continue
 		}
 		cdn := set.Lookup(ap) != ""
-		if _, err := d.newGroup(ctx, tx, a.CheckID, probemsg.KindProbe, addr, cdn, groups[addr], nil, nil, d.regionFor(addr, ""), 1, 0); err != nil {
+		gm := groupMessage{Targets: groups[addr]}
+		if ps == probemsg.ProbeSetR01 {
+			gm.V, gm.ProbeSet, gm.AfterP1, gm.Record = probemsg.Version, ps, r01AfterP1, true
+		}
+		if _, err := d.newGroup(ctx, tx, a.CheckID, probemsg.KindProbe, addr, cdn, gm, d.regionFor(addr, ""), 1, 0); err != nil {
 			return err
 		}
 	}
@@ -375,12 +389,60 @@ type groupMessage struct {
 	Targets      []probemsg.Target `json:"targets,omitempty"`
 	Fetches      []probemsg.Fetch  `json:"fetches,omitempty"`
 	StopSubjects []string          `json:"stop_subjects,omitempty"`
+	// Version 2 (R0.1). V is 0 for a version 1 group: groups of checks on the
+	// R0 probe set stay version 1, so a prober not yet upgraded runs them.
+	V        int      `json:"v,omitempty"`
+	ProbeSet string   `json:"probe_set,omitempty"`
+	AfterP1  []string `json:"after_p1,omitempty"`
+	Record   bool     `json:"record,omitempty"`
+}
+
+// version is the probemsg version of a stored group.
+func (gm groupMessage) version() int {
+	if gm.V == 0 {
+		return probemsg.Version1
+	}
+	return gm.V
+}
+
+// withTargets copies the version 2 settings with other targets, for a retry.
+func (gm groupMessage) withTargets(t []probemsg.Target) groupMessage {
+	return groupMessage{Targets: t, V: gm.V, ProbeSet: gm.ProbeSet, AfterP1: gm.AfterP1, Record: gm.Record}
+}
+
+// R0.1's free-check probes at an endpoint's first address, and the ones
+// that run only after a P1 handshake completed (Stage 2 plan, "Where each
+// probe runs"): nine connections per endpoint, eighteen with one retry each.
+var (
+	r01Probes  = []string{"P1a", "P1b", "P1c", codecprobe.JobP4, codecprobe.JobDrop, codecprobe.JobDraft}
+	r01AfterP1 = []string{codecprobe.JobP4, codecprobe.JobDrop, codecprobe.JobDraft}
+)
+
+// probeSet returns the check's probe set, fixing it from the flag on first use.
+func (d *Deps) probeSet(ctx context.Context, tx *sql.Tx, checkID string) (string, error) {
+	var ps sql.NullString
+	if err := tx.QueryRowContext(ctx, `SELECT probe_set FROM free_check WHERE id = $1`, checkID).Scan(&ps); err != nil {
+		return "", err
+	}
+	if ps.Valid {
+		return ps.String, nil
+	}
+	on, err := BoolFlag(ctx, tx, FlagProbeSetR01)
+	if err != nil {
+		return "", err
+	}
+	set := probemsg.ProbeSetR0
+	if on {
+		set = probemsg.ProbeSetR01
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE free_check SET probe_set = $2 WHERE id = $1`, checkID, set)
+	return set, err
 }
 
 // newGroup stores a group and queues its sending.
-func (d *Deps) newGroup(ctx context.Context, tx *sql.Tx, checkID, kind, addr string, cdn bool, targets []probemsg.Target,
-	fetches []probemsg.Fetch, stop []string, region string, attempt int, retryOf int64) (int64, error) {
-	msg, _ := json.Marshal(groupMessage{Targets: targets, Fetches: fetches, StopSubjects: stop})
+func (d *Deps) newGroup(ctx context.Context, tx *sql.Tx, checkID, kind, addr string, cdn bool, gm groupMessage,
+	region string, attempt int, retryOf int64) (int64, error) {
+	msg, _ := json.Marshal(gm)
 	var a, r any
 	if addr != "" {
 		a = addr
@@ -429,7 +491,8 @@ func (d *Deps) sendGroup(ctx context.Context, tx *sql.Tx, j jobq.Job) error {
 	if err := json.Unmarshal(msg, &gm); err != nil {
 		return jobq.Permanent(err)
 	}
-	g.V, g.GroupID, g.Targets, g.Fetches, g.StopSubjects = probemsg.Version, a.GroupID, gm.Targets, gm.Fetches, gm.StopSubjects
+	g.V, g.GroupID, g.Targets, g.Fetches, g.StopSubjects = gm.version(), a.GroupID, gm.Targets, gm.Fetches, gm.StopSubjects
+	g.ProbeSet, g.AfterP1, g.Record = gm.ProbeSet, gm.AfterP1, gm.Record
 	if addr.Valid {
 		g.Addr, g.Port = addr.String, 443
 	}

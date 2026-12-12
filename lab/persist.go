@@ -94,7 +94,7 @@ func Load(path string, now time.Time) (*PKI, error) {
 		if !ok {
 			return nil, errors.New("lab: saved key is not a signer")
 		}
-		c := Case{ID: sc.ID, Host: sc.Host, About: m.About, Want: m.Want, WantFindings: m.Findings, NotFindings: m.Not, Key: signer, MaxVersion: sc.MaxVersion}
+		c := Case{ID: sc.ID, Host: sc.Host, About: m.About, Want: m.Want, WantFindings: m.Findings, NotFindings: m.Not, Key: signer, MaxVersion: sc.MaxVersion, Drop: dropFor(sc.ID)}
 		for _, d := range sc.Chain {
 			x, err := x509.ParseCertificate(d)
 			if err != nil {

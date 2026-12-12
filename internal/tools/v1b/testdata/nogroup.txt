@@ -1,0 +1,120 @@
+Connecting to 127.0.0.1
+CONNECTED(00000003)
+>>> TLS 1.0, RecordHeader [length 0005]
+    16 03 01 05 ad
+>>> TLS 1.3, Handshake [length 05ad], ClientHello
+    01 00 05 a9 03 03 80 9e 8c 40 ca a5 f8 03 bb 30
+    ca 00 80 7a c0 4b c7 82 6e 58 0a ce d9 8a a1 a3
+    08 23 1a fe 62 57 20 a6 c9 f8 8b a9 d9 00 f6 c4
+    c8 22 86 52 6e 8c ee 3c 5e d0 4e e7 8d 42 b1 49
+    a3 2a 30 ab 89 ec df 00 06 13 02 13 03 13 01 01
+    00 05 5a 00 00 00 0d 00 0b 00 00 08 6c 61 62 2e
+    74 65 73 74 00 0b 00 02 01 00 00 0a 00 0a 00 08
+    11 ec 00 1d 00 17 00 18 00 23 00 00 00 16 00 00
+    00 17 00 00 00 0d 00 2a 00 28 09 05 09 06 09 04
+    04 03 05 03 06 03 08 07 08 08 08 1a 08 1b 08 1c
+    08 09 08 0a 08 0b 08 04 08 05 08 06 04 01 05 01
+    06 01 00 2b 00 03 02 03 04 00 2d 00 02 01 01 00
+    33 04 ea 04 e8 11 ec 04 c0 80 84 80 b9 31 b0 1a
+    c5 79 de 52 99 0e c7 45 10 c9 21 38 11 00 fb 54
+    c0 8e 41 ba e2 db 99 77 94 2b f9 7b be cd f4 68
+    a4 eb 4b b3 98 bc 99 ea b7 33 ab 93 a2 d5 b1 8c
+    11 7e 28 13 80 e6 f4 72 21 99 a5 47 54 47 d4 e9
+    82 d3 98 6e 5e b6 28 28 e2 36 df 77 8b 4b 0b 9c
+    d6 dc 32 0e 32 4e 16 8b 30 79 f9 51 54 d1 99 82
+    8b 32 4f 0b 2f 7e e7 19 46 ec 08 56 59 04 ed 30
+    98 2c 40 2b af 60 ca 79 9a 1f e3 92 60 a4 d1 83
+    e3 4a 85 eb 46 1e ef 9c 26 49 44 59 64 85 ad a7
+    ec 6d bc a7 74 04 f9 a9 27 4c 60 8a 4b 95 7e 8c
+    b4 21 8a 1a 22 92 14 16 2a 65 3c 77 c5 92 0b c1
+    fb 72 21 aa f0 b5 d1 c6 6c c4 17 65 57 35 31 86
+    81 2b 93 29 52 5d db 39 fe 47 a8 f2 dc a0 52 97
+    25 f3 f7 9c 8f a6 c7 0e 42 08 47 9a 11 74 61 85
+    53 49 62 12 d0 0f c3 f6 27 19 2b 82 c9 3b b6 b9
+    6c a6 cd 09 4d df 0a 17 50 6b 8a cc 10 7f 44 91
+    20 b6 14 26 c7 73 45 bb f2 44 85 80 ba 32 b6 ad
+    01 54 ac a6 6c aa 6e c8 16 10 e7 60 9f fb 2a c8
+    b2 c1 b4 72 30 9c 86 be 9b 5c cc f8 b3 a9 c4 97
+    b0 5d 74 79 5c c2 6a 70 55 31 c1 d7 46 68 18 3b
+    92 65 51 fb 15 8d f2 cc 05 13 79 66 ae e6 89 e6
+    2c c3 a2 67 5f fc 15 1a 6d 37 ae c4 86 28 92 2c
+    16 6f c3 05 d4 8c b3 dc a9 c3 a2 45 67 47 43 03
+    e6 19 27 90 e6 73 83 29 c7 b7 84 6d ce 18 30 0c
+    d9 13 1a 20 26 40 d4 0b 53 d5 46 09 ba 7c 2c e8
+    aa 11 76 06 77 90 4f c1 94 39 97 01 bb 96 30 6b
+    c4 b8 b9 36 a9 6c 4a 3a 76 e0 6b 46 8b 59 ce 08
+    84 2d 76 9a 6a 3a 48 2e e0 11 6e cc 27 ad 6e 4c
+    34 d9 38 31 f6 39 2d 28 b5 a6 6d 05 3d 66 57 98
+    4f 3a cc 40 51 56 2b e8 07 6e 80 09 d8 a5 00 65
+    42 4e 2d e0 20 d1 95 19 00 96 11 1d 39 36 44 60
+    ab 72 ea 41 d6 e2 91 50 47 6c 3a 83 c0 bd c7 0b
+    90 90 20 61 2a 7b 53 f0 3e 7e 44 3f b0 60 51 b9
+    f6 9d 05 65 20 90 03 0c 56 dc 87 40 04 37 9e b0
+    24 11 21 a4 22 2c b4 fa 57 70 f1 f4 4a 55 58 bf
+    e3 ac 65 54 39 c0 18 67 50 2a 41 cb 04 a0 23 e9
+    52 2a 80 a6 0f aa 43 c1 65 42 2c ae 52 c2 b9 00
+    98 29 85 04 b1 f5 61 be d1 99 5f e8 55 54 d3 b3
+    f6 20 62 10 08 1c 74 a7 0b bf b7 35 25 c5 06 aa
+    34 17 20 d1 bf 7f cb 9e 7b 67 71 80 53 2d cc 98
+    37 1b 93 66 2f f4 aa d0 61 b3 b1 13 34 c3 6a 67
+    da 65 89 f5 f1 c4 75 61 4c 8f 15 a7 6f 6a 2e 19
+    26 b9 b1 03 9a aa a3 9c d0 ba 96 a3 65 8b c1 74
+    44 0a 29 8a 28 4a 5d 7c 3c 6d 48 b4 2a af f8 16
+    08 d4 2a 5a 08 4a 9f c5 a1 c1 99 c4 4b d3 47 d3
+    b5 28 b8 1b 5c e7 93 9d 12 97 66 bd 31 48 db a3
+    0d ae 17 2e d3 13 cc 97 aa 6a 02 f5 6b 5c 60 7b
+    1d dc 79 4c 0b 79 ba 60 1d 51 15 7a b0 85 5b c4
+    71 ae d4 6a 91 64 98 8e 10 29 08 dd 8c 87 5c 46
+    56 14 41 91 6c d4 16 0c b0 4e 4b 00 85 9a 74 4a
+    64 67 7c c3 a5 0a c3 c7 12 85 c5 7a 76 14 1d ee
+    a3 7c aa da 0d 1b 64 0b 87 44 84 7d ec 71 6d d0
+    cd 9d b1 7a 17 30 43 a5 d5 a6 9a 13 61 ef a9 1b
+    61 84 b7 e5 cb c5 69 69 12 59 86 32 61 d8 bb 32
+    89 22 27 b6 6e 19 e1 77 74 f8 b9 1d a3 61 a2 10
+    95 b7 dc 37 fe fc cb f2 80 30 05 a8 51 ed 03 90
+    d6 e9 8f bf 59 b9 cc 32 94 3e c5 64 29 e0 8a 57
+    33 4e 8d 50 5d 81 56 6b 00 c6 63 08 f1 ac 76 17
+    67 25 f3 1e ac 6a 62 97 fc 44 3f ea 4f 2f 47 5d
+    8d d6 0a a4 86 7b 10 52 78 72 10 8e 15 1c 66 dc
+    33 3f 45 89 77 33 d3 54 37 3c 32 1e 90 c2 6d b3
+    53 40 15 13 00 78 59 27 8c 8f 4e 18 62 4d 92 37
+    ff 00 af fe c2 64 a1 e8 ce a6 43 b8 f4 f6 44 46
+    a0 a4 e4 f7 77 6b 0b cb 0c 0a 0b 5e 7a 6d a8 4b
+    3c cf b2 b5 74 b0 6e e6 a8 40 4e ba 76 b8 1a 30
+    59 85 50 b7 73 0f b2 3a c6 24 9a 3e 0e 6a 23 77
+    61 5c e1 04 15 ee e5 16 69 a1 50 55 33 b1 a9 eb
+    26 f0 30 42 43 2b 81 c1 68 78 b9 a4 26 de a0 51
+    ae aa b1 f1 d3 a5 8f 53 54 c5 30 99 67 d1 18 27
+    c8 63 7c 51 39 8b 09 56 b9 81 be ef 39 4d f7 53
+    0f cc 75 b1 19 15 40 cc 81 1a 45 e3 6c 97 59 95
+    6e dc 67 2a e8 a3 cd a8 0c 98 5d 87 55 13 33 3a
+    ac 41 7d e2 d5 f4 5e 09 8c 02 7c e1 99 b5 9f ec
+    21 ff da 06 bc 15 a9 e4 ed 30 80 1e a7 9e 4f 70
+    3a aa 19 d2 55 0f ff 94 d3 18 69 12 b6 8b 1b 22
+    fd 73 ad bb 31 4f ef a0 3f 00 1d 00 20 d9 d0 8e
+    11 42 40 a5 ae 23 da ad 3e 40 cb 6b 42 f4 23 0f
+    ef fb 1e 18 55 2b 30 5f 14 36 df ac 4e
+<<< TLS 1.2, RecordHeader [length 0005]
+    15 03 03 00 02
+<<< TLS 1.3, Alert [length 0002], fatal handshake_failure
+    02 28
+807BE8D7307F0000:error:0A000410:SSL routines:ssl3_read_bytes:ssl/tls alert handshake failure:ssl/record/rec_layer_s3.c:918:SSL alert number 40
+---
+no peer certificate available
+---
+No client certificate CA names sent
+Negotiated TLS1.3 group: <NULL>
+---
+SSL handshake has read 7 bytes and written 1458 bytes
+Verification: OK
+---
+New, (NONE), Cipher is (NONE)
+Protocol: TLSv1.3
+This TLS version forbids renegotiation.
+Compression: NONE
+Expansion: NONE
+No ALPN negotiated
+Early data was not sent
+Verify return code: 0 (ok)
+---
+807BE8D7307F0000:error:0A000197:SSL routines:SSL_shutdown:shutdown while in init:ssl/ssl_lib.c:2804:

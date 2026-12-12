@@ -1,0 +1,22 @@
+{
+  "id": 38,
+  "about": "Zone signed with algorithm 13",
+  "kind": "S",
+  "gates": "r1",
+  "status": "frozen",
+  "basis": "Built in Stage 2; its probe arrives in R1 (Stage 3), when this configuration joins the gate.",
+  "probes": [
+    "dnssec"
+  ],
+  "targets": [
+    {
+      "name": "",
+      "host": "lab38",
+      "port": 53,
+      "sni": "lab38.lab.test",
+      "expect": {
+        "dnssec.algorithms": "13"
+      }
+    }
+  ]
+}

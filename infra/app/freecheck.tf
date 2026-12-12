@@ -80,6 +80,76 @@ resource "aws_sqs_queue_policy" "probe_jobs" {
   })
 }
 
+# Stage 2: a Cloudflare API token with Radar read access, for V1(b)'s
+# cross-check ("admin v1b radar"). M sets its value (manual steps); only the
+# admin task may read it.
+resource "aws_secretsmanager_secret" "radar" {
+  name       = "radar-api-token"
+  kms_key_id = aws_kms_key.app_data.arn
+}
+
+resource "aws_secretsmanager_secret_policy" "radar" {
+  secret_arn = aws_secretsmanager_secret.radar.arn
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid       = "OnlyAdminReads"
+      Effect    = "Deny"
+      Principal = "*"
+      Action    = "secretsmanager:GetSecretValue"
+      Resource  = "*"
+      Condition = { ArnNotLike = { "aws:PrincipalArn" = [aws_iam_role.freecheck["admin"].arn] } }
+    }]
+  })
+}
+
+# Stage 2: the release candidate's queue per probe region, for the
+# regression panel's A/B runs. Only the admin task sends to it.
+resource "aws_sqs_queue" "probe_jobs_candidate_dlq" {
+  for_each                  = local.probe_regs
+  provider                  = aws.probe_region[each.key]
+  name                      = "probe-jobs-candidate-dlq.fifo"
+  fifo_queue                = true
+  sqs_managed_sse_enabled   = true
+  message_retention_seconds = 1209600
+}
+
+resource "aws_sqs_queue" "probe_jobs_candidate" {
+  for_each                   = local.probe_regs
+  provider                   = aws.probe_region[each.key]
+  name                       = "probe-jobs-candidate.fifo"
+  fifo_queue                 = true
+  deduplication_scope        = "messageGroup"
+  fifo_throughput_limit      = "perMessageGroupId"
+  sqs_managed_sse_enabled    = true
+  visibility_timeout_seconds = 300
+  message_retention_seconds  = 3600
+
+  redrive_policy = jsonencode({
+    deadLetterTargetArn = aws_sqs_queue.probe_jobs_candidate_dlq[each.key].arn
+    maxReceiveCount     = 5
+  })
+}
+
+resource "aws_sqs_queue_policy" "probe_jobs_candidate" {
+  for_each  = local.probe_regs
+  provider  = aws.probe_region[each.key]
+  queue_url = aws_sqs_queue.probe_jobs_candidate[each.key].id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid       = "CandidateTakesGroups"
+      Effect    = "Allow"
+      Principal = { AWS = "arn:aws:iam::${local.probe}:root" }
+      Action    = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility", "sqs:GetQueueAttributes"]
+      Resource  = aws_sqs_queue.probe_jobs_candidate[each.key].arn
+      Condition = { ArnLike = { "aws:PrincipalArn" = [local.probe_prober_role] } }
+    }]
+  })
+}
+
 resource "aws_sqs_queue" "results_events_dlq" {
   name                      = "results-events-dlq"
   sqs_managed_sse_enabled   = true
@@ -296,12 +366,31 @@ locals {
       { Effect = "Allow", Action = "secretsmanager:GetSecretValue", Resource = aws_secretsmanager_secret.certspotter.arn },
       { Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"], Resource = "${module.reports_bucket.arn}/reports/*" },
       { Effect = "Allow", Action = ["s3:GetObject", "s3:DeleteObject"], Resource = "${module.results_bucket.arn}/results/*" },
+      # Stage 2: the checker job reads handshake records but never writes
+      # them; the report renderer may not read shadow results (U-14).
+      { Effect = "Allow", Action = "s3:GetObject", Resource = "${module.results_bucket.arn}/records/*" },
+      { Effect = "Deny", Action = ["s3:GetObject", "s3:PutObject"], Resource = "${module.results_bucket.arn}/results-shadow/*" },
+      { Effect = "Deny", Action = ["s3:PutObject", "s3:DeleteObject"], Resource = "${module.results_bucket.arn}/records/*" },
       { Effect = "Allow", Action = "s3:GetObject", Resource = ["${module.refdata_bucket.arn}/refdata/*", "${module.denylist_bucket.arn}/denylist/signed.json"] },
       { Effect = "Allow", Action = "kms:GetPublicKey", Resource = aws_kms_key.signing["denylist-signing"].arn },
       { Effect = "Allow", Action = "sqs:SendMessage", Resource = [for q in aws_sqs_queue.probe_jobs : q.arn] },
       { Effect = "Allow", Action = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility"], Resource = aws_sqs_queue.results_events.arn },
     ])
-    admin = local.fc_common
+    # Stage 2: the regression panel and V1(b) run as one-off admin tasks.
+    # They send shadow groups to the probe queues and read results-shadow/,
+    # which the worker (the report renderer) may not.
+    # Stage 1 probers take only version 1 groups, whose results land under
+    # results/groups/; the panel's first-use baseline reads those, and only
+    # under panel run IDs (internal/tools/panel.RunIDPrefix).
+    admin = concat(local.fc_common, [
+      { Effect = "Allow", Action = "sqs:SendMessage", Resource = concat([for q in aws_sqs_queue.probe_jobs : q.arn], [for q in aws_sqs_queue.probe_jobs_candidate : q.arn]) },
+      { Effect = "Allow", Action = "s3:GetObject", Resource = ["${module.results_bucket.arn}/results-shadow/*", "${module.results_bucket.arn}/results/groups/*/00000000-*"] },
+      # V1(b)'s sampled hosts for the probe hosts, the Radar results, and the
+      # tools' own working files (internal/tools/files).
+      { Effect = "Allow", Action = "s3:PutObject", Resource = ["${module.results_bucket.arn}/results-shadow/v1b-input/*", "${module.results_bucket.arn}/results-shadow/v1b/*/radar.json", "${module.results_bucket.arn}/results-shadow/admin/*"] },
+      { Effect = "Allow", Action = "secretsmanager:GetSecretValue", Resource = aws_secretsmanager_secret.radar.arn },
+      { Effect = "Allow", Action = "s3:ListBucket", Resource = module.results_bucket.arn, Condition = { StringLike = { "s3:prefix" = ["results-shadow/*", "results/groups/*/00000000-*"] } } },
+    ])
   }
 
   fc_tasks = {
@@ -327,9 +416,11 @@ locals {
     PQR_SES_CONFIG_SET        = aws_sesv2_configuration_set.reports.configuration_set_name
     PQR_METRICS_NAMESPACE     = "PQR/FreeCheck"
     PQR_PROBE_QUEUES          = jsonencode({ for k, q in aws_sqs_queue.probe_jobs : local.probe_regs[k] => q.url })
+    PQR_CANDIDATE_QUEUES      = jsonencode({ for k, q in aws_sqs_queue.probe_jobs_candidate : local.probe_regs[k] => q.url })
     PQR_PROBE_REGIONS         = join(",", values(local.probe_regs))
     PQR_RESULTS_EVENTS_QUEUE  = aws_sqs_queue.results_events.url
     PQR_CERTSPOTTER_SECRET_ID = aws_secretsmanager_secret.certspotter.arn
+    PQR_RADAR_SECRET_ID       = aws_secretsmanager_secret.radar.arn
     PQR_CT_PLAN               = "large"
     PQR_TYPST                 = "/var/run/ko/typst"
     PQR_LAB_ANCHORS_KEY       = "results/lab/anchors.pem"
@@ -645,6 +736,10 @@ locals {
     ct-budget-low         = { metric = "CTWholeDomainBudgetLeftPercent", stat = "Minimum", period = 300, periods = 1, threshold = 20, op = "LessThanThreshold", topic = "info", about = "Under 20% of this hour's whole-domain certificate-search budget left" }
     probe-retries         = { metric = "ProbeGroupsRetriedPercent", stat = "Maximum", period = 3600, periods = 1, threshold = 10, op = "GreaterThanThreshold", topic = "ops_same_day", about = "More than 10% of probe groups retried in an hour" }
     endpoint-review       = { metric = "EndpointsAwaitingReview", stat = "Maximum", period = 300, periods = 1, threshold = 0, op = "GreaterThanThreshold", topic = "review", about = "An endpoint is waiting for a person's review" }
+    # Stage 2: every handshake record is checked within the hour; a failure
+    # is a capture bug, or a server that misbehaves in a way worth knowing.
+    record-check-failed = { metric = "RecordCheckFailuresLastHour", stat = "Maximum", period = 300, periods = 1, threshold = 0, op = "GreaterThanThreshold", topic = "ops_same_day", about = "A handshake record failed the offline checker" }
+    records-unchecked   = { metric = "RecordsUncheckedAfterAnHour", stat = "Maximum", period = 300, periods = 2, threshold = 0, op = "GreaterThanThreshold", topic = "ops_same_day", about = "A handshake record was not checked within an hour" }
   }
 
   topics = { ops = aws_sns_topic.ops.arn, ops_same_day = aws_sns_topic.info.arn, info = aws_sns_topic.info.arn, review = aws_sns_topic.review.arn }
@@ -780,4 +875,39 @@ output "probe_job_queues" {
 
 output "admin_task_definition" {
   value = try(aws_ecs_task_definition.freecheck["admin"].arn, "")
+}
+
+# ---------------------------------------------------------------- Stage 2 dashboard
+
+# The distribution of P4 classes and drop findings across the last day's free
+# checks, and the record checker (Stage 2 plan, "Infrastructure and pipeline
+# changes", Dashboards). Panel and V1(b) results are release records in the
+# repository (docs/stage2/), not metrics.
+resource "aws_cloudwatch_dashboard" "probe_set" {
+  dashboard_name = "pqr-probe-set-r01"
+  dashboard_body = jsonencode({
+    widgets = [
+      {
+        type = "metric", x = 0, y = 0, width = 12, height = 6
+        properties = {
+          title   = "P4 classes, endpoints classified in the last day", region = local.primary, stat = "Maximum", period = 300, view = "timeSeries"
+          metrics = [for c in ["pq-required", "retries-for-hybrid", "prefers-hybrid", "client-led", "classical-first", "no-hybrid", "inconclusive"] : ["PQR/FreeCheck", "EndpointsLastDay.P4.${c}"]]
+        }
+      },
+      {
+        type = "metric", x = 12, y = 0, width = 12, height = 6
+        properties = {
+          title   = "Drop test, endpoints classified in the last day", region = local.primary, stat = "Maximum", period = 300, view = "timeSeries"
+          metrics = [for f in ["none", "split", "pq_lost", "inconclusive", "not_measured"] : ["PQR/FreeCheck", "EndpointsLastDay.Drop.${f}"]]
+        }
+      },
+      {
+        type = "metric", x = 0, y = 6, width = 12, height = 6
+        properties = {
+          title   = "Handshake records: failed and overdue checks", region = local.primary, stat = "Maximum", period = 300, view = "timeSeries"
+          metrics = [["PQR/FreeCheck", "RecordCheckFailuresLastHour"], ["PQR/FreeCheck", "RecordsUncheckedAfterAnHour"]]
+        }
+      },
+    ]
+  })
 }

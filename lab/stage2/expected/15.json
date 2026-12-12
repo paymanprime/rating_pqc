@@ -1,0 +1,27 @@
+{
+  "id": 15,
+  "about": "Go 1.27 server with GODEBUG=tlsmlkem=0",
+  "kind": "S",
+  "gates": "stage2",
+  "status": "frozen",
+  "basis": "tlsmlkem=0 removes X25519MLKEM768 from Go's defaults (crypto/tls defaults.go).",
+  "probes": [
+    "P1",
+    "P4",
+    "P6-drop",
+    "P6-draft",
+    "P2"
+  ],
+  "targets": [
+    {
+      "name": "",
+      "host": "lab15",
+      "port": 443,
+      "sni": "lab15.lab.test",
+      "expect": {
+        "p1a.group": "X25519",
+        "p4": "no-hybrid"
+      }
+    }
+  ]
+}

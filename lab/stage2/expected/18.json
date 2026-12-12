@@ -1,0 +1,29 @@
+{
+  "id": 18,
+  "about": "OpenSSL 3.6, MLKEM1024 only",
+  "kind": "S",
+  "gates": "stage2",
+  "status": "frozen",
+  "basis": "No group in common with P1a or P1c; P2 finds MLKEM1024 alone. Also observed locally on 3.6.5.",
+  "probes": [
+    "P1",
+    "P4",
+    "P6-drop",
+    "P6-draft",
+    "P2"
+  ],
+  "targets": [
+    {
+      "name": "",
+      "host": "lab18",
+      "port": 443,
+      "sni": "lab18.lab.test",
+      "expect": {
+        "p1a.outcome": "tls_alert:40",
+        "p1c.outcome": "tls_alert:40",
+        "status": "not_measured",
+        "p2.supported": "MLKEM1024"
+      }
+    }
+  ]
+}

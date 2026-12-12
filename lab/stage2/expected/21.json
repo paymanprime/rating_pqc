@@ -1,0 +1,23 @@
+{
+  "id": 21,
+  "about": "P-256 issuing CA; leaf valid past the cutoff",
+  "kind": "S",
+  "gates": "stage2",
+  "status": "frozen",
+  "basis": "Stage 1's lab PKI case L1, classified by Stage 1's classifier, unchanged.",
+  "probes": [
+    "chain"
+  ],
+  "targets": [
+    {
+      "name": "",
+      "host": "pki",
+      "port": 443,
+      "sni": "l1.lab.test",
+      "expect": {
+        "chain.class": "B",
+        "findings.has": "HYB"
+      }
+    }
+  ]
+}

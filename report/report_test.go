@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/paymanprime/rating_pqc/classify"
+	"github.com/paymanprime/rating_pqc/probe/policy"
 )
 
 // Hostile strings from T-14: HTML, Typst markup, a CSV formula and newlines.
@@ -211,4 +212,92 @@ func FuzzCSV(f *testing.F) {
 			}
 		}
 	})
+}
+
+// sampleR01 is the sample with a supplier on R0.1's probe set: every P4
+// class, the drop and draft findings, and the detail R0.1 adds to PQF, CLS
+// and HRR (U-11).
+func sampleR01() *Report {
+	r := sample()
+	r.Method.ProbeSet, r.Method.ProbeVersion = "r0.1", "prober-2.0.0"
+	pol := func(c policy.Class) FindingRow { return FormatFinding("POL", map[string]any{"class": string(c)}) }
+	a := func(host string, group string, f ...FindingRow) EndpointRow {
+		return EndpointRow{Host: host, Status: "measured", Class: "A", Headline: classify.Headline('A'), Wording: classify.Wording('A', ""),
+			CertExpiry: "2027-09-01", Group: group, Findings: f}
+	}
+	r.Suppliers = append(r.Suppliers, Supplier{Domain: "r01.example", Endpoints: []EndpointRow{
+		a("required.r01.example", "X25519MLKEM768", FormatFinding("HYB", map[string]any{"group": "X25519MLKEM768"}), pol(policy.Required)),
+		a("retries.r01.example", "X25519MLKEM768", FormatFinding("HYB", map[string]any{"group": "X25519MLKEM768"}), pol(policy.RetriesForPQ),
+			FormatFinding("HRR", map[string]any{"policy": string(policy.RetriesForPQ)})),
+		a("prefers.r01.example", "X25519MLKEM768", FormatFinding("HYB", map[string]any{"group": "X25519MLKEM768"}), pol(policy.PrefersPQ)),
+		a("client.r01.example", "X25519MLKEM768", FormatFinding("HYB", map[string]any{"group": "X25519MLKEM768"}), pol(policy.ClientLed)),
+		a("classical-first.r01.example", "x25519", FormatFinding("CLS", map[string]any{"group": "x25519", "hybrid_supported": true}), pol(policy.ClassicalFirst)),
+		a("no-hybrid.r01.example", "x25519", FormatFinding("CLS", map[string]any{"group": "x25519", "hybrid_supported": false}), pol(policy.NoHybrid),
+			FormatFinding("DRAFT", nil)),
+		a("split.r01.example", "x25519", FormatFinding("PQF", map[string]any{"regions": []any{"eu-west-2", "us-east-1"}, "cause": "SPLIT"}), FormatFinding("SPLIT", nil)),
+		a("pqlost.r01.example", "x25519", FormatFinding("PQF", map[string]any{"regions": []any{"eu-west-2", "us-east-1"}, "cause": "PQLOST"}), FormatFinding("PQLOST", nil)),
+		a("unknown.r01.example", "x25519", FormatFinding("PQF", map[string]any{"regions": []any{"eu-west-2", "us-east-1"}, "cause": "undetermined"})),
+	}})
+	r.Finalise()
+	return r
+}
+
+// TestStage2Wording is U-11: each new code and each P4 class renders with
+// its approved sentence, and no wording claims more than observed behaviour.
+func TestStage2Wording(t *testing.T) {
+	r := sampleR01()
+	html, err := HTML(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(html)
+	for _, c := range []policy.Class{policy.Required, policy.RetriesForPQ, policy.PrefersPQ, policy.ClientLed, policy.ClassicalFirst, policy.NoHybrid} {
+		for _, want := range []string{classify.PolicyHeadline(c), classify.PolicyWording(c)} {
+			if !strings.Contains(page, htmlEscape(want)) {
+				t.Errorf("%s: %q missing", c, want)
+			}
+		}
+	}
+	for _, want := range []string{classify.SplitWording, classify.PQLostWording, classify.DraftWording, "cause: large hellos are lost (SPLIT)",
+		"cause: hellos offering hybrid key exchange are lost (PQLOST)", "cause not determined", "the server supports hybrid key exchange", "each closed after the server",
+		"the server asks for the hybrid when a client offers it without a key"} {
+		if !strings.Contains(page, htmlEscape(want)) {
+			t.Errorf("%q missing", want)
+		}
+	}
+	for _, banned := range []string{"vulnerab", "non-compliant", "noncompliant", "insecure"} {
+		if strings.Contains(strings.ToLower(page), banned) {
+			t.Errorf("the report says %q", banned)
+		}
+	}
+	files, err := Render(context.Background(), r, typst(t))
+	if err != nil {
+		t.Fatalf("rendering with R0.1's findings: %v", err)
+	}
+	if len(files.PDF) == 0 {
+		t.Fatal("no PDF")
+	}
+}
+
+func htmlEscape(s string) string {
+	return strings.NewReplacer("'", "&#39;", `"`, "&#34;", "&", "&amp;").Replace(s)
+}
+
+// TestWriteSample writes the sample report for review (U-11) when
+// PQR_SAMPLE_OUT names a directory: go test -run TestWriteSample ./report.
+func TestWriteSample(t *testing.T) {
+	dir := os.Getenv("PQR_SAMPLE_OUT")
+	if dir == "" {
+		t.Skip("set PQR_SAMPLE_OUT to write the sample report")
+	}
+	r := sampleR01()
+	files, err := Render(context.Background(), r, typst(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for ext, b := range map[string][]byte{".html": files.HTML, ".pdf": files.PDF, ".csv": files.CSV, ".json": files.JSON} {
+		if err := os.WriteFile(dir+"/sample-report"+ext, b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 }

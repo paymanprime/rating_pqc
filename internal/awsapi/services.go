@@ -152,16 +152,68 @@ var ErrExists = errors.New("awsapi: object already exists")
 // conditional write, If-None-Match: *). It is how two publishers that race for
 // the same serial number find out: the second gets ErrExists.
 func (c *Client) PutObjectIfAbsent(ctx context.Context, bucket, key, contentType string, body []byte) error {
+	return c.PutObjectWith(ctx, bucket, key, contentType, body, PutOptions{IfAbsent: true})
+}
+
+// PutOptions are the optional headers of PutObjectWith.
+type PutOptions struct {
+	IfAbsent bool   // If-None-Match: *; ErrExists if the key exists
+	KMSKeyID string // encrypt with SSE-KMS under this key, not the bucket default
+}
+
+// PutObjectWith writes an object with options.
+func (c *Client) PutObjectWith(ctx context.Context, bucket, key, contentType string, body []byte, o PutOptions) error {
 	h := http.Header{}
-	h.Set("If-None-Match", "*")
+	if o.IfAbsent {
+		h.Set("If-None-Match", "*")
+	}
+	if o.KMSKeyID != "" {
+		h.Set("X-Amz-Server-Side-Encryption", "aws:kms")
+		h.Set("X-Amz-Server-Side-Encryption-Aws-Kms-Key-Id", o.KMSKeyID)
+	}
 	if contentType != "" {
 		h.Set("Content-Type", contentType)
 	}
 	_, _, err := c.do(ctx, "s3", c.Region, http.MethodPut, c.s3URL(bucket, key), h, body)
-	if isStatus(err, http.StatusPreconditionFailed) || IsCode(err, "PreconditionFailed") {
+	if o.IfAbsent && (isStatus(err, http.StatusPreconditionFailed) || IsCode(err, "PreconditionFailed")) {
 		return fmt.Errorf("%w: s3://%s/%s", ErrExists, bucket, key)
 	}
 	return err
+}
+
+// ListObjects returns every key under prefix (ListObjectsV2, all pages).
+func (c *Client) ListObjects(ctx context.Context, bucket, prefix string) ([]string, error) {
+	var keys []string
+	token := ""
+	for page := 0; page < 10000; page++ {
+		q := "list-type=2&prefix=" + escape(prefix, false)
+		if token != "" {
+			q += "&continuation-token=" + escape(token, false)
+		}
+		u := strings.TrimSuffix(c.s3URL(bucket, ""), "/") + "/?" + q
+		_, b, err := c.do(ctx, "s3", c.Region, http.MethodGet, u, http.Header{}, nil)
+		if err != nil {
+			return nil, err
+		}
+		var r struct {
+			Contents []struct {
+				Key string `xml:"Key"`
+			} `xml:"Contents"`
+			IsTruncated           bool   `xml:"IsTruncated"`
+			NextContinuationToken string `xml:"NextContinuationToken"`
+		}
+		if err := xml.Unmarshal(b, &r); err != nil {
+			return nil, fmt.Errorf("awsapi: ListObjectsV2: %w", err)
+		}
+		for _, o := range r.Contents {
+			keys = append(keys, o.Key)
+		}
+		if !r.IsTruncated || r.NextContinuationToken == "" {
+			return keys, nil
+		}
+		token = r.NextContinuationToken
+	}
+	return nil, errors.New("awsapi: ListObjectsV2: too many pages")
 }
 
 // DeleteObject removes an object.

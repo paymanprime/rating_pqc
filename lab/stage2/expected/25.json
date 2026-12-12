@@ -1,0 +1,23 @@
+{
+  "id": 25,
+  "about": "P-384 root and intermediate",
+  "kind": "S",
+  "gates": "stage2",
+  "status": "frozen",
+  "basis": "Stage 1's lab PKI case L5, classified by Stage 1's classifier, unchanged.",
+  "probes": [
+    "chain"
+  ],
+  "targets": [
+    {
+      "name": "",
+      "host": "pki",
+      "port": 443,
+      "sni": "l5.lab.test",
+      "expect": {
+        "chain.class": "A",
+        "findings.not": "LEAF,INC"
+      }
+    }
+  ]
+}

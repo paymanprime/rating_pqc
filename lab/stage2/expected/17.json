@@ -1,0 +1,31 @@
+{
+  "id": 17,
+  "about": "rustls 0.23.49 tlsserver-mio example, defaults",
+  "kind": "C",
+  "gates": "stage2",
+  "status": "awaiting",
+  "basis": "rustls's default groups put the hybrid first; every P4 field awaits the first CI run.",
+  "probes": [
+    "P1",
+    "P4",
+    "P6-drop",
+    "P6-draft",
+    "P2"
+  ],
+  "characterise": [
+    "p1a.group",
+    "p4",
+    "p2.supported"
+  ],
+  "targets": [
+    {
+      "name": "",
+      "host": "lab17",
+      "port": 443,
+      "sni": "lab17.lab.test",
+      "expect": {
+        "p1a.outcome": "ok"
+      }
+    }
+  ]
+}

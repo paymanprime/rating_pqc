@@ -1,0 +1,22 @@
+{
+  "id": 26,
+  "about": "RSA root and intermediate",
+  "kind": "S",
+  "gates": "stage2",
+  "status": "frozen",
+  "basis": "Lab PKI case L6 (RSA chain): class A. The score's alpha of 0.35 is Stage 3's.",
+  "probes": [
+    "chain"
+  ],
+  "targets": [
+    {
+      "name": "",
+      "host": "pki",
+      "port": 443,
+      "sni": "l6.lab.test",
+      "expect": {
+        "chain.class": "A"
+      }
+    }
+  ]
+}

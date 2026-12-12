@@ -1,7 +1,7 @@
 {
   "organisation": "pqr.example",
   "scanner_zone": "scan.pqr.example",
-  "description": "TLS handshakes to public HTTPS endpoints to record certificate chains and key-exchange groups for post-quantum readiness reports; no data is sent after the handshake.",
+  "description": "TLS handshakes to public HTTPS endpoints to record certificate chains and key-exchange groups for post-quantum readiness reports; no data is sent after the handshake. Some probes send a TLS ClientHello and close the connection after the server's first reply; they never complete a handshake or send application data.",
   "contacts": [
     "mailto:scanning@pqr.example",
     "https://scan.pqr.example/opt-out"

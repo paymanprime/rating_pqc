@@ -1,0 +1,27 @@
+{
+  "id": 11,
+  "about": "Envoy 1.39.6, ecdh_curves X25519, P-256 (classical)",
+  "kind": "S",
+  "gates": "stage2",
+  "status": "frozen",
+  "basis": "No hybrid group is configured.",
+  "probes": [
+    "P1",
+    "P4",
+    "P6-drop",
+    "P6-draft",
+    "P2"
+  ],
+  "targets": [
+    {
+      "name": "",
+      "host": "lab11",
+      "port": 443,
+      "sni": "lab11.lab.test",
+      "expect": {
+        "p1a.group": "X25519",
+        "p4": "no-hybrid"
+      }
+    }
+  ]
+}

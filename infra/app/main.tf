@@ -161,7 +161,47 @@ module "results_bucket" {
       Effect    = "Allow"
       Principal = { AWS = "arn:aws:iam::${local.probe}:root" }
       Action    = "s3:PutObject"
-      Resource  = "arn:aws:s3:::pqr-results-${local.app}/results/*"
+      Resource = [
+        "arn:aws:s3:::pqr-results-${local.app}/results/*",
+        "arn:aws:s3:::pqr-results-${local.app}/results-shadow/*", # Stage 2: regression panel and V1(b)
+        "arn:aws:s3:::pqr-results-${local.app}/records/*",        # Stage 2: handshake records
+      ]
+      Condition = { ArnLike = { "aws:PrincipalArn" = [local.probe_prober_role] } }
+    },
+    # Stage 2 (U-14): a handshake record is encrypted with the application key
+    # (the bucket default; a request naming another key or another kind of
+    # encryption is refused) and written once.
+    {
+      Sid       = "RecordsUnderTheApplicationKey"
+      Effect    = "Deny"
+      Principal = "*"
+      Action    = "s3:PutObject"
+      Resource  = "arn:aws:s3:::pqr-results-${local.app}/records/*"
+      Condition = { StringNotEqualsIfExists = { "s3:x-amz-server-side-encryption-aws-kms-key-id" = aws_kms_key.app_data.arn } }
+    },
+    {
+      Sid       = "RecordsEncryptedWithKMS"
+      Effect    = "Deny"
+      Principal = "*"
+      Action    = "s3:PutObject"
+      Resource  = "arn:aws:s3:::pqr-results-${local.app}/records/*"
+      Condition = { StringNotEqualsIfExists = { "s3:x-amz-server-side-encryption" = "aws:kms" } }
+    },
+    {
+      Sid       = "RecordsWrittenOnce"
+      Effect    = "Deny"
+      Principal = "*"
+      Action    = "s3:PutObject"
+      Resource  = "arn:aws:s3:::pqr-results-${local.app}/records/*"
+      Condition = { Null = { "s3:if-none-match" = "true" } }
+    },
+    # Stage 2: V1(b) runs on the probe hosts and reads its sampled hosts.
+    {
+      Sid       = "ProbesReadV1bInputs"
+      Effect    = "Allow"
+      Principal = { AWS = "arn:aws:iam::${local.probe}:root" }
+      Action    = "s3:GetObject"
+      Resource  = "arn:aws:s3:::pqr-results-${local.app}/results-shadow/v1b-input/*"
       Condition = { ArnLike = { "aws:PrincipalArn" = [local.probe_prober_role] } }
     },
     {

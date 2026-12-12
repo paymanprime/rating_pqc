@@ -1,0 +1,16 @@
+supplier,host,status,class,headline,ca_owner,cert_expiry,key_exchange,edge,findings,addresses,wording
+acme.example,www.acme.example,measured,B,Expected to warn from 15 March,"'=HYPERLINK(""http://evil.example/"",""click"")",2027-08-01,x25519,cloudfront,CLS EDGE,,Chrome and Edge are expected to show a full-page warning on this endpoint from 15 March 2027 unless its certificate is replaced. Every certificate path we found includes a CA key on ECDSA P-256. Ask the supplier for a written reissue date.
+acme.example,api.acme.example,measured,A,Meets the 15 March rule,"#panic(""owned"") *bold* $x^2$ = Heading #import ""@preview/x:1.0.0""",2027-06-01,X25519MLKEM768,,HYB,45.33.10.10,No certificate path we found includes a P-256 CA key. The chain meets the 15 March rule as served on the date measured.
+bank-supplier.example,bank-supplier.example,measured,E,No valid path today,"line one
+line two
+line three",,,,,,We found no valid path to the Chrome Root Store (reason: untrusted root). The 15 March rule does not change this endpoint's status.
+bank-supplier.example,sso.bank-supplier.example,not_measured,,Not measured,,,,,,,"Not measured: the server did not answer on port 443 within our time limit, from either region."
+r01.example,classical-first.r01.example,measured,A,Meets the 15 March rule,,2027-09-01,x25519,,CLS POL,,No certificate path we found includes a P-256 CA key. The chain meets the 15 March rule as served on the date measured.
+r01.example,client.r01.example,measured,A,Meets the 15 March rule,,2027-09-01,X25519MLKEM768,,HYB POL,,No certificate path we found includes a P-256 CA key. The chain meets the 15 March rule as served on the date measured.
+r01.example,no-hybrid.r01.example,measured,A,Meets the 15 March rule,,2027-09-01,x25519,,CLS POL DRAFT,,No certificate path we found includes a P-256 CA key. The chain meets the 15 March rule as served on the date measured.
+r01.example,pqlost.r01.example,measured,A,Meets the 15 March rule,,2027-09-01,x25519,,PQF PQLOST,,No certificate path we found includes a P-256 CA key. The chain meets the 15 March rule as served on the date measured.
+r01.example,prefers.r01.example,measured,A,Meets the 15 March rule,,2027-09-01,X25519MLKEM768,,HYB POL,,No certificate path we found includes a P-256 CA key. The chain meets the 15 March rule as served on the date measured.
+r01.example,required.r01.example,measured,A,Meets the 15 March rule,,2027-09-01,X25519MLKEM768,,HYB POL,,No certificate path we found includes a P-256 CA key. The chain meets the 15 March rule as served on the date measured.
+r01.example,retries.r01.example,measured,A,Meets the 15 March rule,,2027-09-01,X25519MLKEM768,,HYB POL HRR,,No certificate path we found includes a P-256 CA key. The chain meets the 15 March rule as served on the date measured.
+r01.example,split.r01.example,measured,A,Meets the 15 March rule,,2027-09-01,x25519,,PQF SPLIT,,No certificate path we found includes a P-256 CA key. The chain meets the 15 March rule as served on the date measured.
+r01.example,unknown.r01.example,measured,A,Meets the 15 March rule,,2027-09-01,x25519,,PQF,,No certificate path we found includes a P-256 CA key. The chain meets the 15 March rule as served on the date measured.

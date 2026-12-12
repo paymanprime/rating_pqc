@@ -23,6 +23,7 @@ import (
 
 	"github.com/paymanprime/rating_pqc/probe/denylist"
 	"github.com/paymanprime/rating_pqc/probe/guard"
+	"github.com/paymanprime/rating_pqc/probe/record"
 	"github.com/paymanprime/rating_pqc/probe/tlsconfig"
 )
 
@@ -128,8 +129,27 @@ func (p *Prober) now() time.Time {
 	return time.Now()
 }
 
+// Capture is a handshake kept for a record (Stage 2 plan, "Recorded
+// handshakes"): the bytes each way and the two handshake traffic secrets.
+type Capture struct {
+	ToServer, ToClient []byte
+	KeyLog             string
+}
+
 // Run performs one handshake with one probe configuration.
 func (p *Prober) Run(ctx context.Context, probe tlsconfig.Probe, t Target) Result {
+	r, _ := p.run(ctx, probe, t, false)
+	return r
+}
+
+// RunRecorded is Run, also keeping the handshake. The capture is nil unless
+// a TLS 1.3 handshake completed: the checker verifies TLS 1.3 only. The
+// ClientHello is the same as Run's; only a key-log writer is added.
+func (p *Prober) RunRecorded(ctx context.Context, probe tlsconfig.Probe, t Target) (Result, *Capture) {
+	return p.run(ctx, probe, t, true)
+}
+
+func (p *Prober) run(ctx context.Context, probe tlsconfig.Probe, t Target, keep bool) (Result, *Capture) {
 	r := Result{Probe: probe.Name, Addr: t.Addr.String(), SNI: t.SNI, StartedAt: p.now().UTC(), Flight: Flight{Alert: -1}}
 	ct, ht := p.ConnectTimeout, p.HandshakeTimeout
 	if ct == 0 {
@@ -149,11 +169,18 @@ func (p *Prober) Run(ctx context.Context, probe tlsconfig.Probe, t Target) Resul
 	r.ConnectMS = time.Since(start).Milliseconds()
 	if err != nil {
 		r.Outcome, r.Error = dialOutcome(err), err.Error()
-		return r
+		return r, nil
+	}
+	var tee *record.Tee
+	var kl *record.KeyLog
+	cfg := probe.ClientConfig(t.SNI)
+	if keep {
+		tee, kl = &record.Tee{Conn: raw}, &record.KeyLog{}
+		raw, cfg.KeyLogWriter = tee, kl
 	}
 	rec := &recorder{Conn: raw}
 	defer rec.Close()
-	conn := tls.Client(rec, probe.ClientConfig(t.SNI))
+	conn := tls.Client(rec, cfg)
 	hctx, hcancel := context.WithTimeout(ctx, ht)
 	defer hcancel()
 	_ = rec.SetDeadline(time.Now().Add(ht))
@@ -166,7 +193,7 @@ func (p *Prober) Run(ctx context.Context, probe tlsconfig.Probe, t Target) Resul
 	}
 	if err != nil {
 		r.Outcome, r.Error = handshakeOutcome(err, r.Flight), err.Error()
-		return r
+		return r, nil
 	}
 	st := conn.ConnectionState()
 	r.Outcome = OK
@@ -187,8 +214,15 @@ func (p *Prober) Run(ctx context.Context, probe tlsconfig.Probe, t Target) Resul
 		r.Mismatch += fmt.Sprintf(" hrr: library %v, transcript %v", h, r.Flight.HRR)
 	}
 	_ = conn.Close() // close_notify; no application data
-	return r
+	if !keep || st.Version != tls.VersionTLS13 {
+		return r, nil
+	}
+	ts, tc := tee.Bytes()
+	return r, &Capture{ToServer: ts, ToClient: tc, KeyLog: kl.String()}
 }
+
+// DialOutcome names the outcome of a failed connect, as Run records it.
+func DialOutcome(err error) string { return dialOutcome(err) }
 
 func dialOutcome(err error) string {
 	switch {

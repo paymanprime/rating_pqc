@@ -1,0 +1,23 @@
+{
+  "id": 29,
+  "about": "Intermediate missing, fetched from the issuer address",
+  "kind": "S",
+  "gates": "stage2",
+  "status": "frozen",
+  "basis": "Stage 1's lab PKI case L9, classified by Stage 1's classifier, unchanged.",
+  "probes": [
+    "chain"
+  ],
+  "targets": [
+    {
+      "name": "",
+      "host": "pki",
+      "port": 443,
+      "sni": "l9.lab.test",
+      "expect": {
+        "chain.class": "A",
+        "findings.has": "INC"
+      }
+    }
+  ]
+}

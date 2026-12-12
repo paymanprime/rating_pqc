@@ -32,20 +32,12 @@ func start(t *testing.T) (*PKI, string, *aia.Fetcher) {
 	srv := &http.Server{Handler: p.AIAHandler(), ReadHeaderTimeout: time.Second}
 	go func() { _ = srv.Serve(aiaLn) }()
 	t.Cleanup(func() { srv.Close() })
-	ln, err := tls.Listen("tcp", "127.0.0.1:0", p.TLSConfig())
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { ln.Close() })
-	go func() {
-		for {
-			c, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			go func() { _ = c.(*tls.Conn).Handshake(); c.Close() }()
-		}
-	}()
+	go func() { _ = p.ServeTLS(ln) }() // as the lab host serves, drop filters included
 	f := &aia.Fetcher{
 		Resolve: func(context.Context, string) ([]netip.Addr, error) {
 			return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
@@ -66,7 +58,7 @@ func TestMatrix(t *testing.T) {
 	for _, c := range p.Anchors {
 		anchors = append(anchors, classify.Anchor{Cert: c, EnforceExpiry: true, EnforceConstraints: true})
 	}
-	if len(p.Cases) != 12 {
+	if len(p.Cases) != len(Matrix) || len(Matrix) < 14 {
 		t.Fatalf("%d cases", len(p.Cases))
 	}
 	ctx := context.Background()
@@ -138,7 +130,7 @@ func TestSaveLoad(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(q.Cases) != 12 || string(q.Anchors[0].Raw) != string(p.Anchors[0].Raw) || q.Cases[10].Curves[0] != p.Cases[10].Curves[0] ||
+	if len(q.Cases) != len(Matrix) || string(q.Anchors[0].Raw) != string(p.Anchors[0].Raw) || q.Cases[10].Curves[0] != p.Cases[10].Curves[0] ||
 		q.Cases[11].MaxVersion != tls.VersionTLS12 || string(q.Cases[0].Chain[0].Raw) != string(p.Cases[0].Chain[0].Raw) {
 		t.Fatal("saved PKI differs")
 	}

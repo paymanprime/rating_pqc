@@ -1,0 +1,33 @@
+{
+  "id": 9,
+  "about": "HAProxy 3.4.0, TLS 1.2 only",
+  "kind": "S",
+  "gates": "stage2",
+  "status": "frozen",
+  "basis": "ssl-min-ver and ssl-max-ver TLSv1.2: every TLS 1.3-only hello gets alert 70 (protocol_version).",
+  "probes": [
+    "P1",
+    "P4",
+    "P6-drop",
+    "P6-draft",
+    "P2",
+    "P6-t12"
+  ],
+  "targets": [
+    {
+      "name": "",
+      "host": "lab09",
+      "port": 443,
+      "sni": "lab09.lab.test",
+      "expect": {
+        "p1a.version": "1.2",
+        "p1c.version": "1.2",
+        "p4": "inconclusive",
+        "hello.P4-H1": "alert 70",
+        "t12.served": "true",
+        "t12.also_tls13": "false",
+        "findings.has": "T12"
+      }
+    }
+  ]
+}

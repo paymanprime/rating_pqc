@@ -24,15 +24,18 @@ import (
 	"time"
 
 	"github.com/paymanprime/rating_pqc/probe/aia"
+	"github.com/paymanprime/rating_pqc/probe/codecprobe"
 	"github.com/paymanprime/rating_pqc/probe/denylist"
 	"github.com/paymanprime/rating_pqc/probe/probemsg"
 	"github.com/paymanprime/rating_pqc/probe/ratelimit"
+	"github.com/paymanprime/rating_pqc/probe/record"
 	"github.com/paymanprime/rating_pqc/probe/tlsconfig"
 	"github.com/paymanprime/rating_pqc/probe/tlsprobe"
 )
 
-// Version names the prober build; it is recorded in every result.
-const Version = "prober-1.0.0"
+// Version names the prober build; it is recorded in every result and record.
+// 2.0.0 is R0.1: job version 2, the codec probes and handshake records.
+const Version = "prober-2.0.0"
 
 // Message is a received queue message.
 type Message struct {
@@ -50,6 +53,9 @@ type Queue interface {
 // Store writes objects to the results bucket.
 type Store interface {
 	Put(ctx context.Context, key, contentType string, body []byte) error
+	// PutRecord writes a handshake record once, encrypted with the
+	// application key; an existing object under the key is the same record.
+	PutRecord(ctx context.Context, key string, body []byte) error
 }
 
 // Guard is the deny-list guard.
@@ -73,9 +79,10 @@ type Prober struct {
 	Log        *slog.Logger
 	// MaxGroups bounds groups handled at once; the limiter bounds handshakes.
 	MaxGroups int
-	// TLS overrides the handshake runner, for tests.
-	TLS *tlsprobe.Prober
-	Now func() time.Time
+	// TLS and Codec override the handshake and hello runners, for tests.
+	TLS   *tlsprobe.Prober
+	Codec *codecprobe.Runner
+	Now   func() time.Time
 }
 
 func (p *Prober) now() time.Time {
@@ -190,7 +197,7 @@ func (p *Prober) Handle(ctx context.Context, body []byte) error {
 	}
 	dctx, cancel := context.WithDeadline(ctx, g.Deadline)
 	defer cancel()
-	r := probemsg.Result{V: probemsg.Version, Kind: g.Kind, CheckID: g.CheckID, GroupID: g.GroupID, Attempt: g.Attempt,
+	r := probemsg.Result{V: g.V, Kind: g.Kind, CheckID: g.CheckID, GroupID: g.GroupID, Attempt: g.Attempt,
 		Region: p.Region, ProbeHost: p.ProbeHost, SourceAddr: p.SourceAddr, StartedAt: p.now().UTC(),
 		ProbeVersion: Version, GoVersion: runtime.Version(), DenylistSerial: p.Guard.Status(p.now()).Serial,
 		Certs: map[string][]byte{}}
@@ -214,7 +221,7 @@ func (p *Prober) Handle(ctx context.Context, body []byte) error {
 	}
 	// The result goes out even if the group's deadline has passed, so the
 	// application sees what was measured.
-	return p.Store.Put(ctx, probemsg.ResultKey(p.Region, g.CheckID, g.GroupID, g.Attempt), "application/json", b)
+	return p.Store.Put(ctx, probemsg.ResultKeyFor(g, p.Region), "application/json", b)
 }
 
 func probeByName(name string) tlsconfig.Probe {
@@ -255,8 +262,15 @@ func (p *Prober) runProbes(ctx context.Context, g probemsg.Group, r *probemsg.Re
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	var grants []ratelimit.Grant
-	record := func(t task, res tlsprobe.Result) {
+	record := func(t task, res tlsprobe.Result, capture *tlsprobe.Capture) {
 		o := probemsg.Observation{EndpointID: t.target.EndpointID, Result: res}
+		if capture != nil {
+			if d, err := p.storeRecord(ctx, g, t.target.Host, res, capture); err == nil {
+				o.RecordDigest = d
+			} else {
+				p.log().Warn("record not stored", "err", err)
+			}
+		}
 		for _, der := range res.Chain {
 			h := sha256.Sum256(der)
 			k := hex.EncodeToString(h[:])
@@ -266,7 +280,7 @@ func (p *Prober) runProbes(ctx context.Context, g probemsg.Group, r *probemsg.Re
 			mu.Unlock()
 		}
 		if len(res.In)+len(res.Out) > 0 {
-			key := probemsg.TranscriptKey(g.CheckID, g.GroupID, g.Attempt, t.target.EndpointID, t.probe, g.Addr)
+			key := probemsg.TranscriptKeyFor(g, t.target.EndpointID, t.probe)
 			if err := p.Store.Put(ctx, key, "application/octet-stream", probemsg.EncodeTranscript(res.Out, res.In)); err == nil {
 				o.Transcript = key
 			} else {
@@ -292,14 +306,14 @@ func (p *Prober) runProbes(ctx context.Context, g probemsg.Group, r *probemsg.Re
 			return fmt.Errorf("%w: %v", errAbandon, addrErr)
 		}
 		if addrErr != nil {
-			record(t, refused(t, addrErr))
+			record(t, refused(t, addrErr), nil)
 			continue
 		}
 		if err := p.Guard.CheckName(t.target.Host, now()); err != nil {
 			if errors.Is(err, denylist.ErrNoCurrentList) {
 				return fmt.Errorf("%w: %v", errAbandon, err)
 			}
-			record(t, refused(t, err))
+			record(t, refused(t, err), nil)
 			continue
 		}
 		release, err := p.Limiter.Acquire(ctx, ap, t.target.Host, g.CDN)
@@ -310,13 +324,34 @@ func (p *Prober) runProbes(ctx context.Context, g probemsg.Group, r *probemsg.Re
 		wg.Add(1)
 		go func(t task) {
 			defer wg.Done()
-			res := tp.Run(ctx, probeByName(t.probe), tlsprobe.Target{Addr: addr, Port: uint16(g.Port), SNI: t.target.Host})
+			tg := tlsprobe.Target{Addr: addr, Port: uint16(g.Port), SNI: t.target.Host}
+			var res tlsprobe.Result
+			var capture *tlsprobe.Capture
+			if g.Record && t.probe == "P1a" {
+				res, capture = tp.RunRecorded(ctx, probeByName(t.probe), tg)
+			} else {
+				res = tp.Run(ctx, probeByName(t.probe), tg)
+			}
 			release()
-			record(t, res)
+			record(t, res, capture)
 		}(t)
 	}
 	wg.Wait()
+	if g.V >= probemsg.Version && addrErr == nil {
+		more, err := p.runCodec(ctx, g, addr, ap, r)
+		grants = append(grants, more...)
+		if err != nil {
+			return err
+		}
+	}
 	r.Peaks = ratelimit.Peaks(grants)
+	sort.Slice(r.Codec, func(i, j int) bool {
+		a, b := r.Codec[i], r.Codec[j]
+		if a.EndpointID != b.EndpointID {
+			return a.EndpointID < b.EndpointID
+		}
+		return a.StartedAt.Before(b.StartedAt)
+	})
 	sort.Slice(r.Observations, func(i, j int) bool {
 		a, b := r.Observations[i], r.Observations[j]
 		if a.EndpointID != b.EndpointID {
@@ -325,6 +360,121 @@ func (p *Prober) runProbes(ctx context.Context, g probemsg.Group, r *probemsg.Re
 		return a.Probe < b.Probe
 	})
 	return nil
+}
+
+// runCodec sends the codec hellos (P4, P6) and runs P2, after the P1
+// handshakes: a probe listed in after_p1 runs for a target only if one of its
+// P1 handshakes completed in this group, so unreachable endpoints cost no
+// extra connections. Every connection passes the same guard and limiter.
+func (p *Prober) runCodec(ctx context.Context, g probemsg.Group, addr netip.Addr, ap netip.AddrPort, r *probemsg.Result) ([]ratelimit.Grant, error) {
+	now := p.now
+	cr := p.Codec
+	if cr == nil {
+		cr = &codecprobe.Runner{Dial: tlsprobe.GuardedDial(func(a netip.Addr) error { return p.Guard.CheckAddr(a, now()) }, codecprobe.DefaultConnectTimeout)}
+	}
+	completed := map[int64]bool{}
+	for _, o := range r.Observations {
+		if o.Outcome == tlsprobe.OK {
+			completed[o.EndpointID] = true
+		}
+	}
+	after := map[string]bool{}
+	for _, a := range g.AfterP1 {
+		after[a] = true
+	}
+	type hello struct {
+		target probemsg.Target
+		name   string
+	}
+	var hellos []hello
+	var p2 []probemsg.Target
+	byName := map[string][]probemsg.Target{}
+	var order []string
+	for _, t := range g.Targets {
+		var jobs []string
+		for _, pr := range t.Probes {
+			if !codecprobe.Known(pr) || (after[pr] && !completed[t.EndpointID]) {
+				continue
+			}
+			if pr == codecprobe.JobP2 {
+				p2 = append(p2, t)
+				continue
+			}
+			jobs = append(jobs, pr)
+		}
+		for _, n := range codecprobe.Hellos(jobs) {
+			if _, ok := byName[n]; !ok {
+				order = append(order, n)
+			}
+			byName[n] = append(byName[n], t)
+		}
+	}
+	for _, n := range order { // hellos outer, names inner, as for P1
+		for _, t := range byName[n] {
+			hellos = append(hellos, hello{t, n})
+		}
+	}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	var grants []ratelimit.Grant
+	acquire := func(ctx context.Context, host string) (func(), error) {
+		if err := p.Guard.CheckName(host, now()); err != nil {
+			return nil, err
+		}
+		release, err := p.Limiter.Acquire(ctx, ap, host, g.CDN)
+		if err != nil {
+			return nil, err
+		}
+		mu.Lock()
+		grants = append(grants, ratelimit.Grant{At: now(), Addr: ap, SNI: host, CDN: g.CDN})
+		mu.Unlock()
+		return release, nil
+	}
+	for _, h := range hellos {
+		if ctx.Err() != nil {
+			break
+		}
+		release, err := acquire(ctx, h.target.Host)
+		if errors.Is(err, denylist.ErrNoCurrentList) {
+			return grants, fmt.Errorf("%w: %v", errAbandon, err)
+		}
+		if err != nil {
+			continue // opted out since P1, or the deadline: nothing sent
+		}
+		wg.Add(1)
+		go func(h hello) {
+			defer wg.Done()
+			o := cr.Run(ctx, h.name, tlsprobe.Target{Addr: addr, Port: uint16(g.Port), SNI: h.target.Host})
+			release()
+			mu.Lock()
+			r.Codec = append(r.Codec, probemsg.CodecObs{EndpointID: h.target.EndpointID, Observation: o})
+			mu.Unlock()
+		}(h)
+	}
+	wg.Wait()
+	for _, t := range p2 { // P2 is adaptive: one group's retry depends on its first answer
+		obs, sup := cr.RunP2(ctx, tlsprobe.Target{Addr: addr, Port: uint16(g.Port), SNI: t.Host},
+			func(ctx context.Context) (func(), error) { return acquire(ctx, t.Host) })
+		for _, o := range obs {
+			r.Codec = append(r.Codec, probemsg.CodecObs{EndpointID: t.EndpointID, Observation: o})
+		}
+		r.P2 = append(r.P2, probemsg.P2Result{EndpointID: t.EndpointID, Groups: sup})
+	}
+	return grants, nil
+}
+
+// storeRecord writes P1a's handshake record and returns its digest.
+func (p *Prober) storeRecord(ctx context.Context, g probemsg.Group, host string, res tlsprobe.Result, c *tlsprobe.Capture) (string, error) {
+	rec := &record.Record{
+		Target:   record.Target{Host: host, Addr: g.Addr, Port: g.Port, Region: p.Region, ProberVersion: Version, ObservedAt: res.StartedAt},
+		Claim:    record.Claim{Group: res.CurveID, Version: res.Version, Chain: record.ChainFingerprint(res.Chain)},
+		ToServer: c.ToServer, ToClient: c.ToClient, KeyLog: c.KeyLog,
+	}
+	b, digest, err := rec.Encode()
+	if err != nil {
+		return "", err
+	}
+	return digest, p.Store.PutRecord(ctx, record.Key(record.KindFree, digest), b)
 }
 
 func (p *Prober) runFetches(ctx context.Context, g probemsg.Group, r *probemsg.Result) error {
