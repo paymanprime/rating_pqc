@@ -1,0 +1,457 @@
+[
+ {
+  "id": "SOC-01",
+  "title": "Code of conduct acknowledged at hire and yearly",
+  "owner": "M",
+  "criteria": [
+   "CC1.1",
+   "CC1.5"
+  ],
+  "frequency": "yearly",
+  "evidence": "manual",
+  "source": "signed acknowledgements in the compliance platform"
+ },
+ {
+  "id": "SOC-02",
+  "title": "Advisory board reviews the security programme twice a year",
+  "owner": "M",
+  "criteria": [
+   "CC1.2",
+   "CC4.2"
+  ],
+  "frequency": "semiannual",
+  "evidence": "manual",
+  "source": "minutes"
+ },
+ {
+  "id": "SOC-03",
+  "title": "Organisation chart and security roles documented",
+  "owner": "M",
+  "criteria": [
+   "CC1.3"
+  ],
+  "frequency": "yearly",
+  "evidence": "manual",
+  "source": "org chart; role descriptions"
+ },
+ {
+  "id": "SOC-04",
+  "title": "Background check before production access",
+  "owner": "M",
+  "criteria": [
+   "CC1.4"
+  ],
+  "frequency": "event",
+  "evidence": "manual",
+  "source": "screening provider reports"
+ },
+ {
+  "id": "SOC-05",
+  "title": "Security awareness training at hire and yearly",
+  "owner": "M",
+  "criteria": [
+   "CC1.4",
+   "CC2.2"
+  ],
+  "frequency": "yearly",
+  "evidence": "automated",
+  "source": "platform training records"
+ },
+ {
+  "id": "SOC-06",
+  "title": "Security policy set approved yearly and published to staff",
+  "owner": "M",
+  "criteria": [
+   "CC5.3",
+   "CC2.2"
+  ],
+  "frequency": "yearly",
+  "evidence": "manual",
+  "source": "approved policies"
+ },
+ {
+  "id": "SOC-07",
+  "title": "Public security page, status page and incident-notice commitments",
+  "owner": "M",
+  "criteria": [
+   "CC2.3"
+  ],
+  "frequency": "continuous",
+  "evidence": "manual",
+  "source": "web pages; contract templates"
+ },
+ {
+  "id": "SOC-08",
+  "title": "Annual risk assessment, fraud risk included",
+  "owner": "M",
+  "criteria": [
+   "CC3.1",
+   "CC3.2",
+   "CC3.3",
+   "CC3.4"
+  ],
+  "frequency": "yearly",
+  "evidence": "manual",
+  "source": "risk register"
+ },
+ {
+  "id": "SOC-09",
+  "title": "Quarterly control self-review; deficiencies tracked to closure",
+  "owner": "M",
+  "criteria": [
+   "CC4.1",
+   "CC4.2",
+   "CC5.1"
+  ],
+  "frequency": "quarterly",
+  "evidence": "manual",
+  "source": "review notes; tickets"
+ },
+ {
+  "id": "SOC-10",
+  "title": "Infrastructure as code; every change by reviewed pull request",
+  "owner": "P",
+  "criteria": [
+   "CC8.1",
+   "CC5.2"
+  ],
+  "frequency": "continuous",
+  "evidence": "automated",
+  "source": "branch protection; merge history"
+ },
+ {
+  "id": "SOC-11",
+  "title": "Tests, static analysis and dependency scanning on every change",
+  "owner": "P",
+  "criteria": [
+   "CC8.1",
+   "CC7.1"
+  ],
+  "frequency": "continuous",
+  "evidence": "automated",
+  "source": "CI runs"
+ },
+ {
+  "id": "SOC-12",
+  "title": "Single sign-on with passkeys for staff on cloud, code and admin tools",
+  "owner": "P",
+  "criteria": [
+   "CC6.1",
+   "CC6.2"
+  ],
+  "frequency": "continuous",
+  "evidence": "automated",
+  "source": "identity provider configuration"
+ },
+ {
+  "id": "SOC-13",
+  "title": "Access granted by approved ticket, least-privilege roles",
+  "owner": "P",
+  "criteria": [
+   "CC6.2",
+   "CC6.3"
+  ],
+  "frequency": "event",
+  "evidence": "manual",
+  "source": "tickets"
+ },
+ {
+  "id": "SOC-14",
+  "title": "Quarterly access review",
+  "owner": "P",
+  "criteria": [
+   "CC6.2",
+   "CC6.3"
+  ],
+  "frequency": "quarterly",
+  "evidence": "manual",
+  "source": "signed review"
+ },
+ {
+  "id": "SOC-15",
+  "title": "Access removed within one business day of leaving",
+  "owner": "M",
+  "criteria": [
+   "CC6.2",
+   "CC6.3"
+  ],
+  "frequency": "event",
+  "evidence": "automated",
+  "source": "identity provider deprovisioning log"
+ },
+ {
+  "id": "SOC-16",
+  "title": "Encryption at rest with per-region keys; rotation on",
+  "owner": "C",
+  "criteria": [
+   "CC6.1",
+   "C1.1"
+  ],
+  "frequency": "continuous",
+  "evidence": "automated",
+  "source": "cloud configuration"
+ },
+ {
+  "id": "SOC-17",
+  "title": "TLS 1.3 with hybrid key exchange on every public endpoint, checked by our own probes",
+  "owner": "C",
+  "criteria": [
+   "CC6.7"
+  ],
+  "frequency": "continuous",
+  "evidence": "automated",
+  "source": "our own ratings"
+ },
+ {
+  "id": "SOC-18",
+  "title": "Default-deny network; no public database; web application firewall",
+  "owner": "P",
+  "criteria": [
+   "CC6.6"
+  ],
+  "frequency": "continuous",
+  "evidence": "automated",
+  "source": "cloud configuration"
+ },
+ {
+  "id": "SOC-19",
+  "title": "Managed laptops: disk encryption, screen lock, endpoint protection",
+  "owner": "P",
+  "criteria": [
+   "CC6.8",
+   "CC6.1"
+  ],
+  "frequency": "continuous",
+  "evidence": "automated",
+  "source": "device management"
+ },
+ {
+  "id": "SOC-20",
+  "title": "Physical security inherited from the cloud provider; its SOC 2 reviewed yearly",
+  "owner": "M",
+  "criteria": [
+   "CC6.4",
+   "CC9.2"
+  ],
+  "frequency": "yearly",
+  "evidence": "manual",
+  "source": "review memo"
+ },
+ {
+  "id": "SOC-21",
+  "title": "Tenant data deleted within 30 days of termination",
+  "owner": "P",
+  "criteria": [
+   "CC6.5",
+   "C1.2"
+  ],
+  "frequency": "event",
+  "evidence": "automated",
+  "source": "deletion jobs log"
+ },
+ {
+  "id": "SOC-22",
+  "title": "Image scanning weekly; patches within SLA; annual penetration test; bug bounty",
+  "owner": "P",
+  "criteria": [
+   "CC7.1"
+  ],
+  "frequency": "weekly",
+  "evidence": "automated",
+  "source": "scanner and bounty reports"
+ },
+ {
+  "id": "SOC-23",
+  "title": "Central logs and alerts on anomalous activity",
+  "owner": "P",
+  "criteria": [
+   "CC7.2"
+  ],
+  "frequency": "continuous",
+  "evidence": "automated",
+  "source": "alert rules; samples"
+ },
+ {
+  "id": "SOC-24",
+  "title": "On-call triage of security events with runbooks",
+  "owner": "P",
+  "criteria": [
+   "CC7.3"
+  ],
+  "frequency": "continuous",
+  "evidence": "manual",
+  "source": "on-call log"
+ },
+ {
+  "id": "SOC-25",
+  "title": "Incident response plan; tabletop exercise yearly",
+  "owner": "M",
+  "criteria": [
+   "CC7.4",
+   "CC7.5"
+  ],
+  "frequency": "yearly",
+  "evidence": "manual",
+  "source": "plan; exercise report"
+ },
+ {
+  "id": "SOC-26",
+  "title": "Point-in-time recovery 14 days; daily snapshot to a second region",
+  "owner": "P",
+  "criteria": [
+   "A1.2",
+   "CC7.5"
+  ],
+  "frequency": "continuous",
+  "evidence": "automated",
+  "source": "backup configuration"
+ },
+ {
+  "id": "SOC-27",
+  "title": "Restore drill quarterly, checked against checksums",
+  "owner": "P",
+  "criteria": [
+   "A1.3",
+   "CC7.5",
+   "CC9.1"
+  ],
+  "frequency": "quarterly",
+  "evidence": "manual",
+  "source": "drill report"
+ },
+ {
+  "id": "SOC-28",
+  "title": "Capacity monitoring with scaling alerts",
+  "owner": "P",
+  "criteria": [
+   "A1.1"
+  ],
+  "frequency": "continuous",
+  "evidence": "automated",
+  "source": "dashboards; alert rules"
+ },
+ {
+  "id": "SOC-29",
+  "title": "Subprocessor review yearly; data-processing agreements in place",
+  "owner": "M",
+  "criteria": [
+   "CC9.2"
+  ],
+  "frequency": "yearly",
+  "evidence": "manual",
+  "source": "vendor reviews"
+ },
+ {
+  "id": "SOC-30",
+  "title": "Business continuity plan",
+  "owner": "M",
+  "criteria": [
+   "CC9.1",
+   "A1.2"
+  ],
+  "frequency": "yearly",
+  "evidence": "manual",
+  "source": "plan"
+ },
+ {
+  "id": "SOC-31",
+  "title": "Data classification; residency guard on every migration",
+  "owner": "C",
+  "criteria": [
+   "C1.1"
+  ],
+  "frequency": "continuous",
+  "evidence": "automated",
+  "source": "residency.violations() in CI"
+ },
+ {
+  "id": "SOC-32",
+  "title": "Retention schedule; free-check inputs deleted after 30 days",
+  "owner": "P",
+  "criteria": [
+   "C1.2"
+  ],
+  "frequency": "continuous",
+  "evidence": "automated",
+  "source": "deletion jobs log"
+ },
+ {
+  "id": "SOC-33",
+  "title": "Tenant isolation by row-level security, tested in CI",
+  "owner": "P",
+  "criteria": [
+   "CC6.1",
+   "C1.1"
+  ],
+  "frequency": "continuous",
+  "evidence": "automated",
+  "source": "CI runs"
+ },
+ {
+  "id": "SOC-34",
+  "title": "Secrets in a secrets manager; repository secret scanning",
+  "owner": "P",
+  "criteria": [
+   "CC6.1"
+  ],
+  "frequency": "continuous",
+  "evidence": "automated",
+  "source": "scanner results"
+ },
+ {
+  "id": "SOC-35",
+  "title": "Export-signing key in the cloud key store; every use logged",
+  "owner": "C",
+  "criteria": [
+   "CC6.1"
+  ],
+  "frequency": "continuous",
+  "evidence": "automated",
+  "source": "key-store logs"
+ },
+ {
+  "id": "SOC-36",
+  "title": "Agent guard and adversarial corpus run on every model or prompt change",
+  "owner": "C",
+  "criteria": [
+   "CC7.1",
+   "CC8.1"
+  ],
+  "frequency": "continuous",
+  "evidence": "automated",
+  "source": "CI runs"
+ },
+ {
+  "id": "SOC-37",
+  "title": "Control health monitored in the compliance platform",
+  "owner": "M",
+  "criteria": [
+   "CC4.1"
+  ],
+  "frequency": "continuous",
+  "evidence": "automated",
+  "source": "platform dashboard"
+ },
+ {
+  "id": "SOC-38",
+  "title": "Method and profile changes announced 30 days ahead",
+  "owner": "M",
+  "criteria": [
+   "CC2.3"
+  ],
+  "frequency": "event",
+  "evidence": "manual",
+  "source": "notices"
+ },
+ {
+  "id": "SOC-39",
+  "title": "System description kept current",
+  "owner": "M",
+  "criteria": [
+   "CC2.1"
+  ],
+  "frequency": "yearly",
+  "evidence": "manual",
+  "source": "description"
+ }
+]

@@ -39,6 +39,9 @@ type Config struct {
 	Insecure     bool   // local development over plain HTTP: cookies without Secure
 	ScannerInfo  string // URL of the scanner's description and opt-out page
 	ContactEmail string
+	// SecurityContact receives vulnerability reports (default security@ the
+	// site's domain).
+	SecurityContact string
 }
 
 // Server serves the site.
@@ -84,6 +87,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /method", s.static("method"))
 	mux.HandleFunc("GET /terms", s.static("terms"))
 	mux.HandleFunc("GET /privacy", s.static("privacy"))
+	mux.HandleFunc("GET /security", s.static("security"))
+	mux.HandleFunc("GET /.well-known/security.txt", s.securityTxt)
 	mux.HandleFunc("GET /static/site.css", s.css("assets/site.css"))
 	mux.HandleFunc("GET /static/report.css", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")

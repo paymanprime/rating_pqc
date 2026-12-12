@@ -196,6 +196,13 @@ locals {
     Condition = { StringEquals = { "ses:FromAddress" = "${from}@${local.site}" } }
   }]
 
+  drill_secret = {
+    Effect    = "Allow"
+    Action    = "secretsmanager:GetSecretValue"
+    Resource  = "arn:aws:secretsmanager:${local.region}:${local.app}:secret:rds!db-*"
+    Condition = { StringLike = { "secretsmanager:ResourceTag/aws:rds:primaryDBInstanceArn" = "arn:aws:rds:${local.region}:${local.app}:db:pqr-drill-*" } }
+  }
+
   # The US stack's tenant-free data: the signed deny list and its key, the
   # reference data, and the lab's published roots.
   us_reads = [
@@ -225,10 +232,13 @@ locals {
     ], local.packsigner_on ? [{ Effect = "Allow", Action = "lambda:InvokeFunction", Resource = aws_lambda_function.packsigner[0].arn }] : [])
     # Migrations, the residency guard and subscription, tenant moves and
     # method notices. The subscription reads the US replication role's
-    # password, under the US stack's key.
+    # password, under the US stack's key. The restore drill (X-10) reads the
+    # master secret RDS makes for a drill instance (pqr-drill-*), and only
+    # that one.
     admin = concat(local.svc_common, [
       { Effect = "Allow", Action = "secretsmanager:GetSecretValue", Resource = data.aws_secretsmanager_secret.us_replication.arn },
       { Effect = "Allow", Action = "kms:Decrypt", Resource = data.aws_kms_alias.us["app-data"].target_key_arn },
+      local.drill_secret,
     ])
   }
 }

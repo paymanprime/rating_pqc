@@ -422,3 +422,41 @@ func TestMethodPageFollowsTheFlag(t *testing.T) {
 		}
 	}
 }
+
+// TestSecurityTxt: the policy page and RFC 9116's file, which names the
+// contact, the policy and its own canonical address.
+func TestSecurityTxt(t *testing.T) {
+	s, err := New(Config{BaseURL: "https://pqr.example", CSRFKey: bytes.Repeat([]byte("k"), 32), ScannerInfo: "https://scan.pqr.example/"}, nil, nil, EmailChecker{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := s.Handler()
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/.well-known/security.txt", nil))
+	body := w.Body.String()
+	if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/plain") {
+		t.Fatalf("%d %q", w.Code, w.Header().Get("Content-Type"))
+	}
+	base := strings.TrimSuffix(s.Cfg.BaseURL, "/")
+	for _, f := range []string{"Contact: mailto:security@", "Expires: " + SecurityTxtExpires.Format(time.RFC3339), "Policy: " + base + "/security", "Canonical: " + base + "/.well-known/security.txt"} {
+		if !strings.Contains(body, f) {
+			t.Errorf("security.txt lacks %q:\n%s", f, body)
+		}
+	}
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/security", nil))
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "Out of scope") || !strings.Contains(w.Body.String(), "mailto:security@") {
+		t.Errorf("/security: %d", w.Code)
+	}
+}
+
+// TestSecurityTxtExpiry fails 60 days before security.txt expires, so the
+// policy is reviewed and the date moved before the file goes stale.
+func TestSecurityTxtExpiry(t *testing.T) {
+	if left := time.Until(SecurityTxtExpires); left < 60*24*time.Hour {
+		t.Errorf("security.txt expires on %s: review docs/policy/bug-bounty.md and move SecurityTxtExpires (less than a year ahead)", SecurityTxtExpires.Format(time.DateOnly))
+	}
+	if time.Until(SecurityTxtExpires) > 366*24*time.Hour {
+		t.Errorf("security.txt's Expires is more than a year ahead (RFC 9116)")
+	}
+}

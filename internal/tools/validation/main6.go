@@ -3,6 +3,7 @@ package validation
 import (
 	"context"
 	"crypto/x509"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -23,7 +24,8 @@ const usageV6 = `usage:
   admin v6 freeze  -checks ID,ID [-monitored ID,ID] -seed S -out FILE   freeze the population; prints the SHA-256 to publish
   admin v6 run     -frozen FILE -region NAME [-chrome PATH] [-min-chrome 164] -out FILE
   admin v6 analyse -frozen FILE -results FILE,FILE -out FILE
-Exit codes: 0 done, 1 a measure misses 95%, 2 usage, 3 error.`
+  admin v6 dated   [-chrome PATH] -expect FILE [-out FILE]         Stage 5's weekly check: each dated rule's lab chain in stable Chrome
+Exit codes: 0 done, 1 a measure misses 95% (dated: Chrome changed what it does with a rule's chain), 2 usage, 3 error.`
 
 // MainV6 runs "admin v6 ...".
 func MainV6(args []string) int {
@@ -42,6 +44,7 @@ func MainV6(args []string) int {
 	chrome := fs.String("chrome", "google-chrome", "Chrome's path")
 	minChrome := fs.Int("min-chrome", V6MinChrome, "the oldest Chrome allowed (lower only for the dry run on lab chains)")
 	results := fs.String("results", "", "result files, comma-separated")
+	expectFile := fs.String("expect", "", "what Chrome was last seen to do with each dated rule's chain")
 	out := fs.String("out", "-", "where the output goes")
 	if err := fs.Parse(args[1:]); err != nil {
 		return 2
@@ -59,6 +62,42 @@ func MainV6(args []string) int {
 				return 3, err
 			}
 			return 0, files.Default.Write(ctx, *out, "text/plain", []byte(strings.Join(hs, "\n")+"\n"))
+		case "dated":
+			var expect DatedExpect
+			if *expectFile != "" {
+				b, err := os.ReadFile(*expectFile)
+				if err != nil {
+					return 3, err
+				}
+				if expect, err = LoadDatedExpect(b); err != nil {
+					return 3, err
+				}
+			}
+			rs, err := RunDated(ctx, *chrome, expect, Now())
+			if err != nil {
+				return 3, err
+			}
+			changed := false
+			for _, r := range rs {
+				switch {
+				case r.Changed:
+					changed = true
+					fmt.Printf("CHANGED %s (%s its date): Chrome %s the affected chain; it %s before. Review the profiles' dated rule before it reaches a rating.\n",
+						r.Rule, r.Phase, r.Affected, r.Expected)
+				case r.Expected == "":
+					fmt.Printf("RECORD %s (%s its date): Chrome %s the affected chain; add it to the expectations\n", r.Rule, r.Phase, r.Affected)
+				default:
+					fmt.Printf("same %s (%s its date): Chrome %s the affected chain, as before\n", r.Rule, r.Phase, r.Affected)
+				}
+			}
+			b, _ := json.MarshalIndent(rs, "", "  ")
+			if err := files.Default.Write(ctx, *out, "application/json", append(b, '\n')); err != nil {
+				return 3, err
+			}
+			if changed {
+				return 1, nil
+			}
+			return 0, nil
 		case "freeze":
 			if *checks == "" || *seed == "" {
 				return 2, errors.New("freeze needs -checks and -seed")

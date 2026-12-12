@@ -217,3 +217,13 @@ jobs:
         env:
           PQR_REQUIRE_RESIDENCY: "1"
         run: go test -count=1 -run 'TestReplication' -v ./residency
+
+      # Stage 5 (O-1, X-10): the restore drill rehearsed on PostgreSQL 16:
+      # a base backup, archived WAL, recovery to a named point after a
+      # destructive mistake, and the checksums compared.
+      - name: Restore drill, rehearsed
+        env:
+          PQR_DRILL_PGBIN: /usr/lib/postgresql/16/bin
+          PQR_REQUIRE_DRILL: "1"
+          PQR_DRILL_ROWS: "300000"
+        run: go test -count=1 -run 'TestRehearsal' -v ./internal/tools/drill

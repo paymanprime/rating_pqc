@@ -1,0 +1,90 @@
+# Stage 5's standing tests (plan, "Standing tests"):
+#
+# - Weekly, Mondays: V6's harness on the lab. For every dated rule in a
+#   profile, a lab chain the rule affects and a control chain are loaded in
+#   the runner's current stable Chrome with the lab's roots trusted; a change
+#   in what Chrome does with the affected chain fails the run (and so alerts)
+#   before it reaches a rating. internal/tools/validation/dated_expect.json
+#   records what Chrome was last seen to do; C updates it, with the profile,
+#   when Chrome changes.
+# - Nightly: the method 1.1 fixtures against the fleet's code: the DNSSEC lab
+#   zones signed and validated by BIND, the SAML and identity-provider
+#   fixtures, and the MTC detector, also against live test endpoints once
+#   the repository variables name them (X-05).
+name: standing
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+    - cron: "37 3 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+env:
+  GO_VERSION: "1.27.5"
+
+jobs:
+  chrome:
+    name: dated rules in stable Chrome
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '17 5 * * 1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+
+      - name: Stable Chrome and NSS tools
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libnss3-tools
+          google-chrome --version
+
+      - name: Each dated rule's lab chain in Chrome
+        run: go run ./cmd/admin v6 dated -chrome google-chrome -expect internal/tools/validation/dated_expect.json -out "$RUNNER_TEMP/dated.json"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: dated-rules
+          path: ${{ runner.temp }}/dated.json
+          if-no-files-found: ignore
+
+  fixtures:
+    name: method 1.1 fixtures, nightly
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '37 3 * * *'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+
+      - name: DNSSEC lab, BIND signing and validating real zones
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends bind9 bind9-utils bind9-dnsutils
+          sudo cp /usr/sbin/named /usr/local/sbin/named-lab
+          sudo NAMED=/usr/local/sbin/named-lab sh lab/dnssec/setup.sh /tmp/dnslab
+          echo "PQR_DNSLAB=127.0.0.1:5302" >> "$GITHUB_ENV"
+          echo "PQR_REQUIRE_DNSLAB=1" >> "$GITHUB_ENV"
+
+      - name: DNSSEC, SAML, identity providers and MTC
+        env:
+          PQR_MTC: ${{ vars.PQR_MTC }}
+          PQR_MTC_OFFER: ${{ vars.PQR_MTC_OFFER }}
+          PQR_MTC_NONE: ${{ vars.PQR_MTC_NONE }}
+        run: go test -count=1 -v ./probe/dnskey ./probe/samlmeta ./probe/idpfind ./probe/oidcprobe ./probe/mtc ./probe/prober ./score

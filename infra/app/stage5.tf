@@ -160,6 +160,24 @@ resource "aws_iam_role_policy" "stage5_admin" {
   })
 }
 
+# The restore drill (X-10, docs/runbooks/restore-drill.md): admin drill
+# compare reads the master secret RDS makes for the restored instance, which
+# the runbook names pqr-drill-*, and no other RDS secret.
+resource "aws_iam_role_policy" "drill_admin" {
+  name = "drill"
+  role = aws_iam_role.freecheck["admin"].id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Action    = "secretsmanager:GetSecretValue"
+      Resource  = "arn:aws:secretsmanager:${local.primary}:${local.app}:secret:rds!db-*"
+      Condition = { StringLike = { "secretsmanager:ResourceTag/aws:rds:primaryDBInstanceArn" = "arn:aws:rds:${local.primary}:${local.app}:db:pqr-drill-*" } }
+    }]
+  })
+}
+
 # ---------------------------------------------------------------- alarms
 
 resource "aws_cloudwatch_metric_alarm" "residency_violation" {
