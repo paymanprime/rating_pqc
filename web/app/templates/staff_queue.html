@@ -1,14 +1,20 @@
 {{template "head" .}}
 {{$d := .Data}}
 <h1>Grading queue</h1>
-{{if $d.Contradictions}}<p class="notice"><a href="/staff/contradictions">{{$d.Contradictions}} contradictions</a> wait for resolution.</p>{{end}}
+{{if and $d.Contradictions (not $d.Analyst)}}<p class="notice"><a href="/staff/contradictions">{{$d.Contradictions}} contradictions</a> wait for resolution.</p>{{end}}
 <table class="list"><tr><th>Item</th><th>Supplier</th><th>Queued</th><th>Pages</th><th>From</th></tr>
 {{range $d.Rows}}<tr><td><a href="/staff/items/{{.ID}}">{{.Question}}</a></td><td><code>{{.Supplier}}</code></td><td>{{date .Queued}}</td><td>{{.Pages}}</td>
 <td>{{if eq .Source "signer"}}to grade{{else}}{{.Verifier}}: confirm, it moves a band{{end}}</td></tr>
 {{else}}<tr><td colspan="5">Nothing to grade.</td></tr>{{end}}
 </table>
-{{with $d.Sample}}<h2>Verified grades sampled for review</h2>
+{{with $d.Held}}<h2>{{if $d.Analyst}}Your grades waiting for a signer{{else}}Analysts' grades that move a band{{end}}</h2>
+<p>{{if $d.Analyst}}Each would move a buyer's band, so a signer approves it or returns it to you.{{else}}Each would move a buyer's band. Approve it, or return it to be graded again.{{end}}</p>
+<table class="list"><tr><th>Item</th><th>Supplier</th><th>Graded by</th><th>Queued</th></tr>
+{{range .}}<tr><td><a href="/staff/items/{{.ID}}">{{.Question}}</a></td><td><code>{{.Supplier}}</code></td><td>{{.HeldBy}}</td><td>{{date .Queued}}</td></tr>{{end}}
+</table>{{end}}
+{{if not $d.Analyst}}{{with $d.Sample}}<h2>Verified grades sampled for review</h2>
 <table class="list"><tr><th>Item</th><th>Supplier</th><th>Verifier</th><th>Queued</th></tr>
 {{range .}}<tr><td><a href="/staff/items/{{.ID}}">{{.Question}}</a></td><td><code>{{.Supplier}}</code></td><td>{{.Verifier}}</td><td>{{date .Queued}}</td></tr>{{end}}
-</table>{{end}}
+</table>{{end}}{{end}}
+{{if not $d.Analyst}}<p><a href="/staff/v3">Blind grading</a>: V3's runs, and the analysts' grades sampled for a second grade.</p>{{end}}
 {{template "foot" .}}

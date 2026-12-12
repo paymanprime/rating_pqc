@@ -27,6 +27,7 @@ func seedStage5(t *testing.T, e *env, x func(string, ...any), id func(string) st
 			id(i.name), i.sup, i.ten, kind, i.url, src)
 	}
 	x(`INSERT INTO pqr.obs_inbox (id) VALUES (gen_random_uuid())`)
+	x(`INSERT INTO pqr.grading_week (week, pairs, pooled) VALUES ('2027-08-23', 12, true)`)
 	x(`INSERT INTO pqr.tenant_move (tenant_id, to_region, by) VALUES ($1, 'eu', 'P')`, B)
 	// Connectors: A's with two vendors, B's with one.
 	x(`INSERT INTO pqr.connector (id, tenant_id, platform, base_url, client_id, secret, created_by) VALUES
@@ -59,6 +60,8 @@ func (e *env) allowedStage5(pr principal, table string, r row, onList func(strin
 		return service || (r["tenant_id"] == p.Tenant && (p.Role == tenancy.Owner || p.Role == tenancy.System))
 	case "connector_vendor":
 		return r["tenant_id"] == p.Tenant && (p.Role == tenancy.Owner || p.Role == tenancy.System)
+	case "grading_week":
+		return service || pr.db == "grader"
 	}
 	return false
 }
@@ -73,6 +76,7 @@ var wantStage5 = map[string]int{
 	"service/connector": 2, "S1-contact/connector": 0, "signer/connector": -1,
 	"A-owner/connector_vendor": 2, "A-analyst/connector_vendor": 0, "B-owner/connector_vendor": 1, "worker-A/connector_vendor": 2,
 	"service/connector_vendor": 0, "S1-contact/connector_vendor": 0, "signer/connector_vendor": -1,
+	"service/grading_week": 1, "signer/grading_week": 1, "A-owner/grading_week": 0, "worker-A/grading_week": 0,
 }
 
 func (e *env) checkWritesStage5(t *testing.T, c *checker) {
@@ -130,6 +134,17 @@ func (e *env) checkWritesStage5(t *testing.T, c *checker) {
 	c.ok(got == "0", "the service changed vendors: %s", got)
 	got = e.try(t, svc, `UPDATE pqr.connector SET last_error = 'x'`)
 	c.ok(got == "0", "the service changed connectors: %s", got)
+
+	// The weekly agreement is the worker's (the service) to write; the
+	// signer reads it.
+	signer := principals[9]
+	for _, w := range []struct {
+		pr   principal
+		want bool
+	}{{svc, true}, {signer, false}, {ownerA, false}, {worker, false}} {
+		got := e.try(t, w.pr, `INSERT INTO pqr.grading_week (week, pairs) VALUES ('2027-08-30', 31)`)
+		c.ok(is1(got) == w.want, "%s recording a week gave %s", w.pr.label, got)
+	}
 
 	// Previews are the worker's, for its own tenant.
 	for _, w := range []struct {

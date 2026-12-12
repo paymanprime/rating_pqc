@@ -91,6 +91,7 @@ locals {
     } : {})
     worker = merge({
       PQR_DISPUTE_ALERTS = local.cfg.contacts.security
+      PQR_GRADING_ALERTS = local.cfg.people.c.email
       }, local.packsigner_on ? {
       PQR_EXPORT_SIGNER_FUNCTION = aws_lambda_function.packsigner[0].function_name
     } : {})
@@ -126,6 +127,7 @@ locals {
         PQR_STAFF_CLIENT_ID  = local.eu.staff_client_id != "" ? local.eu.staff_client_id : local.staff.client_id
         PQR_STAFF_EMAILS     = join(",", local.staff.emails)
         PQR_STAFF_V3_GRADERS = join(",", lookup(local.staff, "v3_graders", []))
+        PQR_STAFF_ANALYSTS   = join(",", lookup(local.staff, "analysts", []))
       } : {})
       secrets = merge({ PQR_DB_PASSWORD = aws_secretsmanager_secret.db_role["pqr_app"].arn }, local.staff_on ? {
         PQR_DB_GRADER_PASSWORD  = aws_secretsmanager_secret.db_role["pqr_grader"].arn

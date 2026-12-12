@@ -7,7 +7,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"github.com/paymanprime/rating_pqc/connector"
 	"net"
 	"os"
 	"strconv"
@@ -15,8 +14,10 @@ import (
 	"time"
 
 	"github.com/paymanprime/rating_pqc/agent"
+	"github.com/paymanprime/rating_pqc/connector"
 	"github.com/paymanprime/rating_pqc/evidence"
 	"github.com/paymanprime/rating_pqc/freecheck"
+	"github.com/paymanprime/rating_pqc/grading"
 	"github.com/paymanprime/rating_pqc/internal/jobq"
 	"github.com/paymanprime/rating_pqc/ratings"
 	"github.com/paymanprime/rating_pqc/store"
@@ -41,6 +42,8 @@ import (
 //	                                                secret's workos_api_key); unset turns it off
 //	PQR_REQUIRE_PASSKEYS                            "false" lets owners act without a passkey (development only)
 //	PQR_STAFF_V3_GRADERS                            V3's outside graders: they sign in like signers, to the blind view only
+//	PQR_STAFF_ANALYSTS                              the evidence analysts (Stage 5): they grade the queue; a signer
+//	                                                approves their band-moving grades and grades a 10% sample again
 func (a *App) AppServer(ctx context.Context, insecure bool) (*app.Server, error) {
 	cfg := app.Config{
 		BaseURL:          a.Deps.BaseURL,
@@ -124,6 +127,15 @@ func (a *App) AppServer(ctx context.Context, insecure bool) (*app.Server, error)
 				allowed[e], s.V3Graders[e] = true, true
 			}
 		}
+		// Stage 5: the evidence analysts grade the queue; a keyed hash
+		// picks 10% of their grades for a signer to grade again, blind.
+		s.Analysts = map[string]bool{}
+		for _, e := range strings.Split(Get("PQR_STAFF_ANALYSTS"), ",") {
+			if e = strings.ToLower(strings.TrimSpace(e)); e != "" {
+				allowed[e], s.Analysts[e] = true, true
+			}
+		}
+		s.SampleKey = a.SampleKey()
 		s.Staff = &app.StaffAuth{Issuer: Get("PQR_STAFF_ISSUER"), ClientID: Get("PQR_STAFF_CLIENT_ID"),
 			ClientSecret: os.Getenv("PQR_STAFF_CLIENT_SECRET"), RedirectURL: cfg.BaseURL + "/staff/callback",
 			Allowed: allowed, Key: derive(a.Secrets.CSRFKey, "staff-session"), Insecure: insecure}
@@ -222,6 +234,11 @@ func derive(key []byte, use string) []byte {
 	m.Write([]byte("pqr/" + use))
 	return m.Sum(nil)
 }
+
+// SampleKey picks the analysts' grades that are graded twice (Stage 5,
+// double grading): the graders do not hold it; the auditor's check
+// (admin grading check) uses it to reproduce the choice.
+func (a *App) SampleKey() []byte { return grading.SampleKey(a.Secrets.TokenKey) }
 
 // ConnectorKey seals and opens the risk-platform connector's client secrets
 // (Stage 5): the web service seals, the worker opens.

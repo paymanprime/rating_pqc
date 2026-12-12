@@ -92,6 +92,13 @@ func TestV3EndToEnd(t *testing.T) {
 	if r.Pairs != 19 || r.Missing != 1 || r.Kappa <= 0.5 || r.Kappa >= 1 || r.Lo > r.Kappa || r.Hi < r.Kappa || r.SigmaR <= 0 || len(r.FullLevel) != 1 {
 		t.Errorf("%+v", r)
 	}
+	// Stage 5: judged on the rubric levels and the grades separately; the
+	// grades agree everywhere, the rubric levels do not, so the rubric
+	// kappa is below the joint scale's.
+	if r.Grade != 1 || r.Rubric >= r.Kappa || r.RubricLo > r.Rubric || r.RubricHi < r.Rubric || r.Pass != (r.Rubric >= V3Target) ||
+		!strings.Contains(r.Markdown(), "rubric levels (3)") {
+		t.Errorf("restated V3: rubric %.3f [%.3f, %.3f], grade %.3f, joint %.3f, pass %v", r.Rubric, r.RubricLo, r.RubricHi, r.Grade, r.Kappa, r.Pass)
+	}
 	if r.Exact < 16 || !strings.Contains(r.Markdown(), "B-NOTE") || !r.Small {
 		t.Errorf("exact %d", r.Exact)
 	}

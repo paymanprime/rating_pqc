@@ -13,11 +13,21 @@
 {{with $d.Verification}}<h2>Verifier</h2>
 <p>{{$d.Verifier}}{{if $d.Assessor}}, assessed by {{$d.Assessor}}{{end}}: {{.Summary}}</p>
 {{with .Findings}}<ul class="findings">{{range .}}<li><strong>{{.Kind}}</strong>{{if .Endpoint}} {{.Endpoint}}{{end}}: {{.Detail}}</li>{{end}}</ul>{{end}}{{end}}
+{{with $d.Held}}<h2>An analyst's grade, held: it moves a band</h2>
+<p>{{.By}} graded it rubric {{.Rubric}}, E{{.Grade}}{{if .Passage}}, relying on {{.Passage}}{{end}}: {{.Reason}} ({{date .At}}).</p>
+{{if $d.Analyst}}<p>A signer approves it or returns it to be graded again.</p>{{else}}
+<form method="post" action="/staff/items/{{$d.ID}}">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<label>Reason, one line (needed to return it) <input name="reason" maxlength="300"></label>
+<button name="action" value="approve">Approve the grade and the band change</button>
+<button name="action" value="return">Return it to be graded again</button>
+</form>{{end}}
+{{else}}
 {{if $d.Verified}}
 <h2>{{if eq $d.State "queued"}}Proposed grade{{else}}Applied grade, in the review sample{{end}}</h2>
 <p>Rubric {{if $d.ProposedRubric.Valid}}{{$d.ProposedRubric.Float64}}{{end}}, E{{$d.Proposed.Int64}}, from {{$d.Source}} {{$d.Verifier}}{{$d.Assessor}}.
 {{if eq $d.State "queued"}}It would move a buyer's band, so it waits for you. You confirm it or decline it; you do not change it.{{else}}It was applied without you; one in ten such grades is sampled for review.{{end}}</p>
-{{if or (eq $d.State "queued") (and $d.Sample (not $d.Reviewed))}}
+{{if and (not $d.Analyst) (or (eq $d.State "queued") (and $d.Sample (not $d.Reviewed)))}}
 <form method="post" action="/staff/items/{{$d.ID}}">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <label>Reason, one line (needed to decline) <input name="reason" maxlength="300"></label>
@@ -25,7 +35,7 @@
 <button name="action" value="decline">Decline: grade it by hand</button>
 </form>{{end}}
 {{else}}
-{{if eq $d.Q.ID "X2"}}<h2>Independent assessment (E4)</h2>
+{{if and (eq $d.Q.ID "X2") (not $d.Analyst)}}<h2>Independent assessment (E4)</h2>
 {{with $d.Assessment}}<p class="flag">This report cannot be E4:</p><ul class="findings">{{range .Findings}}{{if ne .Kind "info"}}<li><strong>{{.Kind}}</strong>: {{.Detail}}</li>{{end}}{{end}}</ul><p>Grade it E0 to E2 below.</p>{{end}}
 <form method="post" action="/staff/items/{{$d.ID}}">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -59,5 +69,6 @@
 <label>Reason, one line <input name="reason" required maxlength="300" value="{{$d.Reason}}"></label>
 <button>Record grade</button>
 </form>
+{{end}}
 {{end}}
 {{template "foot" .}}

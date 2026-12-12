@@ -92,7 +92,8 @@
     "emails": [
       "c@pqr.example"
     ],
-    "v3_graders": []
+    "v3_graders": [],
+    "analysts": []
   },
   "sandbox_applied": false,
   "stage4": {

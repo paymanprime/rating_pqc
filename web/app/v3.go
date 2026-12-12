@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/paymanprime/rating_pqc/evidence"
+	"github.com/paymanprime/rating_pqc/grading"
 )
 
 // V3, blind double grading (Stage 4 plan, "V3: grading reliability"): a
@@ -56,10 +57,14 @@ type v3Run struct {
 func (s *Server) v3Runs(c *Call) error {
 	var runs []v3Run
 	err := s.graderTx(c, func(tx *sql.Tx) error {
+		// Stage 5: in the double-grading run, a signer never grades an item
+		// they graded first (the stratum names the first grader); outside
+		// graders grade V3's runs only.
 		rs, err := tx.Query(`SELECT p.run, count(*), count(g.pair_id),
 			(SELECT x.id::text FROM pqr.v3_pair x WHERE x.run = p.run AND NOT EXISTS (SELECT 1 FROM pqr.v3_grade y WHERE y.pair_id = x.id)
-			  ORDER BY x.position LIMIT 1)
-			FROM pqr.v3_pair p LEFT JOIN pqr.v3_grade g ON g.pair_id = p.id GROUP BY p.run ORDER BY p.run`)
+			  AND NOT (x.run = $2 AND x.stratum = $1) ORDER BY x.position LIMIT 1)
+			FROM pqr.v3_pair p LEFT JOIN pqr.v3_grade g ON g.pair_id = p.id WHERE NOT (p.run = $2 AND $3) GROUP BY p.run ORDER BY p.run`,
+			c.staff.Email, grading.Run, s.V3Graders[c.staff.Email])
 		if err != nil {
 			return err
 		}
@@ -156,9 +161,12 @@ func (s *Server) v3Grade(c *Call) error {
 	note := truncateText(strings.TrimSpace(c.R.PostFormValue("note")), 1000)
 	var next sql.NullString
 	err = s.graderTx(c, func(tx *sql.Tx) error {
-		var run string
-		if err := tx.QueryRow(`SELECT run FROM pqr.v3_pair WHERE id = $1`, id).Scan(&run); err != nil {
+		var run, stratum string
+		if err := tx.QueryRow(`SELECT run, stratum FROM pqr.v3_pair WHERE id = $1`, id).Scan(&run, &stratum); err != nil {
 			return err
+		}
+		if run == grading.Run && (stratum == c.staff.Email || s.V3Graders[c.staff.Email]) {
+			return Bad("This item is graded again by a signer who did not grade it first.")
 		}
 		if _, err := tx.Exec(`INSERT INTO pqr.v3_grade (pair_id, grader, rubric, grade, note) VALUES ($1, $2, $3, $4, $5)`,
 			id, c.actor(), rubric, grade, note); err != nil {
@@ -168,7 +176,7 @@ func (s *Server) v3Grade(c *Call) error {
 			return err
 		}
 		err := tx.QueryRow(`SELECT x.id::text FROM pqr.v3_pair x WHERE x.run = $1 AND NOT EXISTS (SELECT 1 FROM pqr.v3_grade y WHERE y.pair_id = x.id)
-			ORDER BY x.position LIMIT 1`, run).Scan(&next)
+			AND NOT (x.run = $2 AND x.stratum = $3) ORDER BY x.position LIMIT 1`, run, grading.Run, c.staff.Email).Scan(&next)
 		if err == sql.ErrNoRows {
 			return nil // the run is done
 		}

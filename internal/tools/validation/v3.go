@@ -11,18 +11,24 @@ import (
 	"strings"
 
 	"github.com/paymanprime/rating_pqc/evidence"
+	"github.com/paymanprime/rating_pqc/grading"
 	"github.com/paymanprime/rating_pqc/internal/stats"
 	"github.com/paymanprime/rating_pqc/tenancy"
 )
 
 // V3 (Stage 4 plan, "V3: grading reliability"): 200 claim-and-evidence
 // pairs drawn from the grading queue, stratified by question tier and
-// evidence type, each graded twice, blind; weighted Cohen's kappa over the
-// joint scale of rubric level and grade, with a bootstrap interval; and
-// sigma_r = sd(r1 - r2) / sqrt 2, which replaces the method's placeholder.
+// evidence type, each graded twice, blind; and sigma_r = sd(r1 - r2) /
+// sqrt 2, which replaces the method's placeholder.
+//
+// Restated in Stage 5 (plan, "Correction to V3"): on the joint scale of
+// rubric level and grade, near misses cost almost nothing and a lax grader
+// passes; V3 now requires linear-weighted kappa of at least 0.80 on the
+// three rubric levels and on the five grades, each with its bootstrap
+// interval. The joint scale is still reported, for continuity.
 
-// V3Target is the kappa the plan requires, as a point estimate.
-const V3Target = 0.80
+// V3Target is the kappa the plan requires on each scale, as a point estimate.
+const V3Target = grading.Target
 
 // QueueGrader names the item's original grade, copied in by the draw.
 const QueueGrader = "queue"
@@ -156,15 +162,18 @@ type V3Pair struct {
 type V3Report struct {
 	Run, A, B string
 	Pairs     int
-	Missing   int // pairs one grader has not graded
-	Kappa     float64
+	Missing   int     // pairs one grader has not graded
+	Kappa     float64 // the joint scale (Stage 4's measure), for continuity
 	Lo, Hi    float64
-	SigmaR    float64
-	Exact     int // pairs graded identically
-	FullLevel []V3Pair
-	ByStratum map[string]int
-	Pass      bool
-	Small     bool // fewer than 200 pairs
+	// Stage 5: the measures V3 is judged on.
+	Rubric, RubricLo, RubricHi float64
+	Grade, GradeLo, GradeHi    float64
+	SigmaR                     float64
+	Exact                      int // pairs graded identically
+	FullLevel                  []V3Pair
+	ByStratum                  map[string]int
+	Pass                       bool
+	Small                      bool // fewer than 200 pairs
 }
 
 // joint places a grade on the joint ordinal scale: grade first, then rubric.
@@ -243,7 +252,16 @@ func ReportV3(ctx context.Context, db *sql.DB, run, a, b string, seed uint64) (*
 		ss += (x - mean) * (x - mean)
 	}
 	r.SigmaR = math.Sqrt(ss/float64(len(d)-1)) / math.Sqrt2
-	r.Pass = r.Kappa >= V3Target
+	gp := make([]grading.Pair, len(pairs))
+	for i, p := range pairs {
+		gp[i] = grading.Pair{ID: p.ID, Rubric1: p.RubricA, Rubric2: p.RubricB, Grade1: int(p.GradeA), Grade2: int(p.GradeB)}
+	}
+	m, err := grading.Measure(gp, seed)
+	if err != nil {
+		return nil, err
+	}
+	r.Rubric, r.RubricLo, r.RubricHi, r.Grade, r.GradeLo, r.GradeHi = m.Rubric, m.RubricLo, m.RubricHi, m.Grade, m.GradeLo, m.GradeHi
+	r.Pass = r.Rubric >= V3Target && r.Grade >= V3Target
 	return r, nil
 }
 
@@ -254,13 +272,16 @@ func (r *V3Report) Markdown() string {
 	if r.Missing > 0 {
 		fmt.Fprintf(&b, " (%d not yet graded by both)", r.Missing)
 	}
-	fmt.Fprintf(&b, ".\n\n| Measure | Value |\n|---|---|\n| weighted kappa (linear, rubric level within grade) | %.3f |\n| 95%% bootstrap interval | %.3f to %.3f |\n"+
-		"| identical grades | %d of %d |\n| sigma_r = sd(r1 - r2) / sqrt 2 | %.3f |\n\n", r.Kappa, r.Lo, r.Hi, r.Exact, r.Pairs, r.SigmaR)
-	verdict := "meets"
+	fmt.Fprintf(&b, ".\n\n| Measure | Linear-weighted kappa | 95%% bootstrap interval |\n|---|---|---|\n"+
+		"| rubric levels (3) | %.3f | %.3f to %.3f |\n| grades (5) | %.3f | %.3f to %.3f |\n| joint scale (15; Stage 4's measure) | %.3f | %.3f to %.3f |\n\n"+
+		"| | |\n|---|---|\n| identical grades | %d of %d |\n| sigma_r = sd(r1 - r2) / sqrt 2 | %.3f |\n\n",
+		r.Rubric, r.RubricLo, r.RubricHi, r.Grade, r.GradeLo, r.GradeHi, r.Kappa, r.Lo, r.Hi, r.Exact, r.Pairs, r.SigmaR)
+	verdict := "meet"
 	if !r.Pass {
-		verdict = "does not meet"
+		verdict = "do not both meet"
 	}
-	fmt.Fprintf(&b, "The point estimate %s the target of %.2f; the interval is published with it.", verdict, V3Target)
+	fmt.Fprintf(&b, "The rubric and grade estimates %s the target of %.2f (restated in Stage 5: each scale on its own, not the joint scale); "+
+		"the intervals are published with them.", verdict, V3Target)
 	if r.Small {
 		b.WriteString(" With fewer than 200 pairs the interval is wider than the plan assumed.")
 	}

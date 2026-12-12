@@ -49,7 +49,7 @@ var tables = []string{"tenant", "tenant_flag", "supplier", "app_user", "signin_t
 	"dispute_log", "correction", "endpoint_role", "api_key", "webhook", "webhook_delivery", "export", "sso_connection",
 	"tenant_domain", "passkey", "webauthn_challenge", "v3_pair", "v3_grade",
 	// Stage 5
-	"idp", "rating_preview", "obs_inbox", "tenant_move", "connector", "connector_vendor"}
+	"idp", "rating_preview", "obs_inbox", "tenant_move", "connector", "connector_vendor", "grading_week"}
 
 type principal struct {
 	label string

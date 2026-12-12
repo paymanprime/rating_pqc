@@ -38,6 +38,8 @@ locals {
   # The admin task subscribes to the EU stack's publication as the EU
   # replication role (admin residency subscribe -name from_eu).
   stage5_task_env = {
+    # Double grading's weekly review goes to the signer, C.
+    worker = { PQR_GRADING_ALERTS = local.cfg.people.c.email }
     admin = local.eu_applied ? {
       PQR_REPLICATION_PEER_HOST   = data.aws_db_instance.eu[0].address
       PQR_REPLICATION_PEER_SECRET = data.aws_secretsmanager_secret.eu_replication[0].arn

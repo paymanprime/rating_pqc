@@ -92,6 +92,14 @@ type Server struct {
 	// V3Graders are staff who may use only the blind-grading view (V3's
 	// outside grader).
 	V3Graders map[string]bool
+	// Analysts are staff who grade the queue (Stage 5, the evidence
+	// analyst): a grade of theirs that would move a band waits for a
+	// signer; they may not confirm verified grades, resolve
+	// contradictions or act on disputes.
+	Analysts map[string]bool
+	// SampleKey picks the analysts' grades a signer grades again, blind
+	// (grading.Selected); nil turns double grading off.
+	SampleKey []byte
 	// Region is this stack's region and the others' addresses (Stage 5): a
 	// tenant that lives elsewhere is redirected there, never served.
 	Region region.Config
@@ -281,6 +289,10 @@ func (s *Server) serve(rt Route, w http.ResponseWriter, r *http.Request) {
 		c.staff = ss
 		if s.v3Only(c, rt) {
 			s.v3Refuse(w, r, c)
+			return
+		}
+		if s.analystBarred(c, rt) {
+			s.analystRefuse(w, r, c)
 			return
 		}
 	} else if rt.Who != Public {

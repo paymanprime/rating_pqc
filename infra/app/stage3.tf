@@ -93,6 +93,8 @@ locals {
         PQR_STAFF_EMAILS    = join(",", local.staff.emails)
         # Stage 4: V3's outside graders, confined to the blind view.
         PQR_STAFF_V3_GRADERS = join(",", lookup(local.staff, "v3_graders", []))
+        # Stage 5: the evidence analysts, who grade the queue.
+        PQR_STAFF_ANALYSTS = join(",", lookup(local.staff, "analysts", []))
       } : {})
       secrets = merge({ PQR_DB_PASSWORD = aws_secretsmanager_secret.db_role["pqr_app"].arn }, local.staff_on ? {
         PQR_DB_GRADER_PASSWORD  = aws_secretsmanager_secret.db_role["pqr_grader"].arn
