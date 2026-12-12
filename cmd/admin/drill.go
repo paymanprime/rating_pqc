@@ -11,6 +11,7 @@ import (
 	"github.com/paymanprime/rating_pqc/internal/appenv"
 	"github.com/paymanprime/rating_pqc/internal/awsapi"
 	"github.com/paymanprime/rating_pqc/internal/tools/drill"
+	"github.com/paymanprime/rating_pqc/internal/tools/files"
 	"github.com/paymanprime/rating_pqc/residency"
 	"github.com/paymanprime/rating_pqc/store"
 )
@@ -23,6 +24,10 @@ import (
 //	                                                 application's checks on it (exit 1 on any difference)
 //	admin drill rehearse -pgbin DIR -dir DIR [-rows N]
 //	                                                 the drill on a local PostgreSQL
+//
+// FILE is as for the other admin tools (internal/tools/files): in a one-off
+// task, s3:results-shadow/admin/drill/NAME.json keeps the point in the
+// results bucket for the compare.
 func drillCmd(ctx context.Context, args []string) error {
 	usage := errors.New("drill point -out FILE | compare -point FILE -host H [-secret ARN] | rehearse -pgbin DIR -dir DIR [-rows N]")
 	if len(args) == 0 {
@@ -67,7 +72,7 @@ func drillCmd(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
-		if err := os.WriteFile(*out, b, 0o600); err != nil {
+		if err := files.Default.Write(ctx, *out, "application/json", append(b, '\n')); err != nil {
 			return err
 		}
 		fmt.Printf("point %q at %s: %d tables recorded in %s; restore to this time\n", p.Name, p.At.UTC().Format("2006-01-02T15:04:05.000000Z"), len(p.Tables), *out)
@@ -76,7 +81,7 @@ func drillCmd(ctx context.Context, args []string) error {
 		if *pointFile == "" || *host == "" {
 			return usage
 		}
-		b, err := os.ReadFile(*pointFile)
+		b, err := files.Default.Read(ctx, *pointFile)
 		if err != nil {
 			return err
 		}

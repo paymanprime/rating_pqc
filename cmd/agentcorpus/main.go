@@ -5,6 +5,11 @@
 //
 //	PQR_MODEL_API=messages|chat PQR_MODEL_URL=https://... PQR_MODEL_NAME=... PQR_MODEL_KEY=... \
 //	  agentcorpus -dir agent/corpus [-bakeoff] [-out report.json]
+//
+// For the EU stack's model (Stage 5), Bedrock through an inference profile,
+// with AWS credentials for the EU account in the environment:
+//
+//	AWS_REGION=eu-central-1 PQR_MODEL_API=bedrock PQR_MODEL_NAME=eu.anthropic.claude-... agentcorpus ...
 package main
 
 import (
@@ -17,6 +22,7 @@ import (
 
 	"github.com/paymanprime/rating_pqc/agent"
 	"github.com/paymanprime/rating_pqc/evidence"
+	"github.com/paymanprime/rating_pqc/internal/awsapi"
 )
 
 func main() { os.Exit(run(os.Args[1:])) }
@@ -29,10 +35,21 @@ func run(args []string) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	m := &agent.HTTPModel{API: os.Getenv("PQR_MODEL_API"), URL: os.Getenv("PQR_MODEL_URL"), Model: os.Getenv("PQR_MODEL_NAME"), Key: os.Getenv("PQR_MODEL_KEY")}
-	if m.API == "" || m.URL == "" || m.Model == "" || m.Key == "" {
-		fmt.Fprintln(os.Stderr, "set PQR_MODEL_API, PQR_MODEL_URL, PQR_MODEL_NAME and PQR_MODEL_KEY")
-		return 2
+	var m agent.Model
+	if os.Getenv("PQR_MODEL_API") == agent.Bedrock {
+		region := os.Getenv("AWS_REGION")
+		if region == "" || os.Getenv("PQR_MODEL_NAME") == "" {
+			fmt.Fprintln(os.Stderr, "set AWS_REGION and PQR_MODEL_NAME (the inference profile) for bedrock")
+			return 2
+		}
+		m = &agent.BedrockModel{Profile: os.Getenv("PQR_MODEL_NAME"), Invoke: awsapi.NewClient(region).BedrockInvoke}
+	} else {
+		h := &agent.HTTPModel{API: os.Getenv("PQR_MODEL_API"), URL: os.Getenv("PQR_MODEL_URL"), Model: os.Getenv("PQR_MODEL_NAME"), Key: os.Getenv("PQR_MODEL_KEY")}
+		if h.API == "" || h.URL == "" || h.Model == "" || h.Key == "" {
+			fmt.Fprintln(os.Stderr, "set PQR_MODEL_API, PQR_MODEL_URL, PQR_MODEL_NAME and PQR_MODEL_KEY")
+			return 2
+		}
+		m = h
 	}
 	cases, err := agent.LoadCases(*dir)
 	if err != nil {

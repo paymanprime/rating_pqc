@@ -108,12 +108,14 @@ func Compare(want, got *Point) []string {
 
 // Quiet checks that no session but this one is connected to the database,
 // so that the recorded point is the database at that time (the managed
-// database restores to a time).
+// database restores to a time). RDS's own monitoring sessions (rdsadmin)
+// do not write, and are not counted.
 func Quiet(ctx context.Context, db interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }) error {
 	rs, err := db.QueryContext(ctx, `SELECT usename, coalesce(application_name, ''), state FROM pg_stat_activity
-		WHERE datname = current_database() AND pid <> pg_backend_pid() AND backend_type = 'client backend'`)
+		WHERE datname = current_database() AND pid <> pg_backend_pid() AND backend_type = 'client backend'
+		  AND usename IS DISTINCT FROM 'rdsadmin'`)
 	if err != nil {
 		return err
 	}
@@ -132,6 +134,29 @@ func Quiet(ctx context.Context, db interface {
 	if len(others) > 0 {
 		return fmt.Errorf("drill: other sessions are connected, so the point would not be a quiet moment: %s; stop the services first",
 			strings.Join(others, "; "))
+	}
+	// A subscription applies the other stack's rows without a client
+	// session; it must be disabled while the point is taken.
+	subs, err := db.QueryContext(ctx, `SELECT subname FROM pg_subscription
+		WHERE subenabled AND subdbid = (SELECT oid FROM pg_database WHERE datname = current_database()) ORDER BY 1`)
+	if err != nil {
+		return err
+	}
+	defer subs.Close()
+	var on []string
+	for subs.Next() {
+		var n string
+		if err := subs.Scan(&n); err != nil {
+			return err
+		}
+		on = append(on, n)
+	}
+	if err := subs.Err(); err != nil {
+		return err
+	}
+	if len(on) > 0 {
+		return fmt.Errorf("drill: the subscription %s still applies the other stack's rows; ALTER SUBSCRIPTION ... DISABLE while the point is taken",
+			strings.Join(on, ", "))
 	}
 	return nil
 }

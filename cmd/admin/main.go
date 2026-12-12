@@ -19,6 +19,7 @@
 //	admin v5 [-synthetic]                                  Stage 4's sensitivity of the ordering to the weights
 //	admin v7 -snapshot FILE                                Stage 4's gaming pre-run on a snapshot
 //	admin v6 hosts|freeze|run|analyse ...                  Stage 4's 15 March test (headless Chrome)
+//	admin v6 dated -chrome PATH -expect FILE               Stage 5's weekly check of each dated rule in stable Chrome
 //	admin event publish ID -title T -announced T -scope S -source URL -by WHO
 //	                                                        add a dated rule to the watch feed; re-score; tell webhooks
 //	admin handcheck sheet|compare ...                      the hand-check tool (cmd/handcheck), inside the VPC
@@ -29,7 +30,8 @@
 //	admin backtest ...                                     Stage 5's back-test of method 1.1
 //	admin method11 notify -in FILE -by WHO                 Stage 5's notices of method 1.1
 //	admin residency setup|publish|subscribe|check ...      Stage 5's residency (the migrate step runs check)
-//	admin tenant move copy|switch|purge ...                Stage 5's move of a tenant between the stacks
+//	admin tenant move copy|switch|purge ...                Stage 5's move of a tenant between the stacks; copy takes
+//	                                                       -to-host H -to-secret ARN (the other stack's master secret)
 //	admin grading review -week D | check -since D -analysts A,B
 //	                                                       Stage 5's double grading: a week's review; the sample reproduced
 //	admin drill point|compare|rehearse ...                 Stage 5's restore drill (internal/tools/drill)
@@ -144,7 +146,11 @@ func run(cmd string, args []string) error {
 	}
 	defer db.Close()
 	if cmd == "tenant" {
-		return tenants.Run(ctx, db, args, os.Stdout)
+		a, err := moveArgs(ctx, args)
+		if err != nil {
+			return err
+		}
+		return tenants.Run(ctx, db, a, os.Stdout)
 	}
 	if cmd == "ratings" {
 		return ratingsCmd(ctx, db, args)

@@ -7,9 +7,11 @@ import (
 	"encoding/hex"
 	"os"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/paymanprime/rating_pqc/internal/tools/drill"
 	"github.com/paymanprime/rating_pqc/store"
 )
 
@@ -175,6 +177,32 @@ func TestReplication(t *testing.T) {
 	if n := count(eu, `SELECT count(*) FROM pqr.obs_inbox`); n != 10000 {
 		t.Errorf("EU inbox: %d", n)
 	}
+
+	// 5. The restore drill's point (X-10) is refused while a subscription
+	// applies the other stack's rows, and taken once it is disabled. The
+	// test's own pool keeps no idle sessions, which would count as others.
+	eu.SetMaxIdleConns(0)
+	conn, err := eu.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if err := drill.Quiet(ctx, conn); err == nil || !strings.Contains(err.Error(), "from_us") {
+		t.Errorf("the drill's point was allowed with the subscription on: %v", err)
+	}
+	x(eu, `ALTER SUBSCRIPTION from_us DISABLE`)
+	// A closed session leaves pg_stat_activity a moment after the client.
+	var qerr error
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if qerr = drill.Quiet(ctx, conn); qerr == nil {
+			break
+		}
+	}
+	if qerr != nil {
+		t.Errorf("with the subscription disabled: %v", qerr)
+	}
+	x(eu, `ALTER SUBSCRIPTION from_us ENABLE`)
+	t.Log("PASS the drill's point waits for the subscription to be disabled")
 }
 
 var dbnameRE = regexp.MustCompile(`dbname=\S+`)

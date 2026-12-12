@@ -239,6 +239,9 @@ locals {
       { Effect = "Allow", Action = "secretsmanager:GetSecretValue", Resource = data.aws_secretsmanager_secret.us_replication.arn },
       { Effect = "Allow", Action = "kms:Decrypt", Resource = data.aws_kms_alias.us["app-data"].target_key_arn },
       local.drill_secret,
+      # The admin tools' working files (internal/tools/files): the drill's
+      # point, between "drill point" and "drill compare".
+      { Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject"], Resource = "${module.results_bucket.arn}/results-shadow/admin/*" },
     ])
   }
 }

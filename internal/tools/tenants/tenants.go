@@ -5,7 +5,7 @@
 //
 //	admin tenant list
 //	admin tenant create -name NAME -owner EMAIL [-profile P] -by WHO -reason WHY
-//	admin tenant flag -tenant ID -flag import|campaigns|monitoring|ratings -on|-off -by WHO -reason WHY
+//	admin tenant flag -tenant ID -flag NAME -on|-off -by WHO -reason WHY   NAME is one of Flags
 //	admin tenant owner -tenant ID -email EMAIL -by WHO -reason WHY   add an owner (the first sign-in link is requested by them)
 //	admin tenant sso -tenant ID -connection CONN -organization ORG [-groups '{"Group": "owner"}'] [-default viewer] -by WHO -reason WHY
 //	                                                                 map a broker connection to the tenant (Stage 4)
@@ -28,7 +28,7 @@ import (
 )
 
 // Flags are the per-tenant features.
-var Flags = []string{"import", "campaigns", "monitoring", "ratings", "evidence", "handshake", "exports", "api", "sso", "method10"}
+var Flags = []string{"import", "campaigns", "monitoring", "ratings", "evidence", "handshake", "exports", "api", "sso", "method10", "connector"}
 
 // Run carries out one tenant command.
 func Run(ctx context.Context, db *sql.DB, args []string, out io.Writer) error {

@@ -150,6 +150,14 @@ resource "aws_iam_role_policy" "stage5_admin" {
     Version = "2012-10-17"
     Statement = [
       { Effect = "Allow", Action = "secretsmanager:GetSecretValue", Resource = data.aws_secretsmanager_secret.eu_replication[0].arn },
+      # Tenant moves to the EU (admin tenant move copy -to-secret): the EU
+      # database's master secret, which RDS manages, and no other.
+      {
+        Effect    = "Allow"
+        Action    = "secretsmanager:GetSecretValue"
+        Resource  = "arn:aws:secretsmanager:${local.s5.eu.region}:${local.app}:secret:rds!db-*"
+        Condition = { StringEquals = { "secretsmanager:ResourceTag/aws:rds:primaryDBInstanceArn" = "arn:aws:rds:${local.s5.eu.region}:${local.app}:db:pqr-eu" } }
+      },
       {
         Effect    = "Allow"
         Action    = "kms:Decrypt"

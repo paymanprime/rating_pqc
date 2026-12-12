@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -93,4 +94,59 @@ func replicationConnInfo(host, password string) (string, error) {
 		return "", errors.New("residency subscribe: the peer's host or password has characters a connection string cannot carry")
 	}
 	return fmt.Sprintf("host=%s port=5432 dbname=pqr user=%s password=%s sslmode=require", host, residency.ReplicationRole, password), nil
+}
+
+// moveArgs lets "tenant move copy" name the other stack's database by its
+// address and its master secret (-to-host H -to-secret ARN) instead of a
+// connection string with a password in the task's command. It returns the
+// arguments with -to filled in, in-process.
+func moveArgs(ctx context.Context, args []string) ([]string, error) {
+	if len(args) < 2 || args[0] != "move" || args[1] != "copy" {
+		return args, nil
+	}
+	var host, secret string
+	var rest []string
+	for i := 0; i < len(args); i++ {
+		switch a := args[i]; {
+		case (a == "-to-host" || a == "-to-secret") && i+1 < len(args):
+			if a == "-to-host" {
+				host = args[i+1]
+			} else {
+				secret = args[i+1]
+			}
+			i++
+		default:
+			rest = append(rest, a)
+		}
+	}
+	if secret == "" {
+		return rest, nil
+	}
+	if host == "" {
+		host = os.Getenv("PQR_REPLICATION_PEER_HOST")
+	}
+	raw, err := awsapi.NewClient(appenv.Get("AWS_REGION")).GetSecretString(ctx, secret)
+	if err != nil {
+		return nil, fmt.Errorf("tenant move: the other stack's master secret: %w", err)
+	}
+	var c struct {
+		Username string `json:"username"`
+		Password string `json:"password"`
+	}
+	if err := json.Unmarshal([]byte(raw), &c); err != nil || c.Username == "" || c.Password == "" {
+		return nil, errors.New("tenant move: the master secret is not RDS's {username, password}")
+	}
+	dsn, err := masterConnInfo(host, c.Username, c.Password)
+	if err != nil {
+		return nil, err
+	}
+	return append(rest, "-to", dsn), nil
+}
+
+// masterConnInfo is the other stack's database as its master user, over TLS.
+func masterConnInfo(host, user, password string) (string, error) {
+	if host == "" || strings.ContainsAny(host+user+password, " '\\\x00") {
+		return "", errors.New("tenant move: the other database's host or credentials have characters a connection string cannot carry")
+	}
+	return fmt.Sprintf("host=%s port=5432 dbname=pqr user=%s password=%s sslmode=require", host, user, password), nil
 }
