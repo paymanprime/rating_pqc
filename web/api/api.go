@@ -40,7 +40,7 @@ var Spec []byte
 type Server struct {
 	DB    *sql.DB // as pqr_app
 	Bank  *evidence.Bank
-	Packs func(ctx context.Context, key string) ([]byte, error) // the reports bucket; nil: packs are not served
+	Packs func(ctx context.Context, key string) ([]byte, error) // the exports bucket; nil: packs are not served
 	Now   func() time.Time
 	Log   *slog.Logger
 }

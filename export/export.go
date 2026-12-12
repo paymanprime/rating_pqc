@@ -1,7 +1,7 @@
 // Package export runs regulator-pack exports: a buyer asks for a pack as of
 // a date; the worker builds it in the buyer's own transaction, renders each
 // part, has the signing service sign the manifest with ML-DSA-65, and keeps
-// the bundle for the buyer to download.
+// the bundle in the exports bucket for the buyer to download.
 package export
 
 import (
@@ -35,9 +35,10 @@ type Args struct {
 	Tenant string `json:"tenant"`
 }
 
-// Key is where a pack's bundle is kept, in the reports bucket.
+// Key is where a pack's bundle is kept, in the exports bucket (kept 400
+// days, unlike the free check's reports).
 func Key(tenant, export string) string {
-	return "reports/exports/" + tenant + "/" + export + "/pack.zip"
+	return "exports/" + tenant + "/" + export + "/pack.zip"
 }
 
 // Jobs is the worker's side.

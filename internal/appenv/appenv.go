@@ -388,6 +388,25 @@ func (a *App) Close() {
 	}
 }
 
+// LoadAgent assembles the extraction agent's few dependencies (Stage 4):
+// the database as pqr_app and an AWS client for the converted bucket. It
+// reads no application secret: the agent holds nothing it does not need.
+func LoadAgent(ctx context.Context, log *slog.Logger) (*App, error) {
+	if err := Require("AWS_REGION", "PQR_BASE_URL"); err != nil {
+		return nil, err
+	}
+	c := awsapi.NewClient(Get("AWS_REGION"))
+	dsn, err := DSN(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	db, err := store.Open(ctx, dsn)
+	if err != nil {
+		return nil, fmt.Errorf("database: %w", err)
+	}
+	return &App{AWS: c, Log: log, Deps: &freecheck.Deps{DB: db, BaseURL: Get("PQR_BASE_URL"), Log: log}}, nil
+}
+
 // Load assembles the dependencies. The web service needs fewer of them;
 // variables it does not set leave the matching dependency empty.
 func Load(ctx context.Context, log *slog.Logger) (*App, error) {

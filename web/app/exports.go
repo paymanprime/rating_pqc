@@ -18,7 +18,7 @@ import (
 
 // Exports is the regulator-pack side (Stage 4 plan, "Outputs for buyers").
 type Exports struct {
-	Get  func(ctx context.Context, key string) ([]byte, error) // the reports bucket
+	Get  func(ctx context.Context, key string) ([]byte, error) // the exports bucket
 	Keys func(ctx context.Context) ([]byte, error)             // the published keys file
 }
 

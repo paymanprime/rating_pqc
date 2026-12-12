@@ -44,20 +44,28 @@ func ExportKeys() ([]ExportKey, error) {
 	return ks, nil
 }
 
+// exportsBucket is where packs are kept.
+//
+//	PQR_EXPORTS_BUCKET  regulator packs, kept 400 days
+func (a *App) exportsBucket() *Bucket {
+	if b := Get("PQR_EXPORTS_BUCKET"); b != "" {
+		return &Bucket{a.AWS, b}
+	}
+	return nil
+}
+
 // Exports is the regulator-pack side of the web service: packs are read
-// from the reports bucket, and /export-keys.json is built from the keys'
+// from the exports bucket, and /export-keys.json is built from the keys'
 // public halves, fetched from KMS once (the web task may call
 // kms:GetPublicKey and nothing else on them).
-//
-//	PQR_REPORTS_BUCKET  where the worker keeps packs
 func (a *App) Exports() (*app.Exports, error) {
 	ks, err := ExportKeys()
 	if err != nil {
 		return nil, err
 	}
 	e := &app.Exports{}
-	if a.Deps.Reports != nil {
-		e.Get = a.Deps.Reports.Get
+	if b := a.exportsBucket(); b != nil {
+		e.Get = b.Get
 	}
 	if len(ks) > 0 {
 		var mu sync.Mutex
@@ -88,13 +96,13 @@ func (a *App) Exports() (*app.Exports, error) {
 }
 
 // ExportJobs is the worker's side: it builds packs, has the signing service
-// sign each manifest, and keeps the bundle in the reports bucket.
+// sign each manifest, and keeps the bundle in the exports bucket.
 //
 //	PQR_EXPORT_SIGNER_FUNCTION  the signing service (a Lambda function); unset fails each pack with a reason
 func (a *App) ExportJobs() *export.Jobs {
 	j := &export.Jobs{DB: a.Deps.DB, Bank: evidence.Default(), PDF: a.Deps.PDF, Log: a.Log}
-	if a.Deps.Reports != nil {
-		j.Put = a.Deps.Reports.Put
+	if b := a.exportsBucket(); b != nil {
+		j.Put = b.Put
 	}
 	if f := Get("PQR_EXPORT_SIGNER_FUNCTION"); f != "" {
 		j.Signers = []manifest.ContextSigner{export.LambdaSigner{C: a.AWS, Function: f}}
@@ -103,11 +111,11 @@ func (a *App) ExportJobs() *export.Jobs {
 }
 
 // API is the REST API (Stage 4): the same operations as the application,
-// with packs read from the reports bucket.
+// with packs read from the exports bucket.
 func (a *App) API() *api.Server {
 	s := &api.Server{DB: a.Deps.DB, Bank: evidence.Default(), Log: a.Log}
-	if a.Deps.Reports != nil {
-		s.Packs = a.Deps.Reports.Get
+	if b := a.exportsBucket(); b != nil {
+		s.Packs = b.Get
 	}
 	return s
 }

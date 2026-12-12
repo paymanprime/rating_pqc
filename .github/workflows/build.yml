@@ -80,7 +80,7 @@ jobs:
           SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
           export SOURCE_DATE_EPOCH
           echo '{}' > images.json
-          for name in responder refdata denylist certrenew ctsmoke web worker admin prober lab; do
+          for name in responder refdata denylist certrenew ctsmoke web worker admin prober lab agent packsigner; do
             ref=$(KO_DOCKER_REPO="$REGISTRY/pqr/$name" ko build --bare --tags="$GITHUB_SHA" "./cmd/$name")
             digest_ref="$REGISTRY/pqr/$name@${ref##*@}"
             cyclonedx-gomod app -json -licenses -main "cmd/$name" -output "sbom-$name.json" .
@@ -89,6 +89,25 @@ jobs:
             jq --arg n "$name" --arg r "$digest_ref" '.[$n] = $r' images.json > images.tmp && mv images.tmp images.json
           done
           { echo '### Images'; echo '```json'; cat images.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      # Stage 4: suppliers pull the signed-handshake container from the
+      # public registry, for arm64 and amd64, signed like the rest. Its
+      # digest goes into infra/config.json (stage4.evidence_image) by hand,
+      # after the release notes are written.
+      - name: Build, push and sign the supplier's evidence container
+        env:
+          SIGNING_KEY: awskms:///alias/image-signing
+        run: |
+          repo=$(aws ecr-public describe-repositories --region us-east-1 --repository-names pqr-evidence --query 'repositories[0].repositoryUri' --output text)
+          aws ecr-public get-login-password --region us-east-1 | ko login --username AWS --password-stdin public.ecr.aws
+          SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          export SOURCE_DATE_EPOCH
+          ref=$(KO_DOCKER_REPO="$repo" ko build --bare --platform=linux/arm64,linux/amd64 --tags="$GITHUB_SHA" ./cmd/pqr-evidence)
+          digest_ref="$repo@${ref##*@}"
+          cyclonedx-gomod app -json -licenses -main cmd/pqr-evidence -output sbom-pqr-evidence.json .
+          cosign sign --yes --key "$SIGNING_KEY" --tlog-upload=false "$digest_ref"
+          cosign attest --yes --key "$SIGNING_KEY" --tlog-upload=false --type cyclonedx --predicate sbom-pqr-evidence.json "$digest_ref"
+          { echo '### Supplier evidence container'; echo "$digest_ref"; } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

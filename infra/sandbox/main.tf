@@ -343,6 +343,9 @@ locals {
     PQR_QUARANTINE_BUCKET        = local.quarantine_bucket
     PQR_CONVERTED_BUCKET         = local.converted_bucket
     PQR_CONVERSION_RESULTS_QUEUE = local.results_queue_url
+    # Stage 4: Word, Excel and PowerPoint files, by LibreOffice in the image,
+    # with macros off (convert/office.go).
+    PQR_SOFFICE = "/usr/bin/soffice"
   }
 
   # The service converts; netcheck is the one-off acceptance task (U-03):
@@ -359,7 +362,7 @@ resource "aws_ecs_task_definition" "convert" {
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
   cpu                      = 1024
-  memory                   = 3072
+  memory                   = 4096 # Stage 4: LibreOffice runs under a 3 GiB address-space limit
   execution_role_arn       = aws_iam_role.execution.arn
   task_role_arn            = aws_iam_role.convert.arn
 

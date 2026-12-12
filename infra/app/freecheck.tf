@@ -632,7 +632,7 @@ resource "aws_ecs_task_definition" "freecheck" {
       command                = each.value.command
       essential              = true
       readonlyRootFilesystem = true
-      environment            = [for k, v in merge(local.fc_env, local.stage3_env, local.container_db[each.key].env) : { name = k, value = v }]
+      environment            = [for k, v in merge(local.fc_env, local.stage3_env, lookup(local.stage4_env, each.key, {}), local.container_db[each.key].env) : { name = k, value = v }]
       secrets                = [for k, v in local.container_db[each.key].secrets : { name = k, valueFrom = v }]
       mountPoints            = [{ sourceVolume = "tmp", containerPath = "/tmp", readOnly = false }]
       portMappings           = [for p in each.value.ports : { containerPort = p, protocol = "tcp" }]

@@ -49,7 +49,7 @@ func run(log *slog.Logger) error {
 	if err := appenv.Require("PQR_CONVERTED_BUCKET"); err != nil {
 		return err
 	}
-	app, err := appenv.Load(ctx, log)
+	app, err := appenv.LoadAgent(ctx, log)
 	if err != nil {
 		return err
 	}

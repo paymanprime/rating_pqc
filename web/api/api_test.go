@@ -340,7 +340,7 @@ func TestRegulatorPack(t *testing.T) {
 	if _, err := w.su.Exec(`UPDATE pqr.export SET state = 'ready', manifest_sha256 = 'ms', files = 17, ready_at = now() WHERE id = $1`, id); err != nil {
 		t.Fatal(err)
 	}
-	w.packs["reports/exports/"+tA+"/"+id+"/pack.zip"] = []byte("PK-ALPHA")
+	w.packs["exports/"+tA+"/"+id+"/pack.zip"] = []byte("PK-ALPHA")
 	r = w.do("aRead", "GET", q, "", "")
 	w.must(r, 200, "PK-ALPHA")
 	if r.h.Get("Content-Type") != "application/zip" || r.h.Get("PQR-Manifest-SHA256") != "ms" {
