@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-var tokenRE = regexp.MustCompile(`pqr_([0-9a-f]{24})_([A-Za-z0-9_-]{43})`)
+var tokenRE = regexp.MustCompile(`pqr_((?:us|eu)[0-9a-f]{22}|[0-9a-f]{24})_([A-Za-z0-9_-]{43})`)
 var secretRE = regexp.MustCompile(`<pre class="answer">([0-9a-f]{64})</pre>`)
 
 // An owner makes a key, sees it once, rotates it (the old one lasts a day)

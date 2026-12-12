@@ -187,3 +187,33 @@ jobs:
 
       - name: Scoring engine, planner, monitoring classes and conversion checks, natively on arm64
         run: go test -count=1 ./score/ ./monitor/sched/ ./probe/probemsg/ ./evidence/
+
+  # Stage 5 (X-07): two PostgreSQL clusters stand in for the US and EU
+  # stacks; every migration is applied to both, each publishes its shared
+  # tables and subscribes to the other's with origin = none, and the test
+  # checks that observations and the directory cross, tenant rows do not,
+  # nothing loops, and the residency guard is clean.
+  residency:
+    name: residency, two regions
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+
+      - name: Two clusters with logical replication
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends postgresql-16
+          BIN=/usr/lib/postgresql/16/bin sh scripts/residency-clusters.sh start "$RUNNER_TEMP/pqr-residency" >> "$GITHUB_ENV"
+
+      - name: Replication between the regions and the guard
+        env:
+          PQR_REQUIRE_RESIDENCY: "1"
+        run: go test -count=1 -run 'TestReplication' -v ./residency

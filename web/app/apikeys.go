@@ -125,7 +125,7 @@ func (s *Server) apiSettings(c *Call) error {
 
 // newKey makes and stores a key; the token is returned once.
 func (s *Server) newKey(c *Call, tx *sql.Tx, name string, scopes []string, ttl time.Duration) (string, string, error) {
-	tok, k, err := apiauth.NewKey(c.P.Tenant, scopes, ttl, s.now())
+	tok, k, err := apiauth.NewKey(s.regionLocal(), c.P.Tenant, scopes, ttl, s.now())
 	if err != nil {
 		return "", "", err
 	}
@@ -168,13 +168,7 @@ func (s *Server) apiKeyCreate(c *Call) error {
 	return c.render("api_settings", "API and webhooks", p)
 }
 
-func validKeyID(id string) bool {
-	if len(id) != 24 {
-		return false
-	}
-	_, err := hex.DecodeString(id)
-	return err == nil && strings.ToLower(id) == id
-}
+func validKeyID(id string) bool { return apiauth.ValidID(id) }
 
 // apiKeyRotate makes a new key with the same name and scope; the old one
 // keeps working for a day, so the systems that use it can move over.

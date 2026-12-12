@@ -25,6 +25,8 @@ func seedStage5(t *testing.T, e *env, x func(string, ...any), id func(string) st
 		x(`INSERT INTO pqr.idp (id, supplier_id, tenant_id, kind, url, source) VALUES ($1, $2, NULLIF($3, '')::uuid, $4, $5, $6)`,
 			id(i.name), i.sup, i.ten, kind, i.url, src)
 	}
+	x(`INSERT INTO pqr.obs_inbox (id) VALUES (gen_random_uuid())`)
+	x(`INSERT INTO pqr.tenant_move (tenant_id, to_region, by) VALUES ($1, 'eu', 'P')`, B)
 	for _, r := range []struct{ ten, sup, snap string }{{A, S1, "snap-r_A_S1"}, {B, S3, "snap-r_B_S3"}} {
 		x(`INSERT INTO pqr.rating_preview (tenant_id, supplier_id, method, score, lo, hi, band, bits, profile, profile_hash, snapshot, in_force_from)
 			VALUES ($1, $2, '1.1.0', 38, 32, 41, 'E', 'b', 'cnsa-aligned@0.9.0', 'h', $3, now() + interval '20 days')`, r.ten, r.sup, r.snap)
@@ -40,6 +42,8 @@ func (e *env) allowedStage5(pr principal, table string, r row, onList func(strin
 	case "idp":
 		return service || (buyer && (r["tenant_id"] == p.Tenant || (r["tenant_id"] == "" && onList(r["supplier_id"])))) ||
 			(contact && r["tenant_id"] == "" && r["supplier_id"] == p.Supplier)
+	case "obs_inbox":
+		return service
 	case "rating_preview":
 		contacted := map[string]bool{A + S1: true}
 		return (buyer && r["tenant_id"] == p.Tenant) || (contact && r["supplier_id"] == p.Supplier && contacted[r["tenant_id"]+p.Supplier])
@@ -51,6 +55,8 @@ var wantStage5 = map[string]int{
 	"A-owner/idp": 2, "B-owner/idp": 3, "worker-A/idp": 2, "S1-contact/idp": 1, "S2-contact/idp": 0, "service/idp": 4, "signer/idp": -1,
 	"A-viewer/rating_preview": 1, "worker-A/rating_preview": 1, "S1-contact/rating_preview": 1, "B-owner/rating_preview": 1,
 	"service/rating_preview": 0, "signer/rating_preview": -1,
+	"service/obs_inbox": 1, "A-owner/obs_inbox": 0, "worker-A/obs_inbox": 0, "signer/obs_inbox": -1,
+	"service/tenant_move": -1, "A-owner/tenant_move": -1, "worker-A/tenant_move": -1, // the owner's (admin) only
 }
 
 func (e *env) checkWritesStage5(t *testing.T, c *checker) {

@@ -29,10 +29,15 @@ type Key struct {
 }
 
 // NewKey returns the token to show once, and the row to store.
-// Token form: pqr_<id>_<secret>: 12 random bytes of id in hex, which has no
-// underscore, then 32 of secret in base64url, which may contain one.
-func NewKey(tenant string, scopes []string, ttl time.Duration, now time.Time) (string, Key, error) {
-	var id [12]byte
+// Token form: pqr_<id>_<secret>: the id is the region that made the key
+// ("us" or "eu", Stage 5) and 11 random bytes in hex, 24 characters with no
+// underscore; then 32 bytes of secret in base64url, which may contain one.
+// Keys made before Stage 5 have 12 random bytes of id and no region.
+func NewKey(region, tenant string, scopes []string, ttl time.Duration, now time.Time) (string, Key, error) {
+	if region != "us" && region != "eu" {
+		return "", Key{}, fmt.Errorf("apiauth: region %q", region)
+	}
+	var id [11]byte
 	var sec [32]byte
 	if _, err := rand.Read(id[:]); err != nil {
 		return "", Key{}, err
@@ -41,8 +46,23 @@ func NewKey(tenant string, scopes []string, ttl time.Duration, now time.Time) (s
 		return "", Key{}, err
 	}
 	e := base64.RawURLEncoding
-	k := Key{ID: hex.EncodeToString(id[:]), Hash: sha256.Sum256(sec[:]), Tenant: tenant, Scopes: scopes, Expires: now.Add(ttl)}
+	k := Key{ID: region + hex.EncodeToString(id[:]), Hash: sha256.Sum256(sec[:]), Tenant: tenant, Scopes: scopes, Expires: now.Add(ttl)}
 	return "pqr_" + k.ID + "_" + e.EncodeToString(sec[:]), k, nil
+}
+
+// ValidID admits a key identifier of either form.
+func ValidID(id string) bool {
+	if len(id) != 24 {
+		return false
+	}
+	h := id
+	if id[:2] == "us" || id[:2] == "eu" {
+		h = id[2:]
+	}
+	if _, err := hex.DecodeString(h); err != nil || strings.ToLower(h) != h {
+		return false
+	}
+	return true
 }
 
 var ErrKey = errors.New("invalid API key")

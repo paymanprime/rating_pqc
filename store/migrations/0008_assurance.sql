@@ -142,6 +142,11 @@ CREATE FUNCTION idp_discovered(p_target bigint, p_kind text, p_url text, p_found
 REVOKE ALL ON FUNCTION idp_discovered(bigint, text, text, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION idp_discovered(bigint, text, text, text) TO pqr_app;
 
+-- A key made from Stage 5 names its region in its identifier (Stage 5 plan,
+-- "Routing"): "us" or "eu" and 22 hex digits. Older keys are 24 hex digits.
+ALTER TABLE api_key DROP CONSTRAINT api_key_id_check;
+ALTER TABLE api_key ADD CONSTRAINT api_key_id_check CHECK (id ~ '^([0-9a-f]{24}|(us|eu)[0-9a-f]{22})$');
+
 -- ---------------------------------------------------------------- method changes
 
 -- During a coming method's notice period, each rating is also computed
@@ -185,3 +190,218 @@ RESET search_path;
 -- method is neither previewed nor used.
 INSERT INTO flag (name, value, changed_by) VALUES ('method11_notice', 'null', 'migration 0008'),
   ('method11_from', 'null', 'migration 0008') ON CONFLICT (name) DO NOTHING;
+
+-- ---------------------------------------------------------------- residency
+
+-- Two stacks, one per region (Stage 5 plan, "European deployment"). Each
+-- has its own database; only two schemas ever leave a region:
+--   obs        public observations: what probes saw on the public internet
+--   directory  which region each tenant lives in, by opaque identifier only
+-- Everything a tenant gives us stays in schema pqr and never replicates.
+-- residency.violations() is the guard: CI fails if it returns a row, on
+-- every migration, because a publication that names a schema would include
+-- any table later added to it.
+CREATE SCHEMA obs AUTHORIZATION pqr_owner;
+CREATE SCHEMA directory AUTHORIZATION pqr_owner;
+CREATE SCHEMA residency AUTHORIZATION pqr_owner;
+GRANT USAGE ON SCHEMA obs, directory, residency TO pqr_app;
+
+SET LOCAL ROLE pqr_owner;
+SET LOCAL search_path = pqr, pg_catalog;
+
+-- Which stack this database is. Not replicated; set once per stack
+-- (admin residency setup -stack eu); a database that has not been set up is
+-- the US stack, where every tenant lived before Stage 5.
+CREATE TABLE residency.local (
+  one   boolean PRIMARY KEY DEFAULT true CHECK (one),
+  stack text NOT NULL CHECK (stack IN ('us', 'eu'))
+);
+INSERT INTO residency.local VALUES (true, 'us');
+CREATE FUNCTION residency.stack() RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = residency, pg_catalog
+  AS $$ SELECT stack FROM residency.local $$;
+GRANT EXECUTE ON FUNCTION residency.stack() TO pqr_app;
+
+-- Every observation, as a fact about a public host: no tenant, no supplier,
+-- no job. Keys are made where the probe ran, so the two writers never
+-- collide.
+CREATE TABLE obs.observation (
+  id        uuid PRIMARY KEY,
+  stack     text NOT NULL CHECK (stack IN ('us', 'eu')),   -- the stack whose probes made it
+  host      text NOT NULL,
+  port      int NOT NULL,
+  protocol  text NOT NULL,
+  path      text NOT NULL DEFAULT '',
+  entity    text NOT NULL DEFAULT '',
+  probe     text NOT NULL,
+  region    text NOT NULL,                                 -- the probe's region
+  at        timestamptz NOT NULL,
+  outcome   text NOT NULL,
+  class     text,
+  detail    jsonb NOT NULL DEFAULT '{}'
+);
+CREATE INDEX obs_observation_target ON obs.observation (host, port, protocol, path, entity, at DESC);
+CREATE INDEX obs_observation_stack ON obs.observation (stack, at);
+GRANT SELECT ON obs.observation TO pqr_app;
+
+-- Which region each tenant lives in, written by the tenant's home stack when
+-- it is created or moved, so every stack can send a request to the right one.
+CREATE TABLE directory.tenant_region (
+  tenant_id  uuid PRIMARY KEY,
+  region     text NOT NULL CHECK (region IN ('us', 'eu')),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+GRANT SELECT ON directory.tenant_region TO pqr_app;
+-- Every tenant so far lives in the US stack.
+INSERT INTO directory.tenant_region (tenant_id, region) SELECT id, 'us' FROM tenant;
+-- A tenant's region, for the routing of the app and API: NULL for an
+-- unknown tenant.
+CREATE FUNCTION directory.region_of(p_tenant uuid) RETURNS text LANGUAGE sql STABLE SECURITY DEFINER
+  SET search_path = directory, pg_catalog AS $$ SELECT region FROM directory.tenant_region WHERE tenant_id = p_tenant $$;
+GRANT EXECUTE ON FUNCTION directory.region_of(uuid) TO pqr_app;
+-- New tenants live where they are created.
+CREATE FUNCTION tenant_home() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pqr, pg_catalog AS $$
+BEGIN
+  INSERT INTO directory.tenant_region (tenant_id, region) VALUES (NEW.id, residency.stack()) ON CONFLICT (tenant_id) DO NOTHING;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER tenant_home AFTER INSERT ON tenant FOR EACH ROW EXECUTE FUNCTION tenant_home();
+
+-- Local observations are shared as they are recorded. One that arrived from
+-- the other stack (shared_id set) is not shared back.
+ALTER TABLE observation ADD COLUMN shared_id uuid;
+CREATE UNIQUE INDEX observation_shared ON observation (shared_id) WHERE shared_id IS NOT NULL;
+CREATE FUNCTION observation_share() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pqr, pg_catalog AS $$
+BEGIN
+  IF NEW.shared_id IS NULL THEN
+    INSERT INTO obs.observation (id, stack, host, port, protocol, path, entity, probe, region, at, outcome, class, detail)
+      SELECT gen_random_uuid(), residency.stack(), t.host, t.port, t.protocol, t.path, t.entity,
+             NEW.probe, NEW.region, NEW.at, NEW.outcome, NEW.class, NEW.detail
+        FROM target t WHERE t.id = NEW.target_id;
+  END IF;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER observation_share AFTER INSERT ON observation FOR EACH ROW EXECUTE FUNCTION observation_share();
+
+-- Observations replicated from the other stack land in obs.observation by
+-- the subscription's apply worker; a replica trigger notes each in an inbox,
+-- which monitoring applies to this stack's targets (monitor_shared).
+CREATE TABLE obs_inbox (
+  id          uuid PRIMARY KEY,
+  received_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE obs_inbox ENABLE ROW LEVEL SECURITY;
+ALTER TABLE obs_inbox FORCE ROW LEVEL SECURITY;
+CREATE POLICY owner_all ON obs_inbox FOR ALL TO pqr_owner USING (true) WITH CHECK (true);
+CREATE POLICY oi_service ON obs_inbox FOR ALL TO pqr_app USING (is_service()) WITH CHECK (is_service());
+GRANT SELECT, UPDATE, DELETE ON obs_inbox TO pqr_app; -- UPDATE for FOR UPDATE SKIP LOCKED
+CREATE FUNCTION obs_received() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pqr, pg_catalog AS $$
+BEGIN
+  IF NEW.stack <> residency.stack() THEN
+    INSERT INTO obs_inbox (id) VALUES (NEW.id) ON CONFLICT (id) DO NOTHING;
+  END IF;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER observation_received AFTER INSERT ON obs.observation FOR EACH ROW EXECUTE FUNCTION obs_received();
+ALTER TABLE obs.observation ENABLE REPLICA TRIGGER observation_received;
+
+-- Applying a shared observation: as the service, to a target this stack
+-- wants. Returns the target, or NULL (no such target here).
+CREATE FUNCTION obs_apply(p_id uuid) RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path = pqr, pg_catalog AS $$
+DECLARE o obs.observation; t bigint;
+BEGIN
+  IF NOT is_service() THEN RAISE EXCEPTION 'not allowed'; END IF;
+  SELECT * INTO o FROM obs.observation WHERE id = p_id;
+  DELETE FROM obs_inbox WHERE id = p_id;
+  IF o.id IS NULL OR o.stack = residency.stack() THEN RETURN NULL; END IF;
+  SELECT id INTO t FROM target WHERE host = o.host AND port = o.port AND protocol = o.protocol AND path = o.path AND entity = o.entity;
+  IF t IS NULL THEN RETURN NULL; END IF;
+  INSERT INTO observation (target_id, job_id, region, probe, at, outcome, class, detail, shared_id)
+    VALUES (t, NULL, o.region, o.probe, o.at, o.outcome, o.class, o.detail, o.id)
+    ON CONFLICT (shared_id) WHERE shared_id IS NOT NULL DO NOTHING;
+  RETURN t;
+END $$;
+REVOKE ALL ON FUNCTION obs_apply(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION obs_apply(uuid) TO pqr_app;
+
+-- A target another stack probes is not probed here too (one probe load per
+-- host): the stack named in deferral skips a target that stack observed
+-- within the window. Observations are public facts about a host; they name
+-- no tenant.
+CREATE FUNCTION obs_probed_by(p_stack text, p_host text, p_port int, p_protocol text, p_path text, p_entity text, p_since timestamptz)
+  RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = obs, pg_catalog AS $$
+  SELECT EXISTS (SELECT 1 FROM obs.observation WHERE stack = p_stack AND host = p_host AND port = p_port AND protocol = p_protocol
+                    AND path = p_path AND entity = p_entity AND at > p_since) $$;
+GRANT EXECUTE ON FUNCTION obs_probed_by(text, text, int, text, text, text, timestamptz) TO pqr_app;
+
+-- Moving a tenant between stacks (Stage 5 plan, "Migration"): copied to the
+-- other region and checked row for row, the directory switched, and the
+-- rows here deleted seven days later. Each move is recorded where it ran.
+CREATE TABLE tenant_move (
+  tenant_id    uuid PRIMARY KEY,               -- no reference: the tenant's rows go
+  to_region    text NOT NULL CHECK (to_region IN ('us', 'eu')),
+  copied_at    timestamptz,
+  report       jsonb NOT NULL DEFAULT '{}',    -- tables, counts, checksums
+  switched_at  timestamptz,
+  purged_at    timestamptz,
+  by           text NOT NULL
+);
+ALTER TABLE tenant_move ENABLE ROW LEVEL SECURITY;
+ALTER TABLE tenant_move FORCE ROW LEVEL SECURITY;
+CREATE POLICY owner_all ON tenant_move FOR ALL TO pqr_owner USING (true) WITH CHECK (true);
+
+-- The audit chain is one chain per stack, so a moved tenant's entries are
+-- not deleted from it: their content is removed and the row kept, marked
+-- redacted, so every other entry still verifies (each link is checked; a
+-- redacted entry's own content cannot be).
+ALTER TABLE audit_log ADD COLUMN redacted_at timestamptz;
+CREATE OR REPLACE FUNCTION audit_verify() RETURNS bigint LANGUAGE plpgsql STABLE SET search_path = pqr, pg_catalog AS $$
+DECLARE r record; p bytea := '\x'::bytea;
+BEGIN
+  FOR r IN SELECT * FROM audit_log ORDER BY seq LOOP
+    IF r.prev <> p OR (r.redacted_at IS NULL AND r.hash <> sha256(p || convert_to(audit_canonical(r.seq, r.at, r.tenant_id, r.supplier_id,
+                                                             r.actor, r.action, r.object, r.detail), 'UTF8'))) THEN
+      RETURN r.seq;
+    END IF;
+    p := r.hash;
+  END LOOP;
+  RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION audit_verify() FROM PUBLIC;
+
+-- The guard. Each row is a way the configuration could let tenant data
+-- cross a region boundary (Stage 5 plan, Appendix "The residency guard").
+CREATE FUNCTION residency.violations() RETURNS TABLE (problem text, detail text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $$
+  -- 1. Only schemas obs and directory may be published.
+  SELECT 'published outside obs and directory', schemaname || '.' || tablename
+    FROM pg_publication_tables WHERE schemaname NOT IN ('obs', 'directory')
+  UNION ALL
+  -- 2. Published tables may not carry tenant or personal columns; the
+  --    directory carries exactly a tenant's opaque identifier and region.
+  --    (pg_catalog, not information_schema, so that tables owned by any
+  --    role are seen.)
+  SELECT 'tenant or personal column in a shared table', n.nspname || '.' || c.relname || '.' || a.attname
+    FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+   WHERE c.relkind IN ('r', 'p', 'v', 'm') AND a.attnum > 0 AND NOT a.attisdropped
+     AND (n.nspname = 'obs' AND a.attname ~* '(tenant|supplier|email|contact|user|person|name$|buyer|customer|answer|evidence)'
+       OR n.nspname = 'directory' AND a.attname NOT IN ('tenant_id', 'region', 'created_at'))
+  UNION ALL
+  -- 3. No shared table may reference anything outside the shared schemas.
+  SELECT 'shared table references ' || fn.nspname, k.conrelid::regclass::text
+    FROM pg_constraint k JOIN pg_namespace n ON n.oid = k.connamespace
+    JOIN pg_class fc ON fc.oid = k.confrelid JOIN pg_namespace fn ON fn.oid = fc.relnamespace
+   WHERE k.contype = 'f' AND n.nspname IN ('obs', 'directory') AND fn.nspname NOT IN ('obs', 'directory')
+  UNION ALL
+  -- 4. Subscriptions must not forward rows they received (origin = none),
+  --    or a row would loop between regions.
+  SELECT 'subscription forwards replicated rows', subname::text FROM pg_subscription WHERE suborigin <> 'none'
+  UNION ALL
+  -- 5. A publication must name its tables: one for all tables, or for a
+  --    schema, takes in whatever is added later.
+  SELECT 'publication not limited to named tables', pubname::text FROM pg_publication p
+   WHERE p.puballtables OR EXISTS (SELECT 1 FROM pg_publication_namespace pn WHERE pn.pnpubid = p.oid)
+$$;
+GRANT EXECUTE ON FUNCTION residency.violations() TO pqr_app;
+
+RESET ROLE;
+RESET search_path;

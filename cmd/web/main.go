@@ -69,11 +69,15 @@ func run(log *slog.Logger, dev string) error {
 	if err != nil {
 		return err
 	}
+	apiServer, err := app.API()
+	if err != nil {
+		return err
+	}
 	mux := http.NewServeMux()
 	ah := a.Handler()
 	mux.Handle("/evidence/v1/records", a.EvidenceHandler())
 	mux.Handle("GET /export-keys.json", a.ExportKeysHandler())
-	mux.Handle("/api/", app.API().Handler())
+	mux.Handle("/api/", apiServer.Handler())
 	for _, p := range []string{"/app/", "/portal/", "/staff/"} {
 		mux.Handle(p, ah)
 	}

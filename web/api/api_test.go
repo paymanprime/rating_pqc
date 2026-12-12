@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/paymanprime/rating_pqc/evidence"
+	"github.com/paymanprime/rating_pqc/region"
 	"github.com/paymanprime/rating_pqc/store/storetest"
 	"github.com/paymanprime/rating_pqc/web/api/apiauth"
 )
@@ -89,6 +90,7 @@ type world struct {
 	t     *testing.T
 	su    *sql.DB
 	srv   *httptest.Server
+	cfg   *Server
 	keys  map[string]string
 	packs map[string][]byte
 }
@@ -122,7 +124,7 @@ func newWorld(t *testing.T) *world {
 		  '[{"code": "DATED", "ref": "api.payroll.example:443/tls", "detail": "chrome-p256-ca"}]'),
 		($3, $4, 20, 15, 25, 'E', 0.5, 5, 10, '[]', 2, 'b', '1.0.0', 'cnsa-aligned@1.0.0', 'h', 'snB', 'T0', 'BETA-REASON', 0.9, now(), '[]')`, tA, sA, tB, sB)
 	mk := func(name, tenant, user string, scopes []string, expires, revoked any) {
-		tok, k, err := apiauth.NewKey(tenant, scopes, time.Hour, time.Now())
+		tok, k, err := apiauth.NewKey("us", tenant, scopes, time.Hour, time.Now())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -137,7 +139,8 @@ func newWorld(t *testing.T) *world {
 	mk("aExpired", tA, uA, []string{"write"}, time.Now().Add(-time.Minute), nil)
 	mk("aLeft", tA, uR, []string{"write"}, nil, nil)
 	x(`UPDATE pqr.app_user SET removed_at = now() WHERE id = $1`, uR)
-	srv := &Server{DB: app, Bank: evidence.Default()}
+	srv := &Server{DB: app, Bank: evidence.Default(), Region: region.Config{Local: "us", URLs: map[string]string{"us": "https://app.pqr.test", "eu": "https://eu.app.pqr.test"}}}
+	w.cfg = srv
 	srv.Packs = func(_ context.Context, k string) ([]byte, error) {
 		if b, ok := w.packs[k]; ok {
 			return b, nil

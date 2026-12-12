@@ -102,6 +102,24 @@
        }
       }
      },
+     "421": {
+      "description": "The key's organisation is served in another region; send the request to error.base_url.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
      "429": {
       "description": "Too many requests; see Retry-After.",
       "content": {
@@ -180,6 +198,42 @@
        }
       }
      },
+     "401": {
+      "description": "No valid API key.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "The key lacks the scope, or the API is off for the organisation.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
      "413": {
       "description": "The body is too large.",
       "content": {
@@ -216,44 +270,26 @@
        }
       }
      },
+     "421": {
+      "description": "The key's organisation is served in another region; send the request to error.base_url.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
      "422": {
       "description": "The request was understood but cannot be done; the message says why.",
-      "content": {
-       "application/json": {
-        "schema": {
-         "type": "object",
-         "required": [
-          "error"
-         ],
-         "properties": {
-          "error": {
-           "$ref": "#/components/schemas/Error"
-          }
-         }
-        }
-       }
-      }
-     },
-     "401": {
-      "description": "No valid API key.",
-      "content": {
-       "application/json": {
-        "schema": {
-         "type": "object",
-         "required": [
-          "error"
-         ],
-         "properties": {
-          "error": {
-           "$ref": "#/components/schemas/Error"
-          }
-         }
-        }
-       }
-      }
-     },
-     "403": {
-      "description": "The key lacks the scope, or the API is off for the organisation.",
       "content": {
        "application/json": {
         "schema": {
@@ -326,24 +362,6 @@
        }
       }
      },
-     "404": {
-      "description": "No such object, or the key may not see it.",
-      "content": {
-       "application/json": {
-        "schema": {
-         "type": "object",
-         "required": [
-          "error"
-         ],
-         "properties": {
-          "error": {
-           "$ref": "#/components/schemas/Error"
-          }
-         }
-        }
-       }
-      }
-     },
      "401": {
       "description": "No valid API key.",
       "content": {
@@ -364,6 +382,42 @@
      },
      "403": {
       "description": "The key lacks the scope, or the API is off for the organisation.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "No such object, or the key may not see it.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "421": {
+      "description": "The key's organisation is served in another region; send the request to error.base_url.",
       "content": {
        "application/json": {
         "schema": {
@@ -436,24 +490,6 @@
        }
       }
      },
-     "404": {
-      "description": "No such object, or the key may not see it.",
-      "content": {
-       "application/json": {
-        "schema": {
-         "type": "object",
-         "required": [
-          "error"
-         ],
-         "properties": {
-          "error": {
-           "$ref": "#/components/schemas/Error"
-          }
-         }
-        }
-       }
-      }
-     },
      "401": {
       "description": "No valid API key.",
       "content": {
@@ -474,6 +510,42 @@
      },
      "403": {
       "description": "The key lacks the scope, or the API is off for the organisation.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "No such object, or the key may not see it.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "421": {
+      "description": "The key's organisation is served in another region; send the request to error.base_url.",
       "content": {
        "application/json": {
         "schema": {
@@ -574,6 +646,42 @@
        }
       }
      },
+     "401": {
+      "description": "No valid API key.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "The key lacks the scope, or the API is off for the organisation.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
      "404": {
       "description": "No such object, or the key may not see it.",
       "content": {
@@ -610,44 +718,26 @@
        }
       }
      },
+     "421": {
+      "description": "The key's organisation is served in another region; send the request to error.base_url.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
      "422": {
       "description": "The request was understood but cannot be done; the message says why.",
-      "content": {
-       "application/json": {
-        "schema": {
-         "type": "object",
-         "required": [
-          "error"
-         ],
-         "properties": {
-          "error": {
-           "$ref": "#/components/schemas/Error"
-          }
-         }
-        }
-       }
-      }
-     },
-     "401": {
-      "description": "No valid API key.",
-      "content": {
-       "application/json": {
-        "schema": {
-         "type": "object",
-         "required": [
-          "error"
-         ],
-         "properties": {
-          "error": {
-           "$ref": "#/components/schemas/Error"
-          }
-         }
-        }
-       }
-      }
-     },
-     "403": {
-      "description": "The key lacks the scope, or the API is off for the organisation.",
       "content": {
        "application/json": {
         "schema": {
@@ -737,6 +827,42 @@
        }
       }
      },
+     "401": {
+      "description": "No valid API key.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "The key lacks the scope, or the API is off for the organisation.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
      "404": {
       "description": "No such object, or the key may not see it.",
       "content": {
@@ -773,44 +899,26 @@
        }
       }
      },
+     "421": {
+      "description": "The key's organisation is served in another region; send the request to error.base_url.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
      "422": {
       "description": "The request was understood but cannot be done; the message says why.",
-      "content": {
-       "application/json": {
-        "schema": {
-         "type": "object",
-         "required": [
-          "error"
-         ],
-         "properties": {
-          "error": {
-           "$ref": "#/components/schemas/Error"
-          }
-         }
-        }
-       }
-      }
-     },
-     "401": {
-      "description": "No valid API key.",
-      "content": {
-       "application/json": {
-        "schema": {
-         "type": "object",
-         "required": [
-          "error"
-         ],
-         "properties": {
-          "error": {
-           "$ref": "#/components/schemas/Error"
-          }
-         }
-        }
-       }
-      }
-     },
-     "403": {
-      "description": "The key lacks the scope, or the API is off for the organisation.",
       "content": {
        "application/json": {
         "schema": {
@@ -931,42 +1039,6 @@
        }
       }
      },
-     "404": {
-      "description": "No such object, or the key may not see it.",
-      "content": {
-       "application/json": {
-        "schema": {
-         "type": "object",
-         "required": [
-          "error"
-         ],
-         "properties": {
-          "error": {
-           "$ref": "#/components/schemas/Error"
-          }
-         }
-        }
-       }
-      }
-     },
-     "422": {
-      "description": "The request was understood but cannot be done; the message says why.",
-      "content": {
-       "application/json": {
-        "schema": {
-         "type": "object",
-         "required": [
-          "error"
-         ],
-         "properties": {
-          "error": {
-           "$ref": "#/components/schemas/Error"
-          }
-         }
-        }
-       }
-      }
-     },
      "401": {
       "description": "No valid API key.",
       "content": {
@@ -987,6 +1059,60 @@
      },
      "403": {
       "description": "The key lacks the scope, or the API is off for the organisation.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "No such object, or the key may not see it.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "421": {
+      "description": "The key's organisation is served in another region; send the request to error.base_url.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "The request was understood but cannot be done; the message says why.",
       "content": {
        "application/json": {
         "schema": {
@@ -1059,24 +1185,6 @@
        }
       }
      },
-     "404": {
-      "description": "No such object, or the key may not see it.",
-      "content": {
-       "application/json": {
-        "schema": {
-         "type": "object",
-         "required": [
-          "error"
-         ],
-         "properties": {
-          "error": {
-           "$ref": "#/components/schemas/Error"
-          }
-         }
-        }
-       }
-      }
-     },
      "401": {
       "description": "No valid API key.",
       "content": {
@@ -1097,6 +1205,42 @@
      },
      "403": {
       "description": "The key lacks the scope, or the API is off for the organisation.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "No such object, or the key may not see it.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "421": {
+      "description": "The key's organisation is served in another region; send the request to error.base_url.",
       "content": {
        "application/json": {
         "schema": {
@@ -1177,24 +1321,6 @@
        }
       }
      },
-     "404": {
-      "description": "No such object, or the key may not see it.",
-      "content": {
-       "application/json": {
-        "schema": {
-         "type": "object",
-         "required": [
-          "error"
-         ],
-         "properties": {
-          "error": {
-           "$ref": "#/components/schemas/Error"
-          }
-         }
-        }
-       }
-      }
-     },
      "401": {
       "description": "No valid API key.",
       "content": {
@@ -1215,6 +1341,42 @@
      },
      "403": {
       "description": "The key lacks the scope, or the API is off for the organisation.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "No such object, or the key may not see it.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "$ref": "#/components/schemas/Error"
+          }
+         }
+        }
+       }
+      }
+     },
+     "421": {
+      "description": "The key's organisation is served in another region; send the request to error.base_url.",
       "content": {
        "application/json": {
         "schema": {
@@ -1493,6 +1655,11 @@
      },
      "message": {
       "type": "string"
+     },
+     "base_url": {
+      "type": "string",
+      "format": "uri",
+      "description": "With 421: the base URL of the region that serves this key's organisation."
      }
     }
    },

@@ -12,6 +12,7 @@ import (
 	"github.com/paymanprime/rating_pqc/export"
 	"github.com/paymanprime/rating_pqc/export/manifest"
 	"github.com/paymanprime/rating_pqc/export/sign"
+	"github.com/paymanprime/rating_pqc/region"
 	"github.com/paymanprime/rating_pqc/web/api"
 	"github.com/paymanprime/rating_pqc/web/app"
 )
@@ -112,10 +113,18 @@ func (a *App) ExportJobs() *export.Jobs {
 
 // API is the REST API (Stage 4): the same operations as the application,
 // with packs read from the exports bucket.
-func (a *App) API() *api.Server {
-	s := &api.Server{DB: a.Deps.DB, Bank: evidence.Default(), Log: a.Log}
+func (a *App) API() (*api.Server, error) {
+	rc, err := Region()
+	if err != nil {
+		return nil, err
+	}
+	s := &api.Server{DB: a.Deps.DB, Bank: evidence.Default(), Log: a.Log, Region: rc}
 	if b := a.exportsBucket(); b != nil {
 		s.Packs = b.Get
 	}
-	return s
+	return s, nil
 }
+
+// Region is this stack's region and the other regions' base URLs (Stage 5:
+// PQR_REGION, PQR_REGION_URLS).
+func Region() (region.Config, error) { return region.Parse(Get("PQR_REGION"), Get("PQR_REGION_URLS")) }

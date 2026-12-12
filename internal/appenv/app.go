@@ -61,6 +61,9 @@ func (a *App) AppServer(ctx context.Context, insecure bool) (*app.Server, error)
 	if err != nil {
 		return nil, err
 	}
+	if s.Region, err = Region(); err != nil {
+		return nil, err
+	}
 	if from := Get("PQR_CAMPAIGN_FROM"); from != "" {
 		s.Mail = Mail{C: a.AWS, From: from, ConfigSet: Get("PQR_CAMPAIGN_CONFIG_SET")}
 	} else if a.Deps.Mail != nil {

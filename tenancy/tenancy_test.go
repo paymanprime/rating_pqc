@@ -49,7 +49,7 @@ var tables = []string{"tenant", "tenant_flag", "supplier", "app_user", "signin_t
 	"dispute_log", "correction", "endpoint_role", "api_key", "webhook", "webhook_delivery", "export", "sso_connection",
 	"tenant_domain", "passkey", "webauthn_challenge", "v3_pair", "v3_grade",
 	// Stage 5
-	"idp", "rating_preview"}
+	"idp", "rating_preview", "obs_inbox", "tenant_move"}
 
 type principal struct {
 	label string
@@ -417,7 +417,7 @@ func (e *env) checkReads(t *testing.T) *checker {
 			rs := rows(t, tx, table)
 			if rs == nil {
 				seen[pr.label+"/"+table] = -1
-				c.ok(pr.db == "grader" || map[string]bool{"signin_token": true, "session": true, "webauthn_challenge": true}[table],
+				c.ok(pr.db == "grader" || map[string]bool{"signin_token": true, "session": true, "webauthn_challenge": true, "tenant_move": true}[table],
 					"%s: refused on %s", pr.label, table)
 				continue
 			}

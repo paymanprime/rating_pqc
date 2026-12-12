@@ -45,7 +45,15 @@ func (s *Server) home(c *Call) error {
 
 func (s *Server) signinForm(c *Call) error {
 	s.browser(c)
-	return c.render("signin", "Sign in", map[string]any{"Next": safeNext(c.R.URL.Query().Get("next")), "SSO": s.SSO != nil})
+	// Stage 5: an organisation lives in one region; a stack cannot tell from
+	// an email which, so the page names the others.
+	var others []map[string]string
+	for _, r := range s.Region.Regions() {
+		if r != s.regionLocal() {
+			others = append(others, map[string]string{"Name": regionName[r], "URL": s.Region.URLs[r]})
+		}
+	}
+	return c.render("signin", "Sign in", map[string]any{"Next": safeNext(c.R.URL.Query().Get("next")), "SSO": s.SSO != nil, "Others": others})
 }
 
 func safeNext(n string) string {
@@ -223,4 +231,13 @@ func (s *Server) campaignSignin(c *Call) error {
 		return err
 	}
 	return c.render("signin_sent", "Check your email", map[string]string{"Email": l.Email})
+}
+
+var regionName = map[string]string{"us": "the United States", "eu": "the European Union"}
+
+func (s *Server) regionLocal() string {
+	if s.Region.Local == "" {
+		return "us"
+	}
+	return s.Region.Local
 }

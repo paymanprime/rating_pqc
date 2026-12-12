@@ -93,6 +93,19 @@ type Planner struct {
 	// MTC plans the weekly Merkle Tree Certificate detection on browser-
 	// facing TLS targets (Stage 5); off until the probe hosts are configured.
 	MTC bool
+	// DeferTo names the other region's stack whose probes this stack relies
+	// on (Stage 5): a target that stack observed within DeferWindow is not
+	// planned here, and its observations arrive by replication. The US
+	// stack defers to the EU stack, so each host is probed once.
+	DeferTo     string
+	DeferWindow time.Duration
+}
+
+func (p *Planner) at() time.Time {
+	if p.Now != nil {
+		return p.Now()
+	}
+	return time.Now()
 }
 
 // PlanDay syncs the wanted targets and writes the day's jobs. Writing the
@@ -108,9 +121,15 @@ func (p *Planner) PlanDay(ctx context.Context, day time.Time) (int, error) {
 		}
 		// Wanted at the sync just run, or within two days (a target briefly
 		// unwanted, say while an endpoint is re-declared, keeps its plan).
+		win := p.DeferWindow
+		if win == 0 {
+			win = 36 * time.Hour
+		}
 		rs, err := tx.QueryContext(ctx, `SELECT t.id, t.protocol, t.protocol = 'tls' AND EXISTS (SELECT 1 FROM pqr.endpoint e
 			WHERE e.host = t.host AND e.port = t.port AND e.protocol = 'tls' AND e.browser_facing AND e.removed_at IS NULL)
-			FROM pqr.target t WHERE t.last_wanted > now() - interval '2 days' ORDER BY t.id`)
+			FROM pqr.target t WHERE t.last_wanted > now() - interval '2 days'
+			  AND ($1 = '' OR NOT pqr.obs_probed_by($1, t.host, t.port, t.protocol, t.path, t.entity, $2))
+			ORDER BY t.id`, p.DeferTo, p.at().Add(-win))
 		if err != nil {
 			return err
 		}

@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/paymanprime/rating_pqc/score"
+	"github.com/paymanprime/rating_pqc/store"
 )
 
 // Flags are the per-tenant features.
@@ -32,9 +33,12 @@ var Flags = []string{"import", "campaigns", "monitoring", "ratings", "evidence",
 // Run carries out one tenant command.
 func Run(ctx context.Context, db *sql.DB, args []string, out io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("tenant list | create | flag | owner | sso")
+		return errors.New("tenant list | create | flag | owner | sso | move")
 	}
 	sub := args[0]
+	if sub == "move" {
+		return RunMove(ctx, db, args[1:], store.Open, out)
+	}
 	fs := flag.NewFlagSet("tenant "+sub, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	name := fs.String("name", "", "organisation name")

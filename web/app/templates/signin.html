@@ -13,4 +13,5 @@
   <label>Work email <input type="email" name="email" required maxlength="254" autocomplete="email"></label>
   <button>Sign in with single sign-on</button>
 </form>{{end}}
+{{range .Data.Others}}<p><small>Organisations whose data is held in {{.Name}} sign in at <a href="{{.URL}}/app/signin">{{.URL}}</a>.</small></p>{{end}}
 {{template "foot" .}}
