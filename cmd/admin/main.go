@@ -45,7 +45,6 @@ import (
 	"github.com/paymanprime/rating_pqc/classify"
 	"github.com/paymanprime/rating_pqc/freecheck"
 	"github.com/paymanprime/rating_pqc/internal/appenv"
-	"github.com/paymanprime/rating_pqc/residency"
 	"github.com/paymanprime/rating_pqc/internal/awsapi"
 	"github.com/paymanprime/rating_pqc/internal/tools/handcheck"
 	"github.com/paymanprime/rating_pqc/internal/tools/loadtest"
@@ -55,6 +54,7 @@ import (
 	"github.com/paymanprime/rating_pqc/internal/tools/validation"
 	"github.com/paymanprime/rating_pqc/lab"
 	"github.com/paymanprime/rating_pqc/ratings"
+	"github.com/paymanprime/rating_pqc/residency"
 	"github.com/paymanprime/rating_pqc/store"
 )
 
