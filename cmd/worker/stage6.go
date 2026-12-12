@@ -8,6 +8,7 @@ import (
 	"github.com/paymanprime/rating_pqc/dirsync"
 	"github.com/paymanprime/rating_pqc/internal/appenv"
 	"github.com/paymanprime/rating_pqc/internal/jobq"
+	"github.com/paymanprime/rating_pqc/platform"
 	"github.com/paymanprime/rating_pqc/profileadmin"
 	"github.com/paymanprime/rating_pqc/ratings"
 )
@@ -16,7 +17,8 @@ import (
 // schedulers: the preview of a custom profile on its tenant's portfolio;
 // the audit chain's hourly signed checkpoints (through the signing
 // service), nightly check and daily delivery to customers' buckets; and
-// directory sync's poll and nightly comparison.
+// directory sync's poll and nightly comparison; and the data API's
+// hourly metering; and the on-premises verifier's batch signing.
 func stage6(app *appenv.App, q *jobq.Queue, log *slog.Logger) []func(context.Context) error {
 	d := app.Deps
 	rd := &ratings.Deps{DB: d.DB}
@@ -37,5 +39,14 @@ func stage6(app *appenv.App, q *jobq.Queue, log *slog.Logger) []func(context.Con
 	if dj.Broker == nil {
 		log.Info("directory sync is off: the secret has no workos_api_key")
 	}
-	return []func(context.Context) error{aj.Schedule, dj.Schedule}
+	// The data API's metering: hourly batches, sent to Stripe.
+	mj := &platform.Jobs{DB: d.DB, Sink: app.Meter(), Metric: d.Metrics, Log: log}
+	mj.Register(q)
+	if mj.Sink == nil {
+		log.Info("data API usage is batched but not billed: no stripe_api_key or PQR_STRIPE_METER_EVENT")
+	}
+	// The on-premises verifier: batches signed through the signing service.
+	oj := app.OnPrem(nil)
+	oj.Register(q)
+	return []func(context.Context) error{aj.Schedule, dj.Schedule, mj.Schedule, oj.Schedule}
 }

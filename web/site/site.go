@@ -96,6 +96,9 @@ func (s *Server) Handler() http.Handler {
 		_, _ = w.Write(report.CSS())
 	})
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("ok\n")) })
+	// Stage 6 (A-1): the outside health check measures availability through
+	// the front, this task and the database.
+	mux.HandleFunc("GET /healthz/deep", s.deepHealth)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusNotFound, "There is no page here.")
 	})
@@ -490,4 +493,18 @@ func (l *ipLimiter) allow(a netip.Addr) bool {
 	}
 	l.seen[p] = append(keep, now)
 	return true
+}
+
+// deepHealth answers 200 when the database answers within two seconds:
+// what Route 53's health checks, from several regions, count as up.
+func (s *Server) deepHealth(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	w.Header().Set("Cache-Control", "no-store")
+	if s.Deps == nil || s.Deps.DB == nil || s.Deps.DB.PingContext(ctx) != nil {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte("database unavailable\n"))
+		return
+	}
+	_, _ = w.Write([]byte("ok\n"))
 }

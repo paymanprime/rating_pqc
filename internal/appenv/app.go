@@ -8,6 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"github.com/paymanprime/rating_pqc/dirsync"
+	"github.com/paymanprime/rating_pqc/export"
+	"github.com/paymanprime/rating_pqc/export/manifest"
+	"github.com/paymanprime/rating_pqc/export/sign"
+	"github.com/paymanprime/rating_pqc/offline"
 	"net"
 	"os"
 	"strconv"
@@ -107,6 +111,9 @@ func (a *App) AppServer(ctx context.Context, insecure bool) (*app.Server, error)
 	if s.Exports, err = a.Exports(); err != nil {
 		return nil, err
 	}
+	// Stage 6: the on-premises verifier, checking batches with the keys
+	// /export-keys.json publishes.
+	s.OnPrem, s.OnPremImage = a.OnPrem(s.Exports.Keys), Get("PQR_ONPREM_IMAGE")
 	dsn, err := GraderDSN()
 	if err != nil {
 		return nil, err
@@ -262,4 +269,42 @@ func (a *App) DirectoryBroker() *dirsync.Broker {
 		return nil
 	}
 	return &dirsync.Broker{API: Get("PQR_WORKOS_API"), Key: a.Secrets.WorkOS}
+}
+
+// OnPrem is the on-premises verifier (Stage 6). The web service checks
+// uploads (keys: the published keys file, for the batch's signature); the
+// worker signs batches through the signing service. Uploads are kept in the
+// results bucket under offline/, and a buyer's accepted run re-scores the
+// supplier.
+//
+//	PQR_ONPREM_IMAGE            the bundle's image, by digest, for the instructions
+//	PQR_EXPORT_SIGNER_FUNCTION  the signing service (the worker)
+func (a *App) OnPrem(keys func(ctx context.Context) ([]byte, error)) *offline.Service {
+	db := a.Deps.DB
+	s := &offline.Service{DB: db, Alg: sign.Alg, Log: a.Log,
+		Rescore: func(ctx context.Context, tx *sql.Tx, supplier string) error {
+			_, err := jobq.Insert(ctx, tx, ratings.KindRescoreSupplier, "onprem:"+supplier+":"+fmt.Sprint(time.Now().Unix()/60),
+				ratings.SupplierArgs{Supplier: supplier}, time.Time{})
+			return err
+		}}
+	if keys != nil {
+		s.Verifier = func(alg, keyID string, msg, sig []byte) bool {
+			b, err := keys(context.Background())
+			if err != nil {
+				return false
+			}
+			ks, err := sign.LoadKeys(b)
+			return err == nil && sign.Verifier(ks)(alg, keyID, msg, sig)
+		}
+	}
+	if b := Get("PQR_RESULTS_BUCKET"); b != "" {
+		bucket := Bucket{a.AWS, b}
+		s.Store = func(ctx context.Context, k string, body []byte) error {
+			return bucket.Put(ctx, k, "application/x-ndjson", body)
+		}
+	}
+	if f := Get("PQR_EXPORT_SIGNER_FUNCTION"); f != "" {
+		s.Signers = []manifest.ContextSigner{export.LambdaSigner{C: a.AWS, Function: f}}
+	}
+	return s
 }

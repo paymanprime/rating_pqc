@@ -680,6 +680,11 @@ resource "aws_ecs_service" "web" {
   launch_type                       = "FARGATE"
   health_check_grace_period_seconds = 60
   propagate_tags                    = "SERVICE"
+  # Stage 6 (A-1): a deploy starts the new tasks before it drains the old
+  # ones (30 seconds' deregistration delay; the task finishes its requests
+  # on SIGTERM), so a deploy is not downtime.
+  deployment_minimum_healthy_percent = 100
+  deployment_maximum_percent         = 200
 
   network_configuration {
     subnets          = aws_subnet.private[*].id

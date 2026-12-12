@@ -1,0 +1,983 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "PQC supplier ratings: data API for platforms",
+    "version": "1.0.0",
+    "description": "Graded evidence and observations of suppliers that have granted your platform access. A supplier grants access in its portal, to all its graded evidence and observations or to named documents, and may revoke at any time: revocation takes effect on your next request, and the revocations feed lists what to delete within 30 days under the licence. You never see which buyers monitor a supplier, a buyer's attribution of an endpoint, questionnaire answers, custom profiles or their ratings, or other platforms' grants. Each request is metered by its Idempotency-Key; billing is by records delivered. Limits: 10 requests a second, 1,000 records a page."
+  },
+  "servers": [
+    {
+      "url": "https://pqr.example"
+    }
+  ],
+  "security": [
+    {
+      "platformKey": []
+    }
+  ],
+  "paths": {
+    "/data/v1/suppliers": {
+      "get": {
+        "operationId": "listSuppliers",
+        "summary": "Suppliers that have granted you access, with each grant's scope",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "The next_cursor of the previous page",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Records a page, at most 1,000",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.:-]{1,100}$"
+            },
+            "description": "Your request's ID. It is the metering key: a retry with the same key is counted once. Without one we make one."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Suppliers",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "method",
+                    "profile",
+                    "data"
+                  ],
+                  "description": "A page of suppliers",
+                  "properties": {
+                    "method": {
+                      "type": "string",
+                      "description": "The scoring method behind each grade, e.g. 1.1.0"
+                    },
+                    "profile": {
+                      "type": "string",
+                      "description": "The published profile behind each grade, name@version"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Supplier"
+                      }
+                    },
+                    "next_cursor": {
+                      "type": "string",
+                      "description": "Send as cursor for the next page; absent on the last page (changes and revocations keep it, to poll from)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/data/v1/suppliers/{id}/evidence": {
+      "get": {
+        "operationId": "listEvidence",
+        "summary": "A supplier's graded evidence under your grant",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The supplier",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "The next_cursor of the previous page",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Records a page, at most 1,000",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.:-]{1,100}$"
+            },
+            "description": "Your request's ID. It is the metering key: a retry with the same key is counted once. Without one we make one."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Graded evidence",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "method",
+                    "profile",
+                    "data"
+                  ],
+                  "description": "A page of graded evidence",
+                  "properties": {
+                    "method": {
+                      "type": "string",
+                      "description": "The scoring method behind each grade, e.g. 1.1.0"
+                    },
+                    "profile": {
+                      "type": "string",
+                      "description": "The published profile behind each grade, name@version"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Evidence"
+                      }
+                    },
+                    "next_cursor": {
+                      "type": "string",
+                      "description": "Send as cursor for the next page; absent on the last page (changes and revocations keep it, to poll from)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/data/v1/suppliers/{id}/observations": {
+      "get": {
+        "operationId": "listObservations",
+        "summary": "Observations of the supplier's public and declared endpoints",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The supplier",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "description": "Only observations after this time (RFC 3339); default 30 days ago",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "The next_cursor of the previous page",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Records a page, at most 1,000",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.:-]{1,100}$"
+            },
+            "description": "Your request's ID. It is the metering key: a retry with the same key is counted once. Without one we make one."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Observations",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "method",
+                    "profile",
+                    "data"
+                  ],
+                  "description": "A page of observations",
+                  "properties": {
+                    "method": {
+                      "type": "string",
+                      "description": "The scoring method behind each grade, e.g. 1.1.0"
+                    },
+                    "profile": {
+                      "type": "string",
+                      "description": "The published profile behind each grade, name@version"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Observation"
+                      }
+                    },
+                    "next_cursor": {
+                      "type": "string",
+                      "description": "Send as cursor for the next page; absent on the last page (changes and revocations keep it, to poll from)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/data/v1/changes": {
+      "get": {
+        "operationId": "listChanges",
+        "summary": "Everything changed since the cursor: new grants (fetch that supplier again), new grades, endpoints observed",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "The next_cursor of the previous page",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Records a page, at most 1,000",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.:-]{1,100}$"
+            },
+            "description": "Your request's ID. It is the metering key: a retry with the same key is counted once. Without one we make one."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Changes",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "method",
+                    "profile",
+                    "data"
+                  ],
+                  "description": "A page of changes",
+                  "properties": {
+                    "method": {
+                      "type": "string",
+                      "description": "The scoring method behind each grade, e.g. 1.1.0"
+                    },
+                    "profile": {
+                      "type": "string",
+                      "description": "The published profile behind each grade, name@version"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Change"
+                      }
+                    },
+                    "next_cursor": {
+                      "type": "string",
+                      "description": "Send as cursor for the next page; absent on the last page (changes and revocations keep it, to poll from)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/data/v1/revocations": {
+      "get": {
+        "operationId": "listRevocations",
+        "summary": "Grants revoked since the cursor: delete what each covered within 30 days",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "The next_cursor of the previous page",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Records a page, at most 1,000",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.:-]{1,100}$"
+            },
+            "description": "Your request's ID. It is the metering key: a retry with the same key is counted once. Without one we make one."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Revocations",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "method",
+                    "profile",
+                    "data"
+                  ],
+                  "description": "A page of revocations",
+                  "properties": {
+                    "method": {
+                      "type": "string",
+                      "description": "The scoring method behind each grade, e.g. 1.1.0"
+                    },
+                    "profile": {
+                      "type": "string",
+                      "description": "The published profile behind each grade, name@version"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Revocation"
+                      }
+                    },
+                    "next_cursor": {
+                      "type": "string",
+                      "description": "Send as cursor for the next page; absent on the last page (changes and revocations keep it, to poll from)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/data/v1/artefacts/{id}": {
+      "get": {
+        "operationId": "getDocument",
+        "summary": "A document a grant names, with the grades that rely on it",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The document",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.:-]{1,100}$"
+            },
+            "description": "Your request's ID. It is the metering key: a retry with the same key is counted once. Without one we make one."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The document",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Document"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/data/v1/artefacts/{id}/pages/{n}": {
+      "get": {
+        "operationId": "getDocumentPage",
+        "summary": "One page of a document a grant names, as an image",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The document",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "n",
+            "in": "path",
+            "required": true,
+            "description": "The page, from 1",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.:-]{1,100}$"
+            },
+            "description": "Your request's ID. It is the metering key: a retry with the same key is counted once. Without one we make one."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The page",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "contentMediaType": "image/png"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "platformKey": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "One of your platform's two keys: pqd_<id>_<secret>"
+      }
+    },
+    "headers": {
+      "RequestId": {
+        "description": "The request's metering key: your Idempotency-Key, or ours",
+        "schema": {
+          "type": "string"
+        }
+      }
+    },
+    "responses": {
+      "Unauthorized": {
+        "description": "No key, or a key that is not valid or was revoked",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "RateLimited": {
+        "description": "More than 10 requests a second; see Retry-After",
+        "headers": {
+          "Retry-After": {
+            "schema": {
+              "type": "integer"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "No such object, or no grant covers it",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": [
+              "code",
+              "message"
+            ],
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "Supplier": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "domain",
+          "scope",
+          "granted_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "domain": {
+            "type": "string"
+          },
+          "scope": {
+            "enum": [
+              "all",
+              "documents"
+            ],
+            "description": "all: all its graded evidence and observations; documents: only the documents listed"
+          },
+          "documents": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "granted_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Evidence": {
+        "type": "object",
+        "required": [
+          "id",
+          "supplier",
+          "question",
+          "grade",
+          "grade_level",
+          "rubric",
+          "graded_at",
+          "source",
+          "document",
+          "method"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "supplier": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "question": {
+            "type": "string",
+            "description": "What the grade is of: the question's code"
+          },
+          "grade": {
+            "enum": [
+              "E0",
+              "E1",
+              "E2",
+              "E3",
+              "E4"
+            ]
+          },
+          "grade_level": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4
+          },
+          "rubric": {
+            "enum": [
+              0,
+              0.5,
+              1
+            ]
+          },
+          "graded_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "source": {
+            "enum": [
+              "signer",
+              "verifier",
+              "assessor"
+            ]
+          },
+          "verifier": {
+            "type": "string"
+          },
+          "document": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The document the grade relies on, when a grant names it"
+          },
+          "method": {
+            "type": "string"
+          }
+        }
+      },
+      "Observation": {
+        "type": "object",
+        "required": [
+          "id",
+          "host",
+          "port",
+          "protocol",
+          "at",
+          "region",
+          "probe",
+          "outcome",
+          "detail"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "host": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          },
+          "protocol": {
+            "enum": [
+              "tls",
+              "ssh",
+              "smtp",
+              "dnssec",
+              "oidc"
+            ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "region": {
+            "type": "string"
+          },
+          "probe": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "class": {
+            "enum": [
+              "hybrid",
+              "classical",
+              "failed"
+            ]
+          },
+          "detail": {
+            "type": "object"
+          }
+        }
+      },
+      "Change": {
+        "type": "object",
+        "required": [
+          "kind",
+          "id",
+          "supplier",
+          "at"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "grant",
+              "evidence",
+              "observation"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "description": "The grant, the graded item, or the endpoint"
+          },
+          "supplier": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "host": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "class": {
+            "type": "string"
+          }
+        }
+      },
+      "Revocation": {
+        "type": "object",
+        "required": [
+          "grant",
+          "supplier",
+          "scope",
+          "revoked_at"
+        ],
+        "properties": {
+          "grant": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "supplier": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scope": {
+            "enum": [
+              "all",
+              "document"
+            ]
+          },
+          "document": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revoked_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Document": {
+        "type": "object",
+        "required": [
+          "id",
+          "supplier",
+          "filename",
+          "pages",
+          "evidence",
+          "method",
+          "profile"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "supplier": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "pages": {
+            "type": "integer"
+          },
+          "converted_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Evidence"
+            }
+          },
+          "method": {
+            "type": "string"
+          },
+          "profile": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

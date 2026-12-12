@@ -16,13 +16,17 @@
 #
 # Directory sync polls the broker's Events API from the worker, whose HTTPS
 # egress is already open, with the single sign-on API key; its alarms are
-# below.
+# below. The data API is served by the web service under /data/; the
+# worker sends its usage to Stripe hourly.
 
 locals {
   stage6 = merge({
     audit_key_label    = "pqr-audit-ed25519-2027"
     eu_audit_key_label = "pqr-audit-ed25519-eu-2027"
     retired_audit_keys = []
+    stripe_meter_event = ""
+    stripe_meter_id    = ""
+    onprem_image       = ""
   }, lookup(local.cfg, "stage6", {}))
 
   # The EU stack's key, by alias, once that stack exists: a moved tenant's
@@ -53,6 +57,16 @@ locals {
     web = {
       PQR_AUDIT_ED25519_KEYS  = jsonencode(local.audit_keys)
       PQR_AUDIT_DELIVERY_ROLE = aws_iam_role.freecheck["worker"].arn
+      PQR_ONPREM_IMAGE        = local.stage6.onprem_image
+    }
+    # The data API's metering: Stripe's meter (its key is in the secret).
+    worker = {
+      PQR_STRIPE_METER_EVENT = local.stage6.stripe_meter_event
+      PQR_STRIPE_METER_ID    = local.stage6.stripe_meter_id
+    }
+    admin = {
+      PQR_STRIPE_METER_EVENT = local.stage6.stripe_meter_event
+      PQR_STRIPE_METER_ID    = local.stage6.stripe_meter_id
     }
   }
 }
@@ -225,9 +239,108 @@ resource "aws_cloudwatch_metric_alarm" "dsync_tenant_failures" {
   alarm_actions       = [aws_sns_topic.info.arn]
 }
 
+# ---------------------------------------------------------------- the on-premises verifier
+
+# Operators pull the bundle from a public registry, as suppliers pull the
+# evidence container (stage4.tf), and verify our signature offline.
+resource "aws_ecrpublic_repository" "onprem" {
+  repository_name = "pqr-onprem"
+
+  catalog_data {
+    description   = "Runs a signed batch of TLS challenges from PQC supplier ratings inside your network, for endpoints we cannot reach"
+    about_text    = "Verify it offline first (cosign verify --key pqr.pub --offline --local-image). It connects only to the addresses in the batch and writes a hash-chained run log for you to read and upload. Source: https://github.com/paymanprime/rating_pqc (cmd/pqr-onprem)."
+    usage_text    = "docker run --rm -v $PWD:/w IMAGE run -batch /w/batch.json -sig /w/batch.sig -keys /w/export-keys.json -out /w/run.jsonl"
+    architectures = ["ARM 64", "x86-64"]
+  }
+}
+
+# ---------------------------------------------------------------- availability (A-1, X-10)
+
+# Enterprise availability is measured from outside: Route 53 checks each
+# stack's front every 30 seconds from several regions, through the web
+# task to the database (/healthz/deep). 99.9% a month allows about 44
+# minutes down. Two burn-rate alerts: an hour at 14.4 times the month's
+# rate pages at once; six hours at six times pages too; a day at the
+# month's rate tells the team. Route 53's metrics live in us-east-1, as
+# this stack does.
+locals {
+  health_sites = merge({ us = local.site }, local.eu_applied ? { eu = local.eu_site } : {})
+  burn = {
+    fast  = { period = 3600, healthy = 100 - 14.4 * 0.1, topic = aws_sns_topic.ops.arn, about = "an hour at 14.4 times the month's error budget" }
+    slow  = { period = 21600, healthy = 100 - 6 * 0.1, topic = aws_sns_topic.ops.arn, about = "six hours at six times the month's error budget" }
+    daily = { period = 86400, healthy = 99.9, topic = aws_sns_topic.info.arn, about = "a day below 99.9%" }
+  }
+  burn_alarms = { for p in setproduct(keys(local.health_sites), keys(local.burn)) : "${p[0]}-${p[1]}" => { site = p[0], burn = p[1] } }
+}
+
+resource "aws_route53_health_check" "front" {
+  for_each          = local.health_sites
+  fqdn              = each.value
+  port              = 443
+  type              = "HTTPS"
+  resource_path     = "/healthz/deep"
+  request_interval  = 30
+  failure_threshold = 3
+  measure_latency   = true
+  enable_sni        = true
+  tags              = { Name = "front-${each.key}" }
+}
+
+resource "aws_cloudwatch_metric_alarm" "availability" {
+  for_each            = local.burn_alarms
+  alarm_name          = "availability-${each.key}"
+  alarm_description   = "${upper(each.value.site)} front: ${local.burn[each.value.burn].about} (docs/runbooks/availability.md)"
+  namespace           = "AWS/Route53"
+  metric_name         = "HealthCheckPercentageHealthy"
+  dimensions          = { HealthCheckId = aws_route53_health_check.front[each.value.site].id }
+  statistic           = "Average"
+  period              = local.burn[each.value.burn].period
+  evaluation_periods  = 1
+  threshold           = local.burn[each.value.burn].healthy
+  comparison_operator = "LessThanThreshold"
+  treat_missing_data  = "breaching"
+  alarm_actions       = [local.burn[each.value.burn].topic]
+}
+
+# Freshness at 4,000 suppliers (G-1, X-11): 99.5% of endpoints observed
+# within 26 hours, reported hourly by the worker.
+resource "aws_cloudwatch_metric_alarm" "freshness" {
+  alarm_name          = "freshness-below-99-5"
+  alarm_description   = "Fewer than 99.5% of monitored endpoints observed within 26 hours for three hours (docs/runbooks/availability.md)"
+  namespace           = "PQR/FreeCheck"
+  metric_name         = "ObservedWithin26hPercent"
+  statistic           = "Minimum"
+  period              = 3600
+  evaluation_periods  = 3
+  threshold           = 99.5
+  comparison_operator = "LessThanThreshold"
+  treat_missing_data  = "breaching"
+  alarm_actions       = [aws_sns_topic.ops.arn]
+}
+
+# ---------------------------------------------------------------- the data API
+
+# A usage batch unsent for 12 hours: Stripe refuses a repeated identifier
+# for 24, so it must go before then (docs/runbooks/data-api.md).
+resource "aws_cloudwatch_metric_alarm" "meter_unsent" {
+  alarm_name          = "meter-batch-unsent"
+  alarm_description   = "A data API usage batch has not reached Stripe for 12 hours (docs/runbooks/data-api.md)"
+  namespace           = "PQR/FreeCheck"
+  metric_name         = "MeterOldestUnsentHours"
+  statistic           = "Maximum"
+  period              = 3600
+  evaluation_periods  = 1
+  threshold           = 12
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.ops.arn]
+}
+
 output "stage6" {
   value = {
-    audit_key      = aws_kms_key.audit.arn
-    audit_delivery = aws_iam_role.freecheck["worker"].arn
+    audit_key       = aws_kms_key.audit.arn
+    audit_delivery  = aws_iam_role.freecheck["worker"].arn
+    onprem_registry = aws_ecrpublic_repository.onprem.repository_uri
+    health_checks   = { for k, h in aws_route53_health_check.front : k => h.id }
   }
 }

@@ -420,7 +420,8 @@ func (e *env) checkReads(t *testing.T) *checker {
 			rs := rows(t, tx, table)
 			if rs == nil {
 				seen[pr.label+"/"+table] = -1
-				c.ok(pr.db == "grader" || map[string]bool{"signin_token": true, "session": true, "webauthn_challenge": true, "tenant_move": true}[table],
+				c.ok(pr.db == "grader" || map[string]bool{"signin_token": true, "session": true, "webauthn_challenge": true, "tenant_move": true,
+					"platform_key": true, "platform_usage": true, "platform_usage_batch": true}[table],
 					"%s: refused on %s", pr.label, table)
 				continue
 			}

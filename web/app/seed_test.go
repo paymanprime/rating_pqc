@@ -321,6 +321,7 @@ func newWorld(t *testing.T) *world {
 	s.Staff = &StaffAuth{Issuer: "https://idp.test", ClientID: "pqr", Key: []byte(strings.Repeat("s", 32)), Insecure: true,
 		Allowed: map[string]bool{signerEmail: true}, RedirectURL: baseURL + "/staff/callback"}
 	stage4Server(w, s)
+	stage6Server(w, s)
 	w.s, w.h = s, s.Handler()
 	return w
 }

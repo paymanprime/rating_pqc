@@ -43,7 +43,8 @@
   ],
   "frequency": "event",
   "evidence": "manual",
-  "source": "screening provider reports"
+  "source": "screening provider reports",
+  "sla": "before"
  },
  {
   "id": "SOC-05",
@@ -153,7 +154,8 @@
   ],
   "frequency": "event",
   "evidence": "manual",
-  "source": "tickets"
+  "source": "tickets",
+  "sla": "before"
  },
  {
   "id": "SOC-14",
@@ -177,7 +179,8 @@
   ],
   "frequency": "event",
   "evidence": "automated",
-  "source": "identity provider deprovisioning log"
+  "source": "identity provider deprovisioning log",
+  "sla": "1bd"
  },
  {
   "id": "SOC-16",
@@ -247,7 +250,8 @@
   ],
   "frequency": "event",
   "evidence": "automated",
-  "source": "deletion jobs log"
+  "source": "deletion jobs log",
+  "sla": "30d"
  },
  {
   "id": "SOC-22",
@@ -441,7 +445,8 @@
   ],
   "frequency": "event",
   "evidence": "manual",
-  "source": "notices"
+  "source": "notices",
+  "sla": "30d-ahead"
  },
  {
   "id": "SOC-39",

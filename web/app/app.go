@@ -33,6 +33,7 @@ import (
 	"github.com/paymanprime/rating_pqc/dirsync"
 	"github.com/paymanprime/rating_pqc/evidence"
 	"github.com/paymanprime/rating_pqc/internal/awsapi"
+	"github.com/paymanprime/rating_pqc/offline"
 	"github.com/paymanprime/rating_pqc/region"
 	"github.com/paymanprime/rating_pqc/report"
 	"github.com/paymanprime/rating_pqc/score"
@@ -92,6 +93,9 @@ type Server struct {
 	// Directory is the broker's Directory Sync (Stage 6), for linking a
 	// directory; nil turns linking off.
 	Directory *dirsync.Broker
+	// OnPrem is the on-premises verifier (Stage 6); nil turns it off.
+	OnPrem      *offline.Service
+	OnPremImage string // the bundle's image, by digest, for the instructions
 	// RequirePasskeys makes owners prove a passkey before owner-only routes.
 	RequirePasskeys bool
 	// V3Graders are staff who may use only the blind-grading view (V3's
@@ -234,7 +238,7 @@ func (s *Server) Routes() []Route {
 	var rs []Route
 	for _, g := range [][]Route{s.signinRoutes(), s.buyerRoutes(), s.triageRoutes(), s.portalRoutes(), s.staffRoutes(),
 		s.evidenceRoutes(), s.disputeRoutes(), s.exportRoutes(), s.apiRoutes(), s.passkeyRoutes(), s.ssoRoutes(), s.v3Routes(),
-		s.idpRoutes(), s.connectorRoutes(), s.profileRoutes(), s.auditRoutes(), s.directoryRoutes()} {
+		s.idpRoutes(), s.connectorRoutes(), s.profileRoutes(), s.auditRoutes(), s.directoryRoutes(), s.platformRoutes(), s.onpremRoutes()} {
 		rs = append(rs, g...)
 	}
 	return rs
@@ -283,7 +287,11 @@ func (s *Server) headers(next http.Handler) http.Handler {
 		h.Set("Content-Security-Policy", csp)
 		h.Set("Cache-Control", "no-store")
 		if r.Method == http.MethodPost {
-			r.Body = http.MaxBytesReader(w, r.Body, evidence.MaxImportBytes+64<<10)
+			limit := int64(evidence.MaxImportBytes + 64<<10)
+			if strings.HasSuffix(r.URL.Path, "/upload") && strings.Contains(r.URL.Path, "/onprem/") {
+				limit = offline.MaxLog + 64<<10 // an on-premises run log
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
 		}
 		next.ServeHTTP(w, r)
 	})

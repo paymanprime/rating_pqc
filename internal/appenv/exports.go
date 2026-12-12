@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/paymanprime/rating_pqc/platform"
+	"github.com/paymanprime/rating_pqc/web/data"
 	"strings"
 	"sync"
 
@@ -194,3 +196,29 @@ func (a *App) API() (*api.Server, error) {
 // Region is this stack's region and the other regions' base URLs (Stage 5:
 // PQR_REGION, PQR_REGION_URLS).
 func Region() (region.Config, error) { return region.Parse(Get("PQR_REGION"), Get("PQR_REGION_URLS")) }
+
+// DataAPI is the licensed data API for platforms (Stage 6), with documents'
+// pages from the converted bucket.
+func (a *App) DataAPI() *data.Server {
+	s := &data.Server{DB: a.Deps.DB, Log: a.Log}
+	if b := Get("PQR_CONVERTED_BUCKET"); b != "" {
+		s.Pages = Bucket{a.AWS, b}
+	}
+	return s
+}
+
+// Meter is where the data API's usage is billed (Stage 6): Stripe's meter,
+// with the restricted key from the secret.
+//
+//	PQR_STRIPE_METER_EVENT  the meter's event name
+//	PQR_STRIPE_METER_ID     the meter (mtr_...), for the monthly reconciliation
+//	PQR_STRIPE_VERSION      the v2 API version, if not the one the code was written against
+//
+// Nil (and batches are cut, not sent) without the key or the event name.
+func (a *App) Meter() platform.MeterSink {
+	ev := Get("PQR_STRIPE_METER_EVENT")
+	if a.Secrets.Stripe == "" || ev == "" {
+		return nil
+	}
+	return &platform.Stripe{Key: a.Secrets.Stripe, EventName: ev, MeterID: Get("PQR_STRIPE_METER_ID"), Version: Get("PQR_STRIPE_VERSION")}
+}

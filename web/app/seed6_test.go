@@ -1,5 +1,14 @@
 package app
 
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+
+	"github.com/paymanprime/rating_pqc/export/manifest"
+	"github.com/paymanprime/rating_pqc/offline"
+)
+
 // Stage 6's rows in the seeded world, each with markers for who may see it.
 func seedStage6(w *world, x func(string, ...any), id func(string) string, see func(string, ...string)) {
 	TA, TB := w.tenant[gA], w.tenant[gB]
@@ -36,4 +45,40 @@ func seedStage6(w *world, x func(string, ...any), id func(string) string, see fu
 	for _, m := range []string{"directory_BETA-DIR", "BETA-DIRECTORY-NAME", "grp_BETA-DIR", "BETA-DIR-GROUP", "BETA-DIR-PERSON", "BETA-HELD-REASON", "event_BETA-EVENT"} {
 		see(m, gB)
 	}
+	// The data API: a platform every supplier may license, and Acmepay's
+	// licence to it for one document.
+	x(`INSERT INTO pqr.platform (id, name, description, created_by) VALUES ($1, 'DATA-PLATFORM-NAME', 'DATA-PLATFORM-ABOUT', 'test')`, id("plat"))
+	x(`INSERT INTO pqr.platform_grant (id, supplier_id, platform_id, artefact_id, granted_by) VALUES ($1, $2, $3, $4, $5)`,
+		id("plgSA"), w.sup[gSA], w.ids["plat"], w.ids["fSA"], w.ids["uSA"])
+	for _, m := range []string{"DATA-PLATFORM-NAME", "DATA-PLATFORM-ABOUT", w.ids["plat"]} {
+		see(m, gSA, gSB, gSX)
+	}
+	see(w.ids["plgSA"], gSA)
+	// The on-premises verifier: Alpha's batch for Acmepay (signed), and
+	// Acmepay's own batch.
+	x(`INSERT INTO pqr.offline_batch (id, supplier_id, tenant_id, operator, issued_by, issued_at, expires_at, deadline, attempts, endpoints,
+		batch_json, batch_sha256, signed, state)
+		VALUES ($1, $3, $4, 'buyer', $5, now(), now() + interval '14 days', now() + interval '21 days', 2, 1, '{"m":"ALPHA-BATCH-JSON"}', 'h', '{"m":"ALPHA-BATCH-SIG"}', 'issued'),
+		       ($2, $3, NULL, 'supplier', $6, now(), now() + interval '7 days', now() + interval '14 days', 1, 1, '{"m":"ACMEPAY-BATCH-JSON"}', 'h', '{"m":"ACMEPAY-BATCH-SIG"}', 'issued')`,
+		id("obA"), id("obSA"), w.sup[gSA], TA, w.ids["uAo"], w.ids["uSA"])
+	for _, m := range []string{w.ids["obA"], "ALPHA-BATCH-JSON", "ALPHA-BATCH-SIG"} {
+		see(m, gA)
+	}
+	for _, m := range []string{w.ids["obSA"], "ACMEPAY-BATCH-JSON", "ACMEPAY-BATCH-SIG"} {
+		see(m, gSA)
+	}
+}
+
+// stage6Server switches on the on-premises verifier, with a test key.
+func stage6Server(w *world, s *Server) {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	s.OnPrem = &offline.Service{DB: w.app, Alg: "Ed25519", Signers: []manifest.ContextSigner{edManifest{priv}},
+		Verifier: func(alg, _ string, msg, sig []byte) bool { return alg == "Ed25519" && ed25519.Verify(pub, msg, sig) }}
+	s.OnPremImage = "public.ecr.aws/pqr/onprem@sha256:test"
+}
+
+type edManifest struct{ k ed25519.PrivateKey }
+
+func (e edManifest) SignManifest(_ context.Context, msg []byte) (manifest.Signature, error) {
+	return manifest.Signature{Alg: "Ed25519", KeyID: "test", Sig: ed25519.Sign(e.k, msg)}, nil
 }

@@ -614,9 +614,25 @@ type grantRow struct {
 	Revoked             sql.NullTime
 }
 
+// grantsPage is "Who sees what": the buyers' releases and, since Stage 6,
+// the platforms the supplier licenses its graded evidence to.
+type grantsPage struct {
+	Buyers    []grantRow
+	Platforms []platformRow
+	Licensed  []platformGrantRow
+	Documents []docRow
+}
+
 func (s *Server) portalGrants(c *Call) error {
-	var gs []grantRow
+	var p grantsPage
 	err := c.Tx(func(tx *sql.Tx) error {
+		return s.loadPlatformGrants(c, tx, &p)
+	})
+	if err != nil {
+		return err
+	}
+	var gs []grantRow
+	err = c.Tx(func(tx *sql.Tx) error {
 		buyers, err := buyersOf(tx, c.P.Supplier)
 		if err != nil {
 			return err
@@ -641,7 +657,8 @@ func (s *Server) portalGrants(c *Call) error {
 	if err != nil {
 		return err
 	}
-	return c.render("portal_grants", "Who sees what", gs)
+	p.Buyers = gs
+	return c.render("portal_grants", "Who sees what", p)
 }
 
 // portalRevoke removes a buyer's access at once: the database's policy reads

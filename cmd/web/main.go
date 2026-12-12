@@ -79,6 +79,7 @@ func run(log *slog.Logger, dev string) error {
 	mux.Handle("/evidence/v1/records", a.EvidenceHandler())
 	mux.Handle("GET /export-keys.json", a.ExportKeysHandler())
 	mux.Handle("/api/", apiServer.Handler())
+	mux.Handle("/data/", app.DataAPI().Handler()) // Stage 6: the data API for platforms
 	for _, p := range []string{"/app/", "/portal/", "/staff/"} {
 		mux.Handle(p, ah)
 	}
