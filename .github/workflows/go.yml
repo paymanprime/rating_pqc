@@ -121,6 +121,12 @@ jobs:
           ./convert FuzzParseEvent
           ./evidence FuzzParseImport
           ./evidence FuzzParseSESEvent
+          ./probe/e4tls FuzzCheck
+          ./probe/sshprobe FuzzCheck
+          ./verify/cbom FuzzVerify
+          ./verify/cbom/schema FuzzValidate
+          ./verify/config FuzzParseExport
+          ./verify/cmvp FuzzParse
           LIST
 
       - name: probing.txt expires at least 90 days ahead

@@ -21,8 +21,11 @@
       "expect": {
         "p1a.group": "X25519MLKEM768",
         "p4": "client-led",
-        "hello.P4-H3": "server_hello 1.3 X25519"
-      }
+        "hello.P4-H3": "server_hello 1.3 X25519",
+        "config.e3": "false",
+        "config.contradictions": "0"
+      },
+      "export": "OpenSSL 3.5.5 s_server\n-groups DEFAULT:-X448\n"
     }
   ]
 }

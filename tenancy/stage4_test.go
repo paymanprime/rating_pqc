@@ -175,14 +175,14 @@ func (e *env) checkWritesStage4(t *testing.T, c *checker) {
 	c.ok(!is1(got), "S1 queued a verifier's item")
 	got = e.try(t, signer, `UPDATE pqr.grade_queue SET rubric = 1, grade = 3, graded_by = 'C', graded_at = now(), state = 'graded'`)
 	c.ok(strings.HasPrefix(got, "error"), "the signer graded E3: %s", got)
-	got = e.try(t, signer, `SELECT pqr.grade_assessed($1, 'Acme Assurance', 1, 'r', 'C')`, e.ids["gq"])
+	got = e.try(t, signer, `SELECT pqr.grade_assessed($1, 'Acme Assurance', 1, 'r', 'C', 3, '[]')`, e.ids["gq"])
 	c.ok(got == "1", "grade_assessed ran: %s", got)
 	var assessed bool
 	tx := e.tx(t, signer)
-	tx.QueryRow(`SELECT pqr.grade_assessed($1, 'Acme Assurance', 1, 'r', 'C')`, e.ids["gq"]).Scan(&assessed) //nolint:errcheck
-	tx.Rollback()                                                                                            //nolint:errcheck
+	tx.QueryRow(`SELECT pqr.grade_assessed($1, 'Acme Assurance', 1, 'r', 'C', 3, '[]')`, e.ids["gq"]).Scan(&assessed) //nolint:errcheck
+	tx.Rollback()                                                                                                     //nolint:errcheck
 	c.ok(!assessed, "an assessor's E4 was recorded on a question other than X2")
-	got = e.try(t, s1, `SELECT pqr.grade_assessed($1, 'Me', 1, 'r', 'C')`, e.ids["gq"])
+	got = e.try(t, s1, `SELECT pqr.grade_assessed($1, 'Me', 1, 'r', 'C', 3, '[]')`, e.ids["gq"])
 	c.ok(got == "denied", "a supplier recorded an assessment: %s", got)
 	got = e.try(t, ownerA, `SELECT pqr.grade_verified($1, false, false)`, e.ids["vf_s1"])
 	c.ok(strings.HasPrefix(got, "error") || got == "denied", "a buyer applied a verified grade: %s", got)
@@ -203,6 +203,18 @@ func (e *env) checkWritesStage4(t *testing.T, c *checker) {
 		c.ok(!is1(got), "the signer edited a verified proposal: %s", got)
 		got = e.try(t, signer, `UPDATE pqr.grade_queue SET state = 'graded', graded_by = 'C', graded_at = now(), band_change_confirmed = true WHERE id = $1`, e.ids["gq"])
 		c.ok(got == "1", "the signer could not confirm a verified proposal: %s", got)
+		// Declining the proposal sends the answer back to the signer's queue.
+		var declined sql.NullString
+		var source string
+		tx := e.tx(t, signer)
+		err := tx.QueryRow(`SELECT pqr.grade_declined($1, 'C', 'r')`, e.ids["gq"]).Scan(&declined)
+		if err == nil && declined.Valid {
+			err = tx.QueryRow(`SELECT source FROM pqr.grade_queue WHERE id = $1 AND state = 'queued'`, declined.String).Scan(&source)
+		}
+		tx.Rollback() //nolint:errcheck
+		c.ok(err == nil && source == "signer", "declining a proposal: %v %q %v", declined, source, err)
+		got = e.try(t, s1, `SELECT pqr.grade_declined($1, 'C', 'r')`, e.ids["gq"])
+		c.ok(got == "denied", "a supplier declined a grade: %s", got)
 	}
 
 	// Disputes: a supplier opens its own, as itself; the table holds the rules.

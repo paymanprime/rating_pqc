@@ -3,7 +3,10 @@
 // content, never its name; renders PDFs with Poppler's pdftoppm and
 // pdftotext, each run in a child process under time, memory, file-size and
 // open-file limits; and re-encodes images through Go's decoders, which
-// strips metadata and anything appended. Word and Excel files, and anything
+// strips metadata and anything appended. Plain text and JSON, such as a CBOM
+// or a configuration export (Stage 4), are checked to be UTF-8 without
+// control characters and passed on unchanged for the verifiers, which parse
+// them with bounded, memory-safe readers. Word and Excel files, and anything
 // else, are not opened: they wait in quarantine (needs-pdf) or are refused.
 package convert
 
@@ -12,6 +15,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -27,6 +31,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf8"
 )
 
 // Types identified by content.
@@ -36,8 +41,32 @@ const (
 	JPEG   = "image/jpeg"
 	GIF    = "image/gif"
 	Office = "application/x-office" // OOXML (docx, xlsx, pptx) or the older compound format
+	Text   = "text/plain"           // UTF-8 text: a configuration export
+	JSON   = "application/json"     // UTF-8 JSON: a CBOM
 	Other  = "application/octet-stream"
 )
+
+// MaxStructured bounds a text or JSON upload.
+const MaxStructured = 1 << 20
+
+// textType names UTF-8 text with no control characters other than tab, CR
+// and LF (a byte-order mark is allowed): JSON if it is one JSON value,
+// otherwise plain text. Anything else is "".
+func textType(b []byte) string {
+	b = bytes.TrimPrefix(b, []byte("\xEF\xBB\xBF"))
+	if len(b) == 0 || !utf8.Valid(b) {
+		return ""
+	}
+	for _, r := range string(b) {
+		if (r < 0x20 && r != '\t' && r != '\n' && r != '\r') || r == 0x7F || (r >= 0x80 && r < 0xA0) {
+			return ""
+		}
+	}
+	if t := bytes.TrimSpace(b); len(t) > 0 && (t[0] == '{' || t[0] == '[') && json.Valid(t) {
+		return JSON
+	}
+	return Text
+}
 
 // States reported back to the application (pqr.artefact.state).
 const (
@@ -61,6 +90,9 @@ func Identify(b []byte) string {
 		return Office
 	case bytes.HasPrefix(b, []byte{0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1}):
 		return Office
+	}
+	if t := textType(b); t != "" {
+		return t
 	}
 	return Other
 }
@@ -141,12 +173,13 @@ type Page struct {
 // Result is a conversion's outcome. Error is for the supplier and the log:
 // it never contains the file's content.
 type Result struct {
-	State  string
-	Type   string
-	SHA256 string
-	Size   int64
-	Pages  []Page
-	Error  string
+	State      string
+	Type       string
+	SHA256     string
+	Size       int64
+	Pages      []Page
+	Structured []byte // text or JSON for the verifiers, unchanged
+	Error      string
 }
 
 // Convert converts one upload. An error return means the conversion could
@@ -178,10 +211,16 @@ func Convert(ctx context.Context, data []byte, o Options) (Result, error) {
 			return r, nil
 		}
 		r.State, r.Pages = Converted, []Page{p}
+	case Text, JSON:
+		if r.Size > MaxStructured {
+			r.State, r.Error = Rejected, fmt.Sprintf("a text or JSON file may be at most %d MB", MaxStructured>>20)
+			return r, nil
+		}
+		r.State, r.Structured = Converted, data
 	case Office:
 		r.State, r.Error = NeedsPDF, "Word, Excel and PowerPoint files are converted from February; upload a PDF"
 	default:
-		r.State, r.Error = Rejected, "not a PDF, PNG, JPEG or GIF"
+		r.State, r.Error = Rejected, "not a PDF, PNG, JPEG, GIF, text or JSON file"
 	}
 	return r, nil
 }

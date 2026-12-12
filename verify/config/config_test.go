@@ -70,26 +70,7 @@ func TestSSHKexAgainstSshd(t *testing.T) {
 			t.Skip("sshd not installed")
 		}
 	}
-	dir := t.TempDir()
-	hk := filepath.Join(dir, "hk")
-	if out, err := exec.Command("ssh-keygen", "-q", "-N", "", "-t", "ed25519", "-f", hk).CombinedOutput(); err != nil {
-		t.Fatalf("%v %s", err, out)
-	}
-	effective := func(setting string) []string {
-		cfg := filepath.Join(dir, "cfg")
-		os.WriteFile(cfg, []byte(fmt.Sprintf("HostKey %s\n%s\n", hk, setting)), 0o600)
-		out, err := exec.Command(bin, "-T", "-f", cfg).CombinedOutput()
-		if err != nil {
-			t.Fatalf("sshd -T: %v %s", err, out)
-		}
-		for _, l := range strings.Split(string(out), "\n") {
-			if strings.HasPrefix(l, "kexalgorithms ") {
-				return strings.Split(strings.TrimPrefix(l, "kexalgorithms "), ",")
-			}
-		}
-		t.Fatal("no kexalgorithms line")
-		return nil
-	}
+	effective := func(setting string) []string { return sshdEffective(t, bin, setting) }
 	defaults := effective("")
 	for _, v := range []string{
 		"+diffie-hellman-group14-sha1",
@@ -109,4 +90,28 @@ func TestSSHKexAgainstSshd(t *testing.T) {
 		}
 	}
 	_ = hello.X25519
+}
+
+// sshdEffective is the installed sshd's effective KexAlgorithms with one
+// setting added.
+func sshdEffective(t *testing.T, bin, setting string) []string {
+	t.Helper()
+	dir := t.TempDir()
+	hk := filepath.Join(dir, "hk")
+	if out, err := exec.Command("ssh-keygen", "-q", "-N", "", "-t", "ed25519", "-f", hk).CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	cfg := filepath.Join(dir, "cfg")
+	os.WriteFile(cfg, []byte(fmt.Sprintf("HostKey %s\n%s\n", hk, setting)), 0o600)
+	out, err := exec.Command(bin, "-T", "-f", cfg).CombinedOutput()
+	if err != nil {
+		t.Fatalf("sshd -T: %v %s", err, out)
+	}
+	for _, l := range strings.Split(string(out), "\n") {
+		if strings.HasPrefix(l, "kexalgorithms ") {
+			return strings.Split(strings.TrimPrefix(l, "kexalgorithms "), ",")
+		}
+	}
+	t.Fatal("no kexalgorithms line")
+	return nil
 }

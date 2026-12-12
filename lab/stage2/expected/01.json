@@ -23,8 +23,10 @@
         "p1a.group": "X25519",
         "p4": "no-hybrid",
         "p2.supported": "X25519",
-        "drop": "none"
-      }
+        "drop": "none",
+        "config.e3": "true"
+      },
+      "export": "OpenSSL 3.6.5 s_server\n-groups X25519\n"
     }
   ]
 }

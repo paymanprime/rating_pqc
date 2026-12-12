@@ -5,6 +5,9 @@
 <details><summary>How it is graded</summary>
 <dl><dt>Meets</dt><dd>{{$d.Q.Rubric.Meets}}</dd><dt>Partly</dt><dd>{{$d.Q.Rubric.Partly}}</dd><dt>Does not</dt><dd>{{$d.Q.Rubric.DoesNot}}</dd></dl>
 <p>Evidence that counts: {{$d.Q.Evidence}}. A dated, signed document is graded higher than an unsupported statement.</p></details>
+{{if eq $d.Verifier "cbom"}}<p class="notice">Machine-verified (E3): upload a CBOM in CycloneDX 1.6 or 1.7 JSON. We check it against the official schema and against what we observe: describe each external endpoint as a protocol component with the property <code>pqr:endpoint</code> set to <code>host:port</code>, link its key-establishment algorithms and certificates, and give each certificate's SHA-256 fingerprint.</p>
+{{else if eq $d.Verifier "config"}}<p class="notice">Machine-verified (E3): upload a configuration export as a text file, one endpoint per file, with a line <code># pqr:endpoint host:port</code>. For OpenSSL-based servers, the group setting (nginx <code>ssl_ecdh_curve</code> or <code>ssl_conf_command Groups</code>, or <code>Groups =</code> in openssl.cnf), the server-preference setting, and the OpenSSL version (<code>nginx -V</code> or <code>openssl version</code>). For SSH, the output of <code>sshd -T</code>. We predict what our probes must see and compare.</p>
+{{else if eq $d.Verifier "cmvp"}}<p class="notice">Machine-verified (E3): give the certificate number and, on their own lines, <code>Vendor: …</code>, <code>Module: …</code> and <code>Algorithms: ML-KEM-768, ML-DSA-65, …</code> as NIST's certificate page names them. We check the certificate on NIST's list, and again every week.</p>{{end}}
 <form method="post" action="/portal/questions/{{$d.Q.ID}}">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 {{if $d.Q.Prefill}}<fieldset><legend>What we observe</legend>

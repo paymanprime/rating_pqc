@@ -232,14 +232,21 @@ func Recompute(ctx context.Context, tx *sql.Tx, target int64, now time.Time) err
 // enrichTLS adds P4's and P2's latest findings to a TLS majority.
 func enrichTLS(ctx context.Context, tx *sql.Tx, target int64, now time.Time, major *Obs) error {
 	var supported sql.NullBool
-	err := tx.QueryRowContext(ctx, `SELECT (detail->'facts'->>'pq_supported')::boolean FROM pqr.observation
-		WHERE target_id = $1 AND probe = 'P4' AND outcome = 'ok' AND at > $2 ORDER BY at DESC LIMIT 1`, target, now.Add(-14*24*time.Hour)).Scan(&supported)
+	var answers []byte
+	err := tx.QueryRowContext(ctx, `SELECT (detail->'facts'->>'pq_supported')::boolean, detail->'facts'->'p4' FROM pqr.observation
+		WHERE target_id = $1 AND probe = 'P4' AND outcome = 'ok' AND at > $2 ORDER BY at DESC LIMIT 1`, target, now.Add(-14*24*time.Hour)).Scan(&supported, &answers)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
 	if supported.Valid && supported.Bool {
 		major.KEX.PQSupported = true
 		major.Summary += "; a hybrid is supported when offered"
+	}
+	if len(answers) > 0 && string(answers) != "null" {
+		if major.Facts == nil {
+			major.Facts = map[string]any{}
+		}
+		major.Facts["p4"] = json.RawMessage(answers)
 	}
 	rs, err := tx.QueryContext(ctx, `SELECT DISTINCT ON (key) key, value FROM pqr.observation, jsonb_each(detail->'facts'->'p2')
 		WHERE target_id = $1 AND probe = 'P2' AND at > $2 ORDER BY key, at DESC`, target, now.Add(-14*24*time.Hour))

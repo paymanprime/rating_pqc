@@ -15,8 +15,10 @@
       "port": 22,
       "sni": "lab32.lab.test",
       "expect": {
-        "ssh.kex": "mlkem768x25519-sha256"
-      }
+        "ssh.kex": "mlkem768x25519-sha256",
+        "config.e3": "true"
+      },
+      "export": "OpenSSH_10.0p1 Debian\n# KexAlgorithms not set: the default list, written as a no-op change of it\nKexAlgorithms ^mlkem768x25519-sha256\n"
     }
   ]
 }

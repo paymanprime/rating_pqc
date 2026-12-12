@@ -2,7 +2,11 @@
 // and the classical-only control P1c.
 package policy
 
-import "github.com/paymanprime/rating_pqc/probe/hello"
+import (
+	"strconv"
+
+	"github.com/paymanprime/rating_pqc/probe/hello"
+)
 
 // Version names the decision table; it is stored with every class.
 const Version = "p4-1.0.0"
@@ -62,4 +66,18 @@ func Classify(o Obs) Class {
 		return NoHybrid
 	}
 	return Inconclusive
+}
+
+// String writes an answer as monitoring stores it and the configuration
+// verifier compares it: "sh:GROUP", "hrr:GROUP", "alert:N" or "none".
+func (a Answer) String() string {
+	switch a.Kind {
+	case hello.KindServerHello:
+		return "sh:" + a.Group.String()
+	case hello.KindHelloRetryRequest:
+		return "hrr:" + a.Group.String()
+	case hello.KindAlert:
+		return "alert:" + strconv.Itoa(int(a.Alert))
+	}
+	return "none"
 }

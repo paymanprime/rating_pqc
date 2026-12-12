@@ -21,8 +21,10 @@
       "expect": {
         "p1a.group": "X25519MLKEM768",
         "p4": "client-led",
-        "p2.supported": "X25519MLKEM768,X25519"
-      }
+        "p2.supported": "X25519MLKEM768,X25519",
+        "config.e3": "true"
+      },
+      "export": "OpenSSL 3.6.5 s_server\n-groups X25519MLKEM768:X25519\n"
     }
   ]
 }

@@ -1,7 +1,8 @@
 // Package cbom checks a supplier's CycloneDX 1.6 or 1.7 cryptography bill of
 // materials against what our probes observed, and decides whether it earns
-// grade E3. Schema validity is checked separately against the official
-// CycloneDX schemas; this package checks content.
+// grade E3. The document must first be valid against the official CycloneDX
+// schema for its version (package schema; each error is a finding of kind
+// "schema"); this package then checks content.
 //
 // Endpoint profile. A CBOM states what one external endpoint does with a
 // protocol component (assetType "protocol") carrying the property
@@ -18,6 +19,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/paymanprime/rating_pqc/verify/cbom/schema"
 )
 
 // Observed is what monitoring saw on one endpoint.
@@ -29,7 +32,7 @@ type Observed struct {
 }
 
 type Finding struct {
-	Kind     string // problem, contradiction, omission
+	Kind     string // schema, problem, contradiction, omission
 	Endpoint string
 	Detail   string
 }
@@ -191,6 +194,14 @@ func Verify(raw []byte, obs []Observed) (*Result, error) {
 	r := &Result{Spec: b.SpecVersion}
 	add := func(kind, ep, f string, a ...any) {
 		r.Findings = append(r.Findings, Finding{Kind: kind, Endpoint: ep, Detail: fmt.Sprintf(f, a...)})
+	}
+	file, _ := schema.ForSpec(b.SpecVersion)
+	serrs, err := schema.Validate(file, raw)
+	if err != nil {
+		return nil, fmt.Errorf("cbom: %w", err)
+	}
+	for _, e := range serrs {
+		add("schema", "", "%s", e.String())
 	}
 	if b.Metadata == nil || b.Metadata.Component == nil || b.Metadata.Component.Version == "" {
 		add("problem", "", "no product and version in metadata.component")

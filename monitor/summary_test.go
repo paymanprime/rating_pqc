@@ -10,6 +10,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/hex"
+	"fmt"
 	"math/big"
 	"strings"
 	"sync"
@@ -123,10 +124,15 @@ func TestSummarizeOthers(t *testing.T) {
 		t.Errorf("unsigned: %q", u.Class)
 	}
 	p4 := Summarize(probemsg.MonObs{Probe: codecprobe.JobP4, Codec: []codecprobe.Observation{
-		{Outcome: codecprobe.Answer, Kind: codecprobe.KindServerHello, Group: uint16(tls.X25519)},
-		{Outcome: codecprobe.Answer, Kind: codecprobe.KindRetry, Group: uint16(tls.X25519MLKEM768)}}}, nil)
+		{Probe: codecprobe.H2, Outcome: codecprobe.Answer, Kind: codecprobe.KindServerHello, Group: uint16(tls.X25519)},
+		{Probe: codecprobe.H3, Outcome: codecprobe.Answer, Kind: codecprobe.KindRetry, Group: uint16(tls.X25519MLKEM768)},
+		{Probe: codecprobe.H4, Outcome: codecprobe.Answer, Kind: codecprobe.KindAlert, Alert: 40},
+		{Probe: codecprobe.H1, Outcome: codecprobe.Lost}}}, nil)
 	if p4.Facts["pq_supported"] != true || p4.Class != "" {
 		t.Errorf("P4: %+v", p4)
+	}
+	if got, want := fmt.Sprint(p4.Facts["p4"]), "map[H1:none H2:sh:X25519 H3:hrr:X25519MLKEM768 H4:alert:40]"; got != want {
+		t.Errorf("P4 answers: %s, want %s", got, want)
 	}
 }
 

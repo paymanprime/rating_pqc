@@ -21,8 +21,10 @@
       "expect": {
         "p1a.group": "X25519",
         "p4": "classical-first",
-        "findings.has": "CLS,POL"
-      }
+        "findings.has": "CLS,POL",
+        "config.e3": "true"
+      },
+      "export": "nginx version: nginx/1.31.11\nbuilt with OpenSSL 3.5.10\nssl_ecdh_curve X25519/X25519MLKEM768;\n"
     }
   ]
 }

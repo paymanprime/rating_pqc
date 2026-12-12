@@ -18,6 +18,7 @@ import (
 	"github.com/paymanprime/rating_pqc/internal/jobq"
 	"github.com/paymanprime/rating_pqc/report"
 	"github.com/paymanprime/rating_pqc/tenancy"
+	"github.com/paymanprime/rating_pqc/verify/e3"
 )
 
 // Job kinds.
@@ -342,6 +343,32 @@ func (d *Deps) converted(ctx context.Context, tx *sql.Tx, j jobq.Job) error {
 	}
 	if !sup.Valid {
 		d.log().Warn("conversion result for an unknown or finished artefact", "artefact", c.Artefact)
+		return nil
+	}
+	// A text or JSON upload already attached to a submitted answer goes to
+	// its verifier now that it can be read (Stage 4, E3).
+	if c.State == convert.Converted && (c.Type == convert.JSON || c.Type == convert.Text) {
+		rs, err := tx.QueryContext(ctx, `SELECT id::text, question_id FROM pqr.answer WHERE artefact_id = $1 AND status = 'submitted'`, c.Artefact)
+		if err != nil {
+			return err
+		}
+		var ids []string
+		for rs.Next() {
+			var id, q string
+			if err := rs.Scan(&id, &q); err != nil {
+				rs.Close()
+				return err
+			}
+			if _, ok := e3.Verifiers[q]; ok {
+				ids = append(ids, id)
+			}
+		}
+		rs.Close()
+		for _, id := range ids {
+			if err := e3.Enqueue(ctx, tx, id, "artefact:"+c.Artefact); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }

@@ -2,8 +2,13 @@
 {{$d := .Data}}
 <h1>Grading queue</h1>
 {{if $d.Contradictions}}<p class="notice"><a href="/staff/contradictions">{{$d.Contradictions}} contradictions</a> wait for resolution.</p>{{end}}
-<table class="list"><tr><th>Item</th><th>Supplier</th><th>Queued</th><th>Pages</th></tr>
-{{range $d.Rows}}<tr><td><a href="/staff/items/{{.ID}}">{{.Question}}</a></td><td><code>{{.Supplier}}</code></td><td>{{date .Queued}}</td><td>{{.Pages}}</td></tr>
-{{else}}<tr><td colspan="4">Nothing to grade.</td></tr>{{end}}
+<table class="list"><tr><th>Item</th><th>Supplier</th><th>Queued</th><th>Pages</th><th>From</th></tr>
+{{range $d.Rows}}<tr><td><a href="/staff/items/{{.ID}}">{{.Question}}</a></td><td><code>{{.Supplier}}</code></td><td>{{date .Queued}}</td><td>{{.Pages}}</td>
+<td>{{if eq .Source "signer"}}to grade{{else}}{{.Verifier}}: confirm, it moves a band{{end}}</td></tr>
+{{else}}<tr><td colspan="5">Nothing to grade.</td></tr>{{end}}
 </table>
+{{with $d.Sample}}<h2>Verified grades sampled for review</h2>
+<table class="list"><tr><th>Item</th><th>Supplier</th><th>Verifier</th><th>Queued</th></tr>
+{{range .}}<tr><td><a href="/staff/items/{{.ID}}">{{.Question}}</a></td><td><code>{{.Supplier}}</code></td><td>{{.Verifier}}</td><td>{{date .Queued}}</td></tr>{{end}}
+</table>{{end}}
 {{template "foot" .}}

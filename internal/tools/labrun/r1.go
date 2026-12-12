@@ -20,6 +20,7 @@ import (
 	"github.com/paymanprime/rating_pqc/probe/tlsconfig"
 	"github.com/paymanprime/rating_pqc/probe/tlsprobe"
 	"github.com/paymanprime/rating_pqc/score"
+	"github.com/paymanprime/rating_pqc/verify/config"
 )
 
 // The R1 probes in an expected file (Stage 3 plan, "The lab now gates on all 40").
@@ -111,6 +112,9 @@ func (e *Env) observeR1(ctx context.Context, probes []string, t Target, addr net
 			}
 			out["ssh.kex"] = SSHChoice(r.Offer.Kex)
 			out["ssh.offer"] = strings.Join(r.Offer.Kex, ",")
+			if t.Export != "" {
+				verifyExport(out, t.Export, func(e *config.Export) config.Result { return config.VerifySSH(e, sshprobe.Methods(r.Offer.Kex)) })
+			}
 			pq := false
 			for _, h := range r.Offer.HostKey {
 				pq = pq || pqHostKey(h)

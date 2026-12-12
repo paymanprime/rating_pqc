@@ -288,11 +288,11 @@ func (e *env) allowed(pr principal, table string, r row) bool {
 		}
 		return (buyer && r["tenant_id"] == p.Tenant) || (contact && r["supplier_id"] == p.Supplier && sent)
 	case "artefact":
-		return (contact && r["supplier_id"] == p.Supplier) ||
+		return service || (contact && r["supplier_id"] == p.Supplier) ||
 			(buyer && p.Tenant == A && r["id"] == e.ids["f_s1_granted"]) ||
 			(signer && r["id"] == e.ids["f_s1_granted"])
 	case "answer":
-		return (contact && r["supplier_id"] == p.Supplier) ||
+		return service || (contact && r["supplier_id"] == p.Supplier) || // the service: the E3 verifiers (Stage 4)
 			(buyer && answersTo[r["supplier_id"]] == p.Tenant && r["status"] == "submitted") ||
 			(signer && r["id"] == e.ids["q0"])
 	case "contradiction", "grade_queue":
@@ -440,7 +440,7 @@ func (e *env) checkReads(t *testing.T) *checker {
 		"S1-contact/app_user": 1, "S1-contact/grade_queue": 1, "S1-contact/target": 1, "S1-contact/tenant_supplier": 0,
 		"S2-contact/rating": 0, "S2-contact/campaign": 0,
 		"service/target": 5, "service/mon_job": 5, "service/bucket": 1, "service/endpoint": 6, "service/supplier": 3,
-		"service/tenant": 0, "service/campaign": 0, "service/answer": 0, "service/rating": 0,
+		"service/tenant": 0, "service/campaign": 0, "service/answer": 4, "service/rating": 0,
 		"signer/grade_queue": 1, "signer/artefact": 1, "signer/answer": 1, "signer/contradiction": 1,
 		"signer/tenant": -1, "signer/rating": -1, "signer/campaign": -1, "signer/audit_log": -1,
 	}

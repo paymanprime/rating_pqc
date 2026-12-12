@@ -172,15 +172,19 @@ func buildItems(ctx context.Context, tx *sql.Tx, bank *evidence.Bank, in *Input,
 		rubric                    sql.NullFloat64
 		grade                     sql.NullInt64
 		contradicted              bool
+		cmvpStatus                sql.NullString
 	}
 	answers := map[string]ans{}
 	rs, err := tx.QueryContext(ctx, `SELECT a.id::text, a.question_id, a.body, a.not_applicable, a.na_reason, a.no_action, a.dated_at, a.planned_for,
 		a.submitted_at, a.artefact_id::text, g.rubric::float8, g.grade,
 		EXISTS (SELECT 1 FROM pqr.contradiction x WHERE x.answer_id = a.id
-		        AND (x.resolved_at IS NULL OR lower(x.resolution) NOT LIKE 'claim upheld%'))
+		        AND (x.resolved_at IS NULL OR lower(x.resolution) NOT LIKE 'claim upheld%')),
+		c.status
 		FROM pqr.answer a
-		LEFT JOIN LATERAL (SELECT rubric, grade FROM pqr.grade_queue q WHERE q.answer_id = a.id AND q.state = 'graded'
+		LEFT JOIN LATERAL (SELECT rubric, grade, verification_id FROM pqr.grade_queue q WHERE q.answer_id = a.id AND q.state = 'graded'
 		                   ORDER BY graded_at DESC LIMIT 1) g ON true
+		LEFT JOIN pqr.verification v ON v.id = g.verification_id AND v.kind = 'cmvp'
+		LEFT JOIN pqr.cmvp_certificate c ON c.cert = v.cmvp_cert
 		WHERE a.supplier_id = $1 AND a.status = 'submitted'`, supplier)
 	if err != nil {
 		return err
@@ -189,7 +193,7 @@ func buildItems(ctx context.Context, tx *sql.Tx, bank *evidence.Bank, in *Input,
 		var a ans
 		var qid string
 		if err := rs.Scan(&a.id, &qid, &a.body, &a.na, &a.naReason, &a.noAction, &a.dated, &a.planned, &a.submitted, &a.artefact,
-			&a.rubric, &a.grade, &a.contradicted); err != nil {
+			&a.rubric, &a.grade, &a.contradicted, &a.cmvpStatus); err != nil {
 			rs.Close()
 			return err
 		}
@@ -225,6 +229,11 @@ func buildItems(ctx context.Context, tx *sql.Tx, bank *evidence.Bank, in *Input,
 				if a.grade.Valid {
 					it.Grade = score.Grade(a.grade.Int64)
 					it.Rubric = a.rubric.Float64
+				}
+				if a.cmvpStatus.Valid {
+					// Validated-module evidence counts while NIST lists the
+					// certificate as active, and not at all once it does not.
+					it.Kind, it.Active = "module-cert", strings.EqualFold(a.cmvpStatus.String, "active")
 				}
 			}
 			if q.Roadmap && a.planned.Valid && a.grade.Valid {

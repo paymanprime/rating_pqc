@@ -15,8 +15,10 @@
       "port": 22,
       "sni": "lab33.lab.test",
       "expect": {
-        "ssh.kex": "curve25519-sha256"
-      }
+        "ssh.kex": "curve25519-sha256",
+        "config.e3": "true"
+      },
+      "export": "OpenSSH_10.0p1 Debian\nKexAlgorithms curve25519-sha256\n"
     }
   ]
 }

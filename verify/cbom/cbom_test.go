@@ -76,10 +76,10 @@ func TestUndescribedEndpointAndOfficialExamples(t *testing.T) {
 	if !r.E3 || !strings.Contains(kinds(r), "endpoint not described") {
 		t.Errorf("%s", kinds(r))
 	}
-	dir := "../../third_party/cdx-examples/CBOM"
-	files, _ := filepath.Glob(filepath.Join(dir, "*", "bom.json"))
-	if len(files) == 0 {
-		t.Skip("CycloneDX examples not present")
+	dir := "testdata/official"
+	files, _ := filepath.Glob(filepath.Join(dir, "*.json"))
+	if len(files) != 5 {
+		t.Fatalf("%d CycloneDX examples", len(files))
 	}
 	for _, f := range files {
 		b, _ := os.ReadFile(f)
@@ -90,6 +90,9 @@ func TestUndescribedEndpointAndOfficialExamples(t *testing.T) {
 		if r.E3 {
 			t.Errorf("%s: E3 without our endpoint profile", f)
 		}
+		if strings.Contains(kinds(r), "schema") {
+			t.Errorf("%s: the official example is not schema-valid: %s", f, kinds(r))
+		}
 		t.Logf("official %-34s %s: %s", strings.TrimPrefix(f, dir+"/"), r.Spec, kinds(r))
 	}
 }
@@ -97,4 +100,18 @@ func TestUndescribedEndpointAndOfficialExamples(t *testing.T) {
 func FuzzVerify(f *testing.F) {
 	f.Add([]byte(`{"bomFormat":"CycloneDX","specVersion":"1.7","components":[]}`))
 	f.Fuzz(func(t *testing.T, b []byte) { Verify(b, nil) })
+}
+
+func TestSchemaInvalidIsNotE3(t *testing.T) {
+	var doc map[string]any
+	json.Unmarshal(read(t, "profile-1.7.json"), &doc)
+	doc["unexpected"] = true
+	b, _ := json.Marshal(doc)
+	r, err := Verify(b, observed(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.E3 || !strings.Contains(kinds(r), `property "unexpected" is not allowed`) {
+		t.Errorf("E3=%v %s", r.E3, kinds(r))
+	}
 }

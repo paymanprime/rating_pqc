@@ -1,0 +1,104 @@
+package app
+
+import (
+	"context"
+	"database/sql"
+	"net/http"
+	"net/url"
+	"testing"
+
+	"github.com/paymanprime/rating_pqc/tenancy"
+)
+
+// The signer and verified grades (Stage 4): a proposal that moves a band is
+// confirmed, never edited; a sampled applied grade is reviewed or declined,
+// and a declined one goes back to be graded by hand; X2's independent
+// assessment is recorded as E4 only when the report meets the model's
+// conditions.
+func TestSignerAndVerifiedGrades(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	SA, SX := w.sup[gSA], w.sup[gSX]
+	verify := func(sup, answer, art, summary string, queue, sample bool) string {
+		t.Helper()
+		var v, q string
+		if err := w.su.QueryRow(`INSERT INTO pqr.verification (supplier_id, artefact_id, answer_id, question_id, kind, verifier, input_sha256,
+			passed, grade, rubric, summary, findings) VALUES ($1, NULLIF($2, '')::uuid, $3, 'L1', 'cbom', 'cbom/1', 'h2', true, 3, 1, $4,
+			'[{"Kind": "omission", "Endpoint": "api.example:443", "Detail": "observed P-256; not in the CBOM"}]') RETURNING id::text`,
+			sup, art, answer, summary).Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		err := tenancy.Tx(ctx, w.app, tenancy.ServicePrincipal, func(tx *sql.Tx) error {
+			return tx.QueryRow(`SELECT pqr.grade_verified($1, $2, $3)::text`, v, queue, sample).Scan(&q)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return q
+	}
+	state := func(q string) (st string, confirmed bool) {
+		t.Helper()
+		if err := w.su.QueryRow(`SELECT state, band_change_confirmed FROM pqr.grade_queue WHERE id = $1`, q).Scan(&st, &confirmed); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	signer := w.as(w.person("signer"))
+
+	// A proposal that would move a band: shown with the verifier's findings; confirmed.
+	q := verify(SA, w.ids["aSA"], w.ids["fSA"], "ACMEPAY-CBOM-PROPOSAL", true, false)
+	if q != w.ids["qSA"] {
+		t.Fatalf("the proposal took %s, want the open item %s", q, w.ids["qSA"])
+	}
+	must(t, signer.get("/staff/"), http.StatusOK, "cbom/1: confirm, it moves a band")
+	must(t, signer.get("/staff/items/"+q), http.StatusOK, "ACMEPAY-CBOM-PROPOSAL", "observed P-256; not in the CBOM", "Proposed grade", "Confirm the grade")
+	must(t, signer.post("/staff/items/"+q, url.Values{"rubric": {"1"}, "grade": {"2"}, "reason": {"r"}, "passage": {"p"}}), http.StatusBadRequest, "confirmed or declined")
+	must(t, signer.post("/staff/items/"+q, url.Values{"action": {"confirm"}}), http.StatusSeeOther, "Confirmed")
+	if st, ok := state(q); st != "graded" || !ok {
+		t.Errorf("confirmed: %s %v", st, ok)
+	}
+	must(t, signer.post("/staff/items/"+q, url.Values{"action": {"confirm"}}), http.StatusBadRequest, "decided already")
+
+	// A sampled applied grade: listed for review; declined, it goes back to the queue.
+	q = verify(SX, w.ids["aXL1"], "", "XMAIL-CBOM-APPLIED", false, true)
+	must(t, signer.get("/staff/"), http.StatusOK, "sampled for review", q)
+	must(t, signer.get("/staff/items/"+q), http.StatusOK, "XMAIL-CBOM-APPLIED", "in the review sample", "The grade stands")
+	must(t, signer.post("/staff/items/"+q, url.Values{"action": {"decline"}}), http.StatusBadRequest, "reason for declining")
+	must(t, signer.post("/staff/items/"+q, url.Values{"action": {"decline"}, "reason": {"the CBOM names an old product version"}}), http.StatusSeeOther, "back+in+the+queue")
+	if st, _ := state(q); st != "superseded" {
+		t.Errorf("declined: %s", st)
+	}
+	var n int
+	w.su.QueryRow(`SELECT count(*) FROM pqr.grade_queue WHERE answer_id = $1 AND state = 'queued' AND source = 'signer'`, w.ids["aXL1"]).Scan(&n) //nolint:errcheck
+	if n != 1 {
+		t.Errorf("%d items back in the queue", n)
+	}
+
+	// X2: an independent report is E4; a self-assessment is refused as E4.
+	var a, x2 string
+	if err := w.su.QueryRow(`INSERT INTO pqr.answer (supplier_id, question_id, body, status, submitted_at) VALUES ($1, 'X2', 'ACMEPAY-X2', 'submitted', now())
+		RETURNING id::text`, SA).Scan(&a); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.su.QueryRow(`INSERT INTO pqr.grade_queue (supplier_id, answer_id, question_id) VALUES ($1, $2, 'X2') RETURNING id::text`, SA, a).Scan(&x2); err != nil {
+		t.Fatal(err)
+	}
+	must(t, signer.get("/staff/items/"+x2), http.StatusOK, "Independent assessment (E4)", "Record the assessment")
+	form := url.Values{"action": {"assess"}, "assessor": {"Example Assurance Ltd"}, "date": {"2026-11-20"}, "scope": {"Acmepay Payments API 4.2"},
+		"product": {"Acmepay Payments API"}, "level": {"3"}}
+	must(t, signer.post("/staff/items/"+x2, form), http.StatusOK, "cannot be E4", "at most as E2")
+	form.Set("independent", "1")
+	must(t, signer.post("/staff/items/"+x2, form), http.StatusSeeOther, "Recorded+X2+as+E4")
+	var src, assessor string
+	var grade int
+	if err := w.su.QueryRow(`SELECT source, assessor, grade FROM pqr.grade_queue WHERE id = $1`, x2).Scan(&src, &assessor, &grade); err != nil {
+		t.Fatal(err)
+	}
+	if src != "assessor" || assessor != "Example Assurance Ltd" || grade != 4 {
+		t.Errorf("%s %s %d", src, assessor, grade)
+	}
+	w.su.QueryRow(`SELECT count(*) FROM pqr.verification WHERE answer_id = $1 AND kind = 'pqcmm' AND passed`, a).Scan(&n) //nolint:errcheck
+	if n != 1 {
+		t.Errorf("%d PQCMM verifications", n)
+	}
+}

@@ -18,6 +18,9 @@ func QuarantineKey(supplier, artefact string) string { return "uploads/" + suppl
 func PageKey(artefact string, n int) string          { return fmt.Sprintf("pages/%s/%04d.png", artefact, n) }
 func TextKey(artefact string, n int) string          { return fmt.Sprintf("pages/%s/%04d.txt", artefact, n) }
 
+// StructuredKey is where a text or JSON upload is kept for the verifiers.
+func StructuredKey(artefact string) string { return "structured/" + artefact }
+
 // Report is the sandbox's report on one upload, sent to the application's
 // results queue.
 type Report struct {
@@ -118,6 +121,11 @@ func (s *Service) Handle(ctx context.Context, o Object) error {
 			}
 		}
 		res.Pages = len(r.Pages)
+		if r.Structured != nil {
+			if err := s.Put(ctx, StructuredKey(o.Artefact), r.Type+"; charset=utf-8", r.Structured); err != nil {
+				return err
+			}
+		}
 	}
 	return s.report(ctx, res)
 }

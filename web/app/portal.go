@@ -13,6 +13,7 @@ import (
 	"github.com/paymanprime/rating_pqc/evidence"
 	"github.com/paymanprime/rating_pqc/internal/awsapi"
 	"github.com/paymanprime/rating_pqc/tenancy"
+	"github.com/paymanprime/rating_pqc/verify/e3"
 )
 
 // The supplier portal (Stage 3 plan, "Campaigns and release grants"). A
@@ -177,6 +178,7 @@ type questionPage struct {
 	Confirmed  sql.NullBool
 	Artefacts  []artefactRow
 	AskedBy    []string
+	Verifier   string // the verifier that checks this question's evidence (Stage 4), if any
 }
 
 // asked reports whether a campaign sent to the supplier asks the question.
@@ -192,7 +194,7 @@ func (s *Server) portalQuestion(c *Call) error {
 	if !ok {
 		return ErrNotFound
 	}
-	p := questionPage{Q: *q}
+	p := questionPage{Q: *q, Verifier: e3.Verifiers[q.ID]}
 	err := c.Tx(func(tx *sql.Tx) error {
 		ok, err := asked(tx, c.P.Supplier, q.ID)
 		if err != nil {
@@ -514,6 +516,13 @@ func (s *Server) portalSubmit(c *Call) error {
 			if _, err := tx.Exec(`INSERT INTO pqr.grade_queue (supplier_id, answer_id, artefact_id, question_id) VALUES ($1, $2, $3, $4)
 				ON CONFLICT (answer_id) WHERE state = 'queued' DO NOTHING`, c.P.Supplier, x.id, nullable(x.art.String), x.q); err != nil {
 				return err
+			}
+			// Structured evidence goes to its verifier too (Stage 4, E3); a
+			// passing verifier's grade supersedes the signer's queue item.
+			if _, ok := e3.Verifiers[x.q]; ok {
+				if err := e3.Enqueue(c.R.Context(), tx, x.id, fmt.Sprint(s.now().UnixNano())); err != nil {
+					return err
+				}
 			}
 			if x.conf.Valid && !x.conf.Bool {
 				obs, err := observedSummary(tx, c.P.Supplier)

@@ -107,3 +107,31 @@ func TestNetCheckFailsWhenTheNetworkAnswers(t *testing.T) {
 		t.Fatalf("nothing could answer a cancelled context: %v", err)
 	}
 }
+
+// TestStructuredUpload: a CBOM is passed on unchanged for the verifiers, with
+// no pages; text with a control character is refused.
+func TestStructuredUpload(t *testing.T) {
+	cbom := []byte(`{"bomFormat":"CycloneDX","specVersion":"1.7","version":1}`)
+	f := &fakeStore{objects: map[string][]byte{QuarantineKey(sup, art): cbom, QuarantineKey(sup, sup): []byte("kexalgorithms \x00")}, put: map[string][]byte{}}
+	s := f.service()
+	if err := s.Handle(context.Background(), Object{Bucket: "quarantine", Key: QuarantineKey(sup, art), Supplier: sup, Artefact: art}); err != nil {
+		t.Fatal(err)
+	}
+	r := f.reports[0]
+	if r.State != Converted || r.Type != JSON || r.Pages != 0 || string(f.put[StructuredKey(art)]) != string(cbom) || len(f.put) != 1 {
+		t.Fatalf("%+v %v", r, f.put)
+	}
+	if err := s.Handle(context.Background(), Object{Bucket: "quarantine", Key: QuarantineKey(sup, sup), Supplier: sup, Artefact: sup}); err != nil {
+		t.Fatal(err)
+	}
+	if r := f.reports[1]; r.State != Rejected || len(f.put) != 1 {
+		t.Fatalf("%+v", r)
+	}
+	big := append([]byte("# "), make([]byte, MaxStructured)...)
+	for i := range big[2:] {
+		big[i+2] = 'x'
+	}
+	if r, _ := Convert(context.Background(), big, Options{}); r.State != Rejected || !strings.Contains(r.Error, "at most 1 MB") {
+		t.Fatalf("%+v", r.Error)
+	}
+}

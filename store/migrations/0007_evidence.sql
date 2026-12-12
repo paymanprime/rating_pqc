@@ -28,6 +28,8 @@ ALTER TABLE grade_queue ADD COLUMN verification_id uuid;
 ALTER TABLE grade_queue ADD COLUMN assessor text;               -- the named independent assessor, for E4 by assessment
 ALTER TABLE grade_queue ADD COLUMN review_sample boolean NOT NULL DEFAULT false; -- the signer's 10% sample of applied grades
 ALTER TABLE grade_queue ADD COLUMN proposal_id uuid;            -- the agent's proposal the signer started from
+ALTER TABLE grade_queue ADD COLUMN reviewed_by text;            -- the signer who reviewed a sampled grade
+ALTER TABLE grade_queue ADD COLUMN reviewed_at timestamptz;
 ALTER TABLE grade_queue ADD CONSTRAINT grade_queue_grade CHECK (grade BETWEEN 0 AND 4);
 ALTER TABLE grade_queue ADD CONSTRAINT grade_queue_grade_source CHECK (grade IS NULL OR grade <= 2 OR source <> 'signer');
 ALTER TABLE grade_queue ADD CONSTRAINT grade_queue_verifier CHECK (source <> 'verifier' OR (verifier IS NOT NULL AND verification_id IS NOT NULL));
@@ -123,6 +125,8 @@ CREATE TABLE verification (
   contradictions int NOT NULL DEFAULT 0,
   findings      jsonb NOT NULL DEFAULT '[]',
   summary       text NOT NULL DEFAULT '',
+  endpoint      text,                                     -- the endpoint a CBOM or export describes
+  cmvp_cert     int CHECK (cmvp_cert > 0),                -- the certificate a cmvp verification checked
   created_at    timestamptz NOT NULL DEFAULT now(),
   CHECK (NOT passed OR (grade IS NOT NULL AND rubric IS NOT NULL))
 );
@@ -445,6 +449,11 @@ CREATE POLICY he_buyer ON handshake_evidence FOR SELECT TO pqr_app USING ((tenan
 CREATE POLICY he_service ON handshake_evidence FOR ALL TO pqr_app USING (is_service()) WITH CHECK (is_service());
 CREATE POLICY he_grader ON handshake_evidence FOR SELECT TO pqr_grader USING (true);
 
+-- The verifiers (the service) read the answers and uploads they check, and
+-- record the contradictions they find for C to resolve.
+CREATE POLICY an_service ON answer FOR SELECT TO pqr_app USING (is_service());
+CREATE POLICY a_service ON artefact FOR SELECT TO pqr_app USING (is_service());
+CREATE POLICY co_service ON contradiction FOR INSERT TO pqr_app WITH CHECK (is_service());
 CREATE POLICY vf_own ON verification FOR SELECT TO pqr_app USING (supplier_id = cur_supplier() AND supplier_writes());
 CREATE POLICY vf_buyer ON verification FOR SELECT TO pqr_app USING (released_to_buyer(supplier_id));
 CREATE POLICY vf_service ON verification FOR ALL TO pqr_app USING (is_service()) WITH CHECK (is_service());
@@ -550,7 +559,7 @@ GRANT SELECT, UPDATE (state, decided_by, decided_at) ON agent_proposal TO pqr_gr
 GRANT SELECT, UPDATE (state, acked_at, acked_by, remeasure_due, decided_at, decided_by, outcome, decision,
   corrected_at, closed_at) ON dispute TO pqr_grader;
 GRANT SELECT, INSERT ON dispute_log, correction, v3_grade TO pqr_grader;
-GRANT UPDATE (assessor, proposal_id) ON grade_queue TO pqr_grader;
+GRANT UPDATE (assessor, proposal_id, reviewed_by, reviewed_at) ON grade_queue TO pqr_grader;
 
 -- ---------------------------------------------------------------- functions
 
@@ -708,18 +717,52 @@ DO $$ DECLARE f text; BEGIN
   END LOOP; END $$;
 
 -- E4 by a named independent assessor (bank item X2): the signer records who
--- assessed, and only then may the grade be E4. A self-assessment is at most E2.
-CREATE FUNCTION grade_assessed(p_queue uuid, p_assessor text, p_rubric numeric, p_reason text, p_by text) RETURNS boolean
-  LANGUAGE plpgsql SECURITY DEFINER SET search_path = pqr, pg_catalog AS $$
+-- assessed and what the report states, and only then may the grade be E4.
+-- The report's check (verify/pqcmm) is kept as a verification. A
+-- self-assessment is at most E2, graded by the signer.
+CREATE FUNCTION grade_assessed(p_queue uuid, p_assessor text, p_rubric numeric, p_reason text, p_by text, p_level int, p_findings jsonb)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = pqr, pg_catalog AS $$
+DECLARE q grade_queue; v uuid;
 BEGIN
   IF coalesce(trim(p_assessor), '') = '' OR coalesce(trim(p_by), '') = '' THEN RAISE EXCEPTION 'name the assessor and the signer'; END IF;
+  IF p_level NOT BETWEEN 0 AND 5 THEN RAISE EXCEPTION 'a PQCMM level is 0 to 5'; END IF;
+  SELECT * INTO q FROM grade_queue WHERE id = p_queue AND state = 'queued' AND question_id = 'X2' AND source = 'signer' FOR UPDATE;
+  IF q.id IS NULL THEN RETURN false; END IF;
+  INSERT INTO verification (supplier_id, artefact_id, answer_id, question_id, kind, verifier, input_sha256, passed, grade, rubric,
+      findings, summary)
+    VALUES (q.supplier_id, q.artefact_id, q.answer_id, 'X2', 'pqcmm', 'pqcmm/1', coalesce((SELECT sha256 FROM artefact WHERE id = q.artefact_id), ''),
+      true, 4, p_rubric, coalesce(p_findings, '[]'), format('PQCMM level %s, assessed by %s', p_level, trim(p_assessor)))
+    RETURNING id INTO v;
   UPDATE grade_queue SET source = 'assessor', assessor = trim(p_assessor), grade = 4, rubric = p_rubric, reason = p_reason,
-      graded_by = p_by, graded_at = clock_timestamp(), state = 'graded'
-   WHERE id = p_queue AND state = 'queued' AND question_id = 'X2' AND source = 'signer';
-  RETURN FOUND;
+      graded_by = p_by, graded_at = clock_timestamp(), state = 'graded', verification_id = v
+   WHERE id = p_queue;
+  RETURN true;
 END $$;
-REVOKE ALL ON FUNCTION grade_assessed(uuid, text, numeric, text, text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION grade_assessed(uuid, text, numeric, text, text) TO pqr_grader;
+REVOKE ALL ON FUNCTION grade_assessed(uuid, text, numeric, text, text, int, jsonb) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION grade_assessed(uuid, text, numeric, text, text, int, jsonb) TO pqr_grader;
+
+-- The signer declines a verifier's or an assessor's grade (a proposal, or a
+-- sampled grade already applied): it is superseded, and the answer goes back
+-- to the signer's queue to be graded by hand, E0 to E2.
+CREATE FUNCTION grade_declined(p_queue uuid, p_by text, p_reason text) RETURNS uuid
+  LANGUAGE plpgsql SECURITY DEFINER SET search_path = pqr, pg_catalog AS $$
+DECLARE q grade_queue; n uuid;
+BEGIN
+  IF coalesce(trim(p_by), '') = '' OR coalesce(trim(p_reason), '') = '' THEN RAISE EXCEPTION 'give the signer and a reason'; END IF;
+  SELECT * INTO q FROM grade_queue WHERE id = p_queue AND source <> 'signer'
+     AND (state = 'queued' OR (state = 'graded' AND review_sample AND reviewed_at IS NULL)) FOR UPDATE;
+  IF q.id IS NULL THEN RETURN NULL; END IF;
+  UPDATE grade_queue SET state = 'superseded', reviewed_by = trim(p_by), reviewed_at = clock_timestamp(),
+      reason = left(coalesce(reason, '') || ' | declined: ' || trim(p_reason), 600)
+   WHERE id = p_queue;
+  INSERT INTO grade_queue (supplier_id, answer_id, artefact_id, question_id)
+    VALUES (q.supplier_id, q.answer_id, q.artefact_id, q.question_id)
+    ON CONFLICT (answer_id) WHERE state = 'queued' DO NOTHING
+    RETURNING id INTO n;
+  RETURN n;
+END $$;
+REVOKE ALL ON FUNCTION grade_declined(uuid, text, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION grade_declined(uuid, text, text) TO pqr_grader;
 
 RESET ROLE;
 RESET search_path;

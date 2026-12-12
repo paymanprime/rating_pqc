@@ -65,3 +65,49 @@ func TestSignedHandshakeInSnapshot(t *testing.T) {
 		t.Fatal("snapshot")
 	}
 }
+
+// A grade from a CMVP verification counts while NIST lists the certificate
+// as active, and not at all once it is historical (freshness 0).
+func TestModuleCertificateInSnapshot(t *testing.T) {
+	su, _, d, _ := setup(t)
+	x := func(q string, args ...any) {
+		t.Helper()
+		if _, err := su.Exec(q, args...); err != nil {
+			t.Fatalf("%v\n%s", err, q)
+		}
+	}
+	x(`INSERT INTO pqr.answer (id, supplier_id, question_id, body, status, submitted_at) VALUES
+		('00000000-0000-4000-8000-0000000000d3', $1, 'X1', 'CMVP certificate #5301', 'submitted', now())`, sup)
+	x(`INSERT INTO pqr.cmvp_certificate (cert, status, vendor, module, page_sha256, source) VALUES (5301, 'Active', 'V', 'M', 'h', 'nist')`)
+	x(`INSERT INTO pqr.verification (id, supplier_id, answer_id, question_id, kind, verifier, input_sha256, passed, grade, rubric, cmvp_cert)
+		VALUES ('00000000-0000-4000-8000-0000000000f3', $1, '00000000-0000-4000-8000-0000000000d3', 'X1', 'cmvp', 'cmvp/1', 'h', true, 3, 1, 5301)`, sup)
+	x(`INSERT INTO pqr.grade_queue (supplier_id, answer_id, question_id, state, rubric, grade, graded_at, graded_by, source, verifier, verification_id)
+		VALUES ($1, '00000000-0000-4000-8000-0000000000d3', 'X1', 'graded', 1, 3, now(), 'verifier:cmvp/1', 'verifier', 'cmvp/1',
+		        '00000000-0000-4000-8000-0000000000f3')`, sup)
+	item := func() score.Item {
+		t.Helper()
+		var in *Input
+		err := tenancy.Tx(context.Background(), d.DB, tenancy.ForTenant(tA), func(tx *sql.Tx) error {
+			var err error
+			in, err = Build(context.Background(), tx, d.bank(), tA, sup, time.Now().Truncate(time.Microsecond))
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, it := range in.Snapshot.Items {
+			if it.ID == "X1" {
+				return it
+			}
+		}
+		t.Fatal("no X1")
+		return score.Item{}
+	}
+	if it := item(); it.Kind != "module-cert" || !it.Active || it.Grade != 3 {
+		t.Errorf("active: %+v", it)
+	}
+	x(`UPDATE pqr.cmvp_certificate SET status = 'Historical' WHERE cert = 5301`)
+	if it := item(); it.Kind != "module-cert" || it.Active {
+		t.Errorf("historical: %+v", it)
+	}
+}

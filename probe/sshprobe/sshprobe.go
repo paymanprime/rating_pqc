@@ -383,3 +383,19 @@ func clientKexInit(kex, hostKey string, s *KexInit) []byte {
 	}
 	return append(p, 0, 0, 0, 0, 0)
 }
+
+// markers are KEXINIT names that announce extensions (RFC 8308's ext-info,
+// OpenSSH's strict key exchange), not key-exchange methods.
+var markers = map[string]bool{"kex-strict-s-v00@openssh.com": true, "ext-info-s": true, "ext-info-c": true, "kex-strict-c-v00@openssh.com": true}
+
+// Methods is a KEXINIT key-exchange list without its extension markers: the
+// methods a server offers, in its order of preference.
+func Methods(kex []string) []string {
+	var out []string
+	for _, k := range kex {
+		if !markers[k] {
+			out = append(out, k)
+		}
+	}
+	return out
+}

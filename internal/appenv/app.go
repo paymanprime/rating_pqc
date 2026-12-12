@@ -16,6 +16,8 @@ import (
 	"github.com/paymanprime/rating_pqc/internal/jobq"
 	"github.com/paymanprime/rating_pqc/ratings"
 	"github.com/paymanprime/rating_pqc/store"
+	"github.com/paymanprime/rating_pqc/verify/cmvp"
+	"github.com/paymanprime/rating_pqc/verify/e3"
 	"github.com/paymanprime/rating_pqc/verify/e4"
 	"github.com/paymanprime/rating_pqc/web/app"
 )
@@ -119,6 +121,37 @@ func (a *App) Evidence() *app.Evidence {
 	}
 	return &app.Evidence{Service: svc, Image: Get("PQR_EVIDENCE_IMAGE"), Upload: strings.TrimSuffix(a.Deps.BaseURL, "/") + "/evidence/v1/records",
 		On: func(ctx context.Context) (bool, error) { return freecheck.BoolFlag(ctx, db, "signed_handshake") }}
+}
+
+// Verifiers is the E3 side (Stage 4): structured uploads are read from the
+// converted bucket, certificate pages are fetched from NIST, a grade that
+// would move a buyer's band waits for the signer, and an applied grade
+// re-scores the supplier.
+//
+//	PQR_CONVERTED_BUCKET   the sandbox's output, read for structured/<artefact>
+//	PQR_CMVP_MIRROR        the unofficial mirror for the cross-check; "-" turns it off
+func (a *App) Verifiers() *e3.Service {
+	db := a.Deps.DB
+	rd := &ratings.Deps{DB: db}
+	svc := &e3.Service{DB: db, Log: a.Log,
+		CMVP: &cmvp.Client{Mirror: Get("PQR_CMVP_MIRROR")},
+		Moves: func(ctx context.Context, queueID string, rubric float64, grade int) (bool, error) {
+			cs, err := rd.Impact(ctx, queueID, rubric, grade)
+			return len(cs) > 0, err
+		},
+		Rescore: func(ctx context.Context, tx *sql.Tx, supplier string) error {
+			_, err := jobq.Insert(ctx, tx, ratings.KindRescoreSupplier, "e3:"+supplier+":"+fmt.Sprint(time.Now().Unix()/60),
+				ratings.SupplierArgs{Supplier: supplier}, time.Time{})
+			return err
+		}}
+	if b := Get("PQR_CONVERTED_BUCKET"); b != "" {
+		svc.Get = Bucket{a.AWS, b}.Get
+	} else {
+		svc.Get = func(context.Context, string) ([]byte, error) {
+			return nil, errors.New("PQR_CONVERTED_BUCKET is not set")
+		}
+	}
+	return svc
 }
 
 // derive gives each use of a secret key its own key.
