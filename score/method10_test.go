@@ -17,7 +17,7 @@ func clone(s Snapshot) Snapshot {
 // every worked example.
 func TestSplitSumsToScore(t *testing.T) {
 	for _, name := range []string{"worked.json", "worked_after_fixes.json", "worked_outside_in.json"} {
-		for _, m := range []Method{Method09(), Method10()} {
+		for _, m := range Methods() {
 			m.B = 200
 			r, err := Score(snapshot(t, name), profile(t), m)
 			if err != nil {
@@ -32,7 +32,7 @@ func TestSplitSumsToScore(t *testing.T) {
 }
 
 func TestLookupMethod(t *testing.T) {
-	for _, v := range []string{"0.9.0", "1.0.0"} {
+	for _, v := range []string{"0.9.0", "1.0.0", "1.1.0"} {
 		if m, err := LookupMethod(v); err != nil || m.Version != v {
 			t.Errorf("%s: %v %v", v, m.Version, err)
 		}

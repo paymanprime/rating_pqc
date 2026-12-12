@@ -53,8 +53,8 @@ func TestProfileCoversEveryName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ps) != 3 {
-		t.Fatalf("%d profiles, want cnsa-aligned, web-pki-2027 and nist-transition", len(ps))
+	if len(ps) != 4 {
+		t.Fatalf("%d profiles, want cnsa-aligned, web-pki-2027, nist-ir8547 and the superseded nist-transition", len(ps))
 	}
 	var tls []string
 	for _, g := range hello.Known {

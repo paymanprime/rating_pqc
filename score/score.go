@@ -85,6 +85,54 @@ func Score(s Snapshot, p *Profile, m Method) (Rating, error) {
 			g = m.GammaEdge
 		}
 		E = append(E, pe{w: w, gk: float64(g * k), a: a})
+		if m.MTCFinding && e.MTC != nil {
+			r.Findings = append(r.Findings, Finding{Code: "MTCAVAILABLE", Ref: e.ID,
+				Detail: fmt.Sprintf("trust anchor %s, log %d, index %d", e.MTC.TrustAnchor, e.MTC.LogNumber, e.MTC.Index)})
+		}
+	}
+
+	// Authentication assets (method 1.1) join dimension 2 only. A key set is
+	// as weak as its weakest key, since any of them can sign.
+	var X []pe
+	if m.Assets {
+		as := append([]Asset(nil), s.Assets...)
+		sort.Slice(as, func(i, j int) bool { return as[i].ID < as[j].ID })
+		for i := range as {
+			x := &as[i]
+			if i > 0 && as[i-1].ID == x.ID {
+				return r, fmt.Errorf("duplicate asset %s", x.ID)
+			}
+			if x.Kind != AssetTokenSigning && x.Kind != AssetDNSSEC {
+				return r, fmt.Errorf("asset %s: kind %q", x.ID, x.Kind)
+			}
+			if len(x.Keys) == 0 {
+				return r, fmt.Errorf("asset %s: no keys", x.ID)
+			}
+			a := 1.0
+			for _, k := range x.Keys {
+				l, err := p.keyLevel(k)
+				if err != nil {
+					return r, fmt.Errorf("asset %s: %w", x.ID, err)
+				}
+				if l < a {
+					a = l
+				}
+			}
+			if x.Kind == AssetDNSSEC && a > m.DNSSECPenaltyMax && a < m.DNSSECCreditMin {
+				r.Findings = append(r.Findings, Finding{Code: "DNSSECNEUTRAL", Ref: x.ID,
+					Detail: "signed with an algorithm no worse than an unsigned zone; reported, not scored"})
+				continue
+			}
+			omega := x.Omega
+			if m.DiscoveredOmega > 0 && !x.Declared && omega > m.DiscoveredOmega {
+				omega = m.DiscoveredOmega
+				r.Findings = append(r.Findings, Finding{Code: "ROLE", Ref: x.ID, Detail: "discovered; role weight 0.3 until a buyer declares it"})
+			}
+			f := freshness(m.Fresh["scan"], days(x.ObservedAt, s.AsOf), true)
+			X = append(X, pe{w: float64(omega * f), a: a})
+		}
+	} else if len(s.Assets) > 0 {
+		r.Findings = append(r.Findings, Finding{Code: "ASSETSUNSCORED", Detail: "token-signing and DNSSEC keys are scored from method 1.1; this rating is " + m.Version})
 	}
 
 	// Attested dimensions.
@@ -144,7 +192,7 @@ func Score(s Snapshot, p *Profile, m Method) (Rating, error) {
 		D[4] = append(D[4], pi{v: 2, base: responseRubric(o, s.AsOf), gfr: m.G[E4]})
 	}
 
-	point := func(E []pe, D [7][]pi) (R float64, S [7]float64) {
+	point := func(E, X []pe, D [7][]pi) (R float64, S [7]float64) {
 		var sw, sk, sa float64
 		for _, e := range E {
 			sw += e.w
@@ -152,7 +200,12 @@ func Score(s Snapshot, p *Profile, m Method) (Rating, error) {
 			sa += float64(e.w * e.a)
 		}
 		S[1] = (float64(m.N0*m.Mu1) + sk) / (m.N0 + sw)
-		S[2] = (float64(m.N0*m.Mu2) + sa) / (m.N0 + sw)
+		sw2 := sw
+		for _, x := range X {
+			sw2 += x.w
+			sa += float64(x.w * x.a)
+		}
+		S[2] = (float64(m.N0*m.Mu2) + sa) / (m.N0 + sw2)
 		for d := 3; d <= 6; d++ {
 			var num, den float64
 			for _, x := range D[d] {
@@ -168,7 +221,7 @@ func Score(s Snapshot, p *Profile, m Method) (Rating, error) {
 		}
 		return 100 * R, S
 	}
-	r.Score, r.S = point(E, D)
+	r.Score, r.S = point(E, X, D)
 	r.Observed, r.Attested = split(m, r.S, D, nAttested4)
 	if len(E) > 0 {
 		var sw, sw2 float64
@@ -191,6 +244,7 @@ func Score(s Snapshot, p *Profile, m Method) (Rating, error) {
 	st := newStream(m.Version, s.ID)
 	reps := make([]float64, m.B)
 	bE := make([]pe, len(E))
+	bX := make([]pe, len(X))
 	var bD [7][]pi
 	for d := 3; d <= 6; d++ {
 		bD[d] = make([]pi, len(D[d]))
@@ -198,6 +252,9 @@ func Score(s Snapshot, p *Profile, m Method) (Rating, error) {
 	for b := 0; b < m.B; b++ {
 		for i := range bE {
 			bE[i] = E[st.intn(len(E))]
+		}
+		for i := range bX { // assets are their own pool; none, no draws
+			bX[i] = X[st.intn(len(X))]
 		}
 		for d := 3; d <= 6; d++ {
 			for i := range bD[d] {
@@ -213,7 +270,7 @@ func Score(s Snapshot, p *Profile, m Method) (Rating, error) {
 				bD[d][i] = x
 			}
 		}
-		reps[b], _ = point(bE, bD)
+		reps[b], _ = point(bE, bX, bD)
 	}
 	sort.Float64s(reps)
 	r.Lo = reps[int(m.PLo*float64(m.B))]

@@ -9,8 +9,9 @@ import (
 
 // The profiles that ship (5 December plan, "Policy profiles"): CNSA-aligned,
 // the default; Web PKI 2027, which applies only the browser rule; and NIST
-// transition. A profile change is a new file under a new version, with its
-// own back-test.
+// IR 8547 (Stage 5), which follows NIST's final transition schedule and
+// supersedes the provisional NIST transition profile. A profile change is a
+// new file under a new version, with its own back-test.
 //
 //go:embed profiles/*.json
 var profileFiles embed.FS
@@ -42,12 +43,21 @@ func Profiles() (map[string]*Profile, error) {
 	return out, nil
 }
 
-// ProfileNames lists the shipped profiles in order.
+// Superseded names the profiles kept only so that ratings made with them
+// still recompute: a buyer may keep one but not choose it anew. The file is
+// unchanged, so its hash is too.
+var Superseded = map[string]string{
+	"nist-transition": "nist-ir8547", // provisional until NIST IR 8547 was final (Stage 5)
+}
+
+// ProfileNames lists the profiles a buyer may choose, in order.
 func ProfileNames() []string {
 	ps, _ := Profiles()
 	var ns []string
 	for n := range ps {
-		ns = append(ns, n)
+		if Superseded[n] == "" {
+			ns = append(ns, n)
+		}
 	}
 	sort.Strings(ns)
 	return ns

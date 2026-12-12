@@ -862,6 +862,9 @@ func (s *Server) settings(c *Call) error {
 	if err != nil {
 		return err
 	}
+	if score.Superseded[p.Profile] != "" { // kept, but not offered to anyone else
+		p.Profiles = append([]string{p.Profile}, p.Profiles...)
+	}
 	return c.render("settings", "Settings", p)
 }
 
@@ -869,6 +872,17 @@ func (s *Server) settingsUpdate(c *Call) error {
 	prof := c.R.PostFormValue("profile")
 	if _, err := score.LookupProfile(prof); err != nil {
 		return Bad("Choose one of the profiles.")
+	}
+	if next := score.Superseded[prof]; next != "" {
+		var cur string
+		if err := c.Tx(func(tx *sql.Tx) error {
+			return tx.QueryRow(`SELECT profile FROM pqr.tenant WHERE id = $1`, c.P.Tenant).Scan(&cur)
+		}); err != nil {
+			return err
+		}
+		if cur != prof {
+			return Bad("That profile is superseded by %s; choose one of the profiles offered.", next)
+		}
 	}
 	z, err := strconv.ParseFloat(c.R.PostFormValue("z"), 64)
 	if err != nil || z <= 0 || z > 50 {
