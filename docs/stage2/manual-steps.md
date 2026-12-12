@@ -47,7 +47,8 @@ an `https://` URL to download, or `data:...` with the content inline
 
 Configurations whose answer comes from observation are `kind: C`. Their
 files say `status: awaiting` until C signs them off; `characterise` lists the
-fields still to fill. For each (2, 5, 6, 8, 10, 12's P2 groups, 16, 17):
+fields still to fill. For each (2, 5, 6, 8, 10, 12's P2 groups, 16, 17;
+the first CI values are in `characterisation.md`):
 
 1. Take the observed values from the lab job's log (the `observed` lines under
    each awaiting configuration) or its `lab-observed` artifact
