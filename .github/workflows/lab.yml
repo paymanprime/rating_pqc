@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   lab:
-    name: lab, configurations 1 to 31
+    name: lab, configurations 1 to 40
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     permissions:

@@ -4,14 +4,32 @@ One repository for the code, infrastructure, policies, runbooks and evidence
 scripts of the third-party post-quantum readiness rating. It is built in the
 stages of the engineering, build and deployment plan of 10 December 2026.
 
-**Status: Stage 2 (probe set R0.1) is built on Stage 1 (the free check)
-and Stage 0 (foundations).** Stage 2 gives the probes their own TLS hello
+**Status: Stage 3 (monitoring and scoring, R1) is built on Stage 2 (probe
+set R0.1), Stage 1 (the free check) and Stage 0 (foundations).** Stage 3 is
+the product buyers pay for. A buyer imports its suppliers; we find their
+endpoints, monitor them daily from three regions (TLS, SSH, mail, DNSSEC and
+identity providers), and ask each supplier for evidence by email through a
+portal whose uploads are converted in a sandbox with no route out. A signer
+grades the evidence, and the scoring engine (method 0.9, three profiles)
+rates each supplier with an interval and places it in a triage list. Every
+table of customer data is isolated by tenant with row security, and every
+feature is switched per buyer.
+
+- Stage 3: [`docs/stage3/manual-steps.md`](docs/stage3/manual-steps.md),
+  [`docs/stage3/acceptance.md`](docs/stage3/acceptance.md) (U-01 to U-17),
+  [`docs/stage3/decisions.md`](docs/stage3/decisions.md),
+  [`docs/stage3/configuration.md`](docs/stage3/configuration.md), and the
+  runbooks [`conversion`](docs/runbooks/conversion.md) and
+  [`monitoring`](docs/runbooks/monitoring.md).
+
+Stage 2 gives the probes their own TLS hello
 codec, so the free check can say how a server chooses its key exchange (P4),
 whether a network path loses large or post-quantum hellos (the drop test),
 and whether a server still accepts the obsolete draft hybrid. It keeps
-verifiable records of handshakes, runs 31 lab configurations on every probe
+verifiable records of handshakes, runs the lab configurations on every probe
 change, and checks each new prober against 500 public endpoints and against
-OpenSSL before release. Everything new is behind the `probe_set_r01` flag.
+OpenSSL before release. Everything it added is behind the `probe_set_r01`
+flag.
 
 - Stage 2: [`docs/stage2/manual-steps.md`](docs/stage2/manual-steps.md),
   [`docs/stage2/acceptance.md`](docs/stage2/acceptance.md) (U-01 to U-14),
@@ -90,8 +108,17 @@ images, and daily reference-data jobs checked against published counts.
 | `refdata` | Job runner: raw bytes stored by SHA-256, invariants, last good copy, freshness metrics |
 | `internal/awsapi`, `internal/denylistpub` | Small AWS client (SigV4); the deny-list publishing task |
 | `web/responder` | The responder's handlers, certificate reloading and our own chain rules |
-| `store/migrations` | SQL migrations: Stage 0's reference-data tables, Stage 1's free check, Stage 2's probe set, codec observations and records |
-| `infra/` | OpenTofu stacks: `bootstrap`, `org`, `security`, `app`, `probe`, and modules |
+| `store/migrations` | SQL migrations: Stage 0's reference-data tables, Stage 1's free check, Stage 2's probe set, codec observations and records, Stage 3's tenancy schema and policies (0004), monitoring (0005) and ratings (0006) |
+| `tenancy` | Stage 3: principals, the per-transaction context, the audit chain, and the database isolation matrix (U-01) |
+| `web/app` | Stage 3: the buyer app (`/app/`), the supplier portal (`/portal/`), the signer's grading queue (`/staff/`), sign-in by email link, the triage list |
+| `evidence` | Stage 3: the question bank, supplier import and attribution, campaigns and reminders, upload and mail events |
+| `convert`, `cmd/convert` | Stage 3: the sandbox converter (PDF and images to page images and text, under resource limits) and its network check |
+| `monitor`, `monitor/sched` | Stage 3: the daily plan, dispatch under the conduct limits, ingest, the three-region majority and change confirmation, V4's rounds |
+| `probe/sshprobe`, `probe/mailprobe`, `probe/dnskey`, `probe/oidcprobe` | Stage 3: the SSH, mail (STARTTLS), DNSKEY and identity-provider probes; `probe/prober` runs them for monitoring |
+| `score` | Stage 3: the scoring engine (method 0.9), the three profiles, triage |
+| `ratings` | Stage 3: snapshots, ratings and their exact bits, re-scoring jobs, rating emails, recomputation (`admin ratings recompute`) |
+| `internal/tools/tenants`, `internal/tools/validation` | Stage 3: `admin tenant` (tenants, flags, owners); `admin v2` (attribution labelling and scoring) and `admin v4` (stability rounds and analysis) |
+| `infra/` | OpenTofu stacks: `bootstrap`, `org`, `security`, `app` (production, and staging as a workspace), `probe`, `sandbox`, and modules |
 | `deploy/scanner/scanner.json` | The scanner identity (description, contacts, Expires) |
 | `scripts/` | Acceptance-test and evidence scripts, expiry checks |
 | `docs/` | Policies, runbooks, the counsel brief, the email production-access request |
@@ -102,9 +129,10 @@ The toolchain is pinned in `go.mod` (`toolchain go1.27.5`) and CI builds with
 exactly that version. The code uses the Go standard library and one module,
 `github.com/lib/pq`, the PostgreSQL driver (`docs/stage1/decisions.md`).
 
-Database tests need a PostgreSQL server where they may create databases, and
-the PDF tests the pinned Typst; without them those tests skip (CI requires
-both):
+Database tests need a PostgreSQL server where they may create databases, the
+PDF tests the pinned Typst, and the conversion tests Poppler (`pdfinfo`,
+`pdftoppm`, `pdftotext`); without them those tests skip (CI requires all
+three):
 
 ```sh
 export PQR_TEST_DATABASE_URL="host=localhost port=5432 user=postgres password=postgres dbname=postgres sslmode=disable"
@@ -112,6 +140,8 @@ scripts/fetch-typst.sh x86_64 /tmp/bin/typst && export PQR_TYPST=/tmp/bin/typst
 go test -race ./...
 go test -run TestEndToEnd -v ./freecheck    # a lab check from submission to purge
 go test -run TestMatrix -v ./lab            # the twelve lab configurations
+go test -run TestRouteMatrix -v ./web/app   # every route as every role of two tenants
+go test -run TestWorkedExample -v ./score   # the method's worked example
 ```
 
 ```sh
@@ -144,12 +174,12 @@ KMS key. Apply order and the manual steps around it are in
 
 | Workflow | Runs on | Does |
 |---|---|---|
-| `go` | every pull request and push | gofmt, vet, staticcheck, race tests with PostgreSQL 17 and the pinned Typst, golden ClientHello and mutation check on Go 1.27.5, short fuzz runs on every untrusted-input parser, probing.txt expiry |
+| `go` | every pull request and push | gofmt, vet, staticcheck, race tests with PostgreSQL 17, Poppler and the pinned Typst, golden ClientHello and mutation check on Go 1.27.5, the scoring engine under arm64 emulation, short fuzz runs on every untrusted-input parser, probing.txt expiry; an `arm64` job runs the engine natively |
 | `vuln` | every pull request; nightly | govulncheck |
 | `infra` | changes to `infra/` | `tofu fmt`, `validate`, misconfiguration scan (exceptions written in `infra/.checkov.yaml`); plans with `ci-plan` once AWS is ready |
 | `build` | push to `main` (approval) | reproducible images with ko, CycloneDX SBOM, cosign signatures with a KMS key, immutable tags |
 | `deploy` | after `build` (approval) | plans with the new digests, verifies signatures, applies exactly the reviewed plan, runs the canary and rolls back web and worker if it fails |
-| `lab` | every pull request (runs the lab when probes, classifier or lab change); push to `main`; nightly | builds the lab's images from pinned sources and runs configurations 1 to 31 against their expected files; 32 to 40 build nightly |
+| `lab` | every pull request (runs the lab when probes, classifier or lab change); push to `main`; nightly | builds the lab's images from pinned sources and runs configurations 1 to 40 against their expected files (32 to 40 gate from Stage 3) |
 | `nightly` | 02:00 UTC | drift plans, baseline check, expiry checks, ten-minute fuzz runs, 2,000 random hierarchies, the static OpenSSL cross-build and the V1(b) harness against OpenSSL 3.6 |
 | `refresh-pins` | weekly | Public Suffix List, base image digests (ko's and the lab's), AMIs, as a pull request |
 

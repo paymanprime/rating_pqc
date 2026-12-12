@@ -15,7 +15,7 @@
 # to the conversion-results queue, which the worker reads.
 
 locals {
-  sandbox            = local.ids.sandbox
+  sandbox            = local.production ? local.ids.sandbox : local.ids.staging
   sandbox_convert    = "arn:aws:iam::${local.sandbox}:role/convert-task"
   sandbox_events_arn = "arn:aws:sqs:${local.primary}:${local.sandbox}:convert-events"
   db_roles           = toset(["pqr_app", "pqr_grader"])
@@ -247,7 +247,7 @@ resource "aws_s3_bucket_cors_configuration" "quarantine" {
 # Events to the sandbox's queue, once the sandbox stack has created it (the
 # queue's policy must exist before S3 accepts the destination).
 resource "aws_s3_bucket_notification" "quarantine" {
-  count  = lookup(local.cfg, "sandbox_applied", false) ? 1 : 0
+  count  = local.production && lookup(local.cfg, "sandbox_applied", false) ? 1 : 0
   bucket = module.quarantine_bucket.id
 
   queue {
@@ -386,4 +386,41 @@ output "stage3" {
     converted_key      = aws_kms_key.converted.arn
     conversion_results = aws_sqs_queue.conversion_results.url
   }
+}
+
+# ---------------------------------------------------------------- alarms
+
+# A conversion report the worker could not apply five times: the upload stays
+# "converting" until someone looks (docs/runbooks/conversion.md).
+resource "aws_cloudwatch_metric_alarm" "conversion_results_dead_letters" {
+  alarm_name          = "dead-letters-conversion-results"
+  alarm_description   = "A conversion report reached the dead-letter queue (docs/runbooks/conversion.md)"
+  namespace           = "AWS/SQS"
+  metric_name         = "ApproximateNumberOfMessagesVisible"
+  dimensions          = { QueueName = aws_sqs_queue.conversion_results_dlq.name }
+  statistic           = "Maximum"
+  period              = 300
+  evaluation_periods  = 1
+  threshold           = 0
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.ops.arn]
+}
+
+# Monitoring jobs that could not be sent to a region's queue for 15 minutes:
+# they stay planned and expire at the end of their day
+# (docs/runbooks/monitoring.md).
+resource "aws_cloudwatch_metric_alarm" "monitor_send_failures" {
+  alarm_name          = "monitor-send-failures-15m"
+  alarm_description   = "Monitoring groups have failed to send for 15 minutes (docs/runbooks/monitoring.md)"
+  namespace           = "PQR/FreeCheck"
+  metric_name         = "MonitorSendFailures"
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 3
+  datapoints_to_alarm = 3
+  threshold           = 0
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.ops.arn]
 }

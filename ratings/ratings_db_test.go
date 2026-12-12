@@ -155,6 +155,12 @@ func TestRateAndTriage(t *testing.T) {
 		}
 	}
 
+	var observed sql.NullTime
+	_ = su.QueryRow(`SELECT observed_at FROM pqr.rating WHERE id = $1`, a.ID).Scan(&observed)
+	if !observed.Valid || time.Since(observed.Time) < 23*time.Hour {
+		t.Errorf("the rating's latest observation %v, want a day ago", observed)
+	}
+
 	// Recomputation reproduces the stored bits (U-13 in production).
 	stored, again, err := Recompute(context.Background(), su, a.ID)
 	if err != nil || stored != again || stored != Bits(a.Rating) {

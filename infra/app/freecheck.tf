@@ -5,7 +5,7 @@
 # application secret, the site certificate's renewal and the alarms.
 
 locals {
-  site       = local.cfg.domain
+  site       = local.domain
   probe_regs = local.cfg.probe_regions # short name => region
 
   fc_images = {
@@ -310,14 +310,14 @@ resource "aws_iam_role_policy_attachment" "rds_monitoring" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonRDSEnhancedMonitoringRole"
 }
 
-# PostgreSQL 17, single zone until R1 (plan, Table "infra"), encrypted with
+# PostgreSQL 17, two zones from R1 (Stage 3) in production, encrypted with
 # the application key, seven days of point-in-time recovery. The master
 # password is managed by RDS in Secrets Manager.
 resource "aws_db_instance" "this" {
   identifier                          = "pqr"
   engine                              = "postgres"
   engine_version                      = "17"
-  instance_class                      = "db.t4g.small"
+  instance_class                      = local.production ? "db.t4g.small" : "db.t4g.micro"
   allocated_storage                   = 20
   max_allocated_storage               = 50
   storage_type                        = "gp3"
@@ -331,7 +331,7 @@ resource "aws_db_instance" "this" {
   vpc_security_group_ids              = [aws_security_group.db.id]
   parameter_group_name                = aws_db_parameter_group.this.name
   publicly_accessible                 = false
-  multi_az                            = false
+  multi_az                            = local.production # Stage 3 is R1: two zones in production
   backup_retention_period             = 7
   copy_tags_to_snapshot               = true
   deletion_protection                 = true
@@ -661,7 +661,7 @@ resource "aws_ecs_service" "web" {
   name                              = "web"
   cluster                           = aws_ecs_cluster.app.id
   task_definition                   = aws_ecs_task_definition.freecheck["web"].arn
-  desired_count                     = 2
+  desired_count                     = local.production ? 2 : 1
   launch_type                       = "FARGATE"
   health_check_grace_period_seconds = 60
   propagate_tags                    = "SERVICE"
@@ -695,7 +695,7 @@ resource "aws_ecs_service" "worker" {
   name            = "worker"
   cluster         = aws_ecs_cluster.app.id
   task_definition = aws_ecs_task_definition.freecheck["worker"].arn
-  desired_count   = 2
+  desired_count   = local.production ? 2 : 1
   launch_type     = "FARGATE"
   propagate_tags  = "SERVICE"
 

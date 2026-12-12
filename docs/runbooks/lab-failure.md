@@ -1,6 +1,6 @@
 # Runbook: the lab fails
 
-The lab workflow (`lab, configurations 1 to 31`) runs on every pull request
+The lab workflow (`lab, configurations 1 to 40`; `1 to 31` before Stage 3) runs on every pull request
 that touches what it tests, on pushes to main and nightly. A failure on a
 pull request blocks it; a nightly failure with no change of ours means
 something outside moved.

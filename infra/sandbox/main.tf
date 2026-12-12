@@ -463,7 +463,7 @@ resource "aws_sns_topic_subscription" "alarms" {
 
 resource "aws_cloudwatch_metric_alarm" "dead_letters" {
   alarm_name          = "convert-dead-letters"
-  alarm_description   = "An upload failed conversion three times: see /pqr/convert and the runbook (docs/stage3/runbooks.md)"
+  alarm_description   = "An upload failed conversion three times: see /pqr/convert and docs/runbooks/conversion.md"
   namespace           = "AWS/SQS"
   metric_name         = "ApproximateNumberOfMessagesVisible"
   dimensions          = { QueueName = aws_sqs_queue.events_dlq.name }

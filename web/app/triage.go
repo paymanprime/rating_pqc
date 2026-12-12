@@ -61,8 +61,7 @@ func (s *Server) triage(c *Call) error {
 	err := c.Tx(func(tx *sql.Tx) error {
 		rs, err := tx.Query(`SELECT s.id::text, coalesce(NULLIF(ts.label, ''), s.name), ts.tier, r.triage_class, r.triage_reason, r.band,
 			r.score::float8, r.lo::float8, r.hi::float8, r.coverage::float8, r.covered, r.applicable, r.priority::float8, r.computed_at,
-			(SELECT max(st.observed_at) FROM pqr.endpoint e JOIN pqr.target t ON t.host = e.host AND t.port = e.port AND t.protocol = e.protocol
-			   JOIN pqr.observation_state st ON st.target_id = t.id WHERE e.supplier_id = s.id AND e.removed_at IS NULL)
+			r.observed_at
 			FROM pqr.tenant_supplier ts JOIN pqr.supplier s ON s.id = ts.supplier_id
 			JOIN LATERAL (SELECT * FROM pqr.rating r WHERE r.tenant_id = ts.tenant_id AND r.supplier_id = s.id ORDER BY computed_at DESC LIMIT 1) r ON true
 			WHERE ts.tenant_id = $1`, c.P.Tenant)

@@ -229,7 +229,7 @@ func (e *monEnv) result(t *testing.T, region string, at time.Time, target int64,
 func (e *monEnv) sentJob(t *testing.T, target int64, region string, at time.Time, reprobe bool) int64 {
 	var id int64
 	err := e.su.QueryRow(`INSERT INTO pqr.mon_job (target_id, day, probe, region, at, conns, state, sent_at, reprobe)
-		VALUES ($1, $2::date, 'P1a', $3, $4, 1, 'sent', $4, $5) ON CONFLICT (target_id, day, probe, region, arg, reprobe)
+		VALUES ($1, $2::date, 'P1a', $3, $4, 1, 'sent', $4, $5) ON CONFLICT (target_id, day, probe, region, arg, reprobe, v4_round)
 		DO UPDATE SET state = 'sent', at = EXCLUDED.at RETURNING id`, target, at.Format("2006-01-02"), region, at, reprobe).Scan(&id)
 	if err != nil {
 		t.Fatal(err)
@@ -370,3 +370,113 @@ func TestIngestAndChangeDetection(t *testing.T) {
 		t.Errorf("an unknown job: %v", err)
 	}
 }
+
+// V4's rounds replace the daily plan's jobs of the same probes, stay within
+// the daily cap, and each round's majority is read from that round's jobs.
+func TestV4Rounds(t *testing.T) {
+	e := setupMonitor(t)
+	ctx := context.Background()
+	p := &Planner{DB: e.app}
+	start := e.day.Add(24 * time.Hour)
+	// The day before and the first day are planned before V4 is set up.
+	for _, d := range []time.Time{e.day, start} {
+		if _, err := p.PlanDay(ctx, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.loadTargets(t)
+	api, sftp, dnssec := e.targets["api.payroll-co.com/tls"], e.targets["sftp.payroll-co.com/ssh"], e.targets["payroll-co.com/dnssec"]
+	var n int
+	err := tenancyService(ctx, e.app, func(tx *sql.Tx) error {
+		var err error
+		n, err = ScheduleV4(ctx, tx, []int64{api, sftp, dnssec}, start, V4Rounds)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := V4Rounds * (5 + 3); n != want {
+		t.Errorf("%d V4 jobs, want %d (TLS 5 a round, SSH 3, DNSSEC none)", n, want)
+	}
+	// Days two to seven are planned after set-up; every day's connections stay
+	// within the cap less the re-probe reserve, and no daily P1a is left.
+	for d := 1; d < 8; d++ {
+		if _, err := p.PlanDay(ctx, start.Add(time.Duration(d)*24*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rs, err := e.su.Query(`SELECT day::text, sum(conns), count(*) FILTER (WHERE probe = 'P1a' AND v4_round = 0), max(at) - min(at) < interval '24 hours'
+		FROM pqr.mon_job WHERE target_id = $1 AND day BETWEEN $2::date AND $2::date + 6 GROUP BY day ORDER BY day`, api, start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	days := 0
+	for rs.Next() {
+		var day string
+		var conns, daily int
+		var within bool
+		_ = rs.Scan(&day, &conns, &daily, &within)
+		days++
+		if conns > sched.DailyCap-sched.ReprobeBudget || daily != 0 || !within {
+			t.Errorf("%s: %d connections, %d daily P1a jobs left", day, conns, daily)
+		}
+	}
+	rs.Close()
+	if days != 7 {
+		t.Errorf("%d days of jobs", days)
+	}
+	var rounds, perRound int
+	_ = e.su.QueryRow(`SELECT count(DISTINCT v4_round), max(c) FROM (SELECT v4_round, count(*) c FROM pqr.mon_job WHERE target_id = $1 AND v4_round > 0
+		GROUP BY v4_round) x`, api).Scan(&rounds, &perRound)
+	if rounds != V4Rounds || perRound != 5 {
+		t.Errorf("%d rounds of up to %d jobs", rounds, perRound)
+	}
+	for r := 1; r <= V4Rounds; r++ {
+		for _, j := range V4Jobs(api, "tls", r, start) {
+			lo := start.Add(time.Duration(r-1) * V4RoundLength)
+			if j.At.Before(lo) || !j.At.Before(lo.Add(V4RoundLength)) {
+				t.Fatalf("round %d job at %v outside the round", r, j.At)
+			}
+		}
+	}
+
+	// Round 4: two regions saw the hybrid, one the classical group.
+	objs := map[string][]byte{}
+	in := &Ingester{DB: e.app, Get: func(_ context.Context, k string) ([]byte, error) { return objs[k], nil }, Now: func() time.Time { return start.Add(30 * time.Hour) }}
+	jobs, err := e.su.Query(`UPDATE pqr.mon_job SET state = 'sent', sent_at = at WHERE target_id = $1 AND v4_round = 4 AND probe = 'P1a'
+		RETURNING id, region, at`, api)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for jobs.Next() {
+		var id int64
+		var region string
+		var at time.Time
+		_ = jobs.Scan(&id, &region, &at)
+		g := tls.X25519MLKEM768
+		if region == "us-west-2" {
+			g = tls.X25519
+		}
+		k, b := e.result(t, region, at, api, obsSpec{job: id, group: g})
+		objs[k] = b
+		if err := in.Ingest(ctx, k); err != nil {
+			t.Fatal(err)
+		}
+	}
+	jobs.Close()
+	err = tenancyService(ctx, e.app, func(tx *sql.Tx) error {
+		o, ok, err := RoundMajority(ctx, tx, api, 4)
+		if err != nil || !ok || !strings.HasPrefix(o.Class, "tls|hybrid:X25519MLKEM768") {
+			t.Errorf("round 4: %q %v %v", o.Class, ok, err)
+		}
+		if _, ok, err := RoundMajority(ctx, tx, api, 5); ok || err != nil {
+			t.Errorf("round 5 has no observations: %v %v", ok, err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func tenancyService(ctx context.Context, db *sql.DB, f func(*sql.Tx) error) error { return service(ctx, db, f) }

@@ -115,6 +115,7 @@ func Score(s Snapshot, p *Profile, m Method) (Rating, error) {
 			rho := 1.0
 			if it.Contradicted {
 				x.base = 0
+				x.perturb = planted == plantContradictedNoise
 				r.Findings = append(r.Findings, Finding{Code: "CONTRA", Ref: it.ID})
 			} else {
 				x.base = it.Rubric
@@ -194,6 +195,10 @@ func Score(s Snapshot, p *Profile, m Method) (Rating, error) {
 		for d := 3; d <= 6; d++ {
 			for i := range bD[d] {
 				x := D[d][st.intn(len(D[d]))]
+				if planted == plantNoiseIfPerturbed && !x.perturb {
+					bD[d][i] = x
+					continue
+				}
 				z := st.noise()
 				if x.perturb {
 					x.base = math.Min(1, math.Max(0, x.base+float64(m.SigmaR*z)))
@@ -209,6 +214,16 @@ func Score(s Snapshot, p *Profile, m Method) (Rating, error) {
 	r.Band = m.band(r.Lo)
 	return r, nil
 }
+
+// planted re-creates, in tests only, one of the two bugs planted to test the
+// tests (Stage 3 plan, "The tests were tested"; U-12). It is always zero
+// outside TestPlantedBugsAreCaught, and zero changes no draw.
+var planted int
+
+const (
+	plantNoiseIfPerturbed  = 1 // noise drawn only for answered items: the stream depends on the data
+	plantContradictedNoise = 2 // contradicted claims left open to noise
+)
 
 // responseRubric: 1 within 30 days of the announcement; 1/2 later but before
 // enforcement, or still pending before enforcement; 0 if unresolved at enforcement.

@@ -1,4 +1,4 @@
-# After a successful build: plan the app and probe stacks with the new image
+# After a successful build: plan the app, staging, sandbox and probe stacks with the new image
 # digests (ci-plan, no approval), then, after an approval by someone other
 # than the author in the production environment, verify every signature
 # against the KMS public key and apply exactly the plans the reviewer saw. A
@@ -29,6 +29,13 @@ jobs:
         include:
           - stack: app
             images: '["refdata","denylist","ctsmoke","certrenew","web","worker","admin"]'
+          # Stage 3: staging is the app stack in the staging account, in the
+          # "staging" workspace, with the same images; it is applied first.
+          - stack: staging
+            dir: app
+            account: staging
+            workspace: staging
+            images: '["refdata","denylist","ctsmoke","certrenew","web","worker","admin"]'
           - stack: probe
             images: '["responder","certrenew","prober","lab"]'
           - stack: sandbox
@@ -48,8 +55,8 @@ jobs:
       - name: Account and image variables
         id: acct
         run: |
-          echo "id=$(jq -r '.accounts["${{ matrix.stack }}"]' infra/config.json)" >> "$GITHUB_OUTPUT"
-          jq --argjson keep '${{ matrix.images }}' '{images: with_entries(select(.key as $k | $keep | index($k)))}' images.json > "infra/${{ matrix.stack }}/deploy.tfvars.json"
+          echo "id=$(jq -r '.accounts["${{ matrix.account || matrix.stack }}"]' infra/config.json)" >> "$GITHUB_OUTPUT"
+          jq --argjson keep '${{ matrix.images }}' '{images: with_entries(select(.key as $k | $keep | index($k)))}' images.json > "infra/${{ matrix.dir || matrix.stack }}/deploy.tfvars.json"
           # Stage 2 (regression panel): infra/probe/pins.json may hold the
           # production prober at an earlier build ("prober": a digest) and run
           # a release candidate beside it ("prober-candidate": a digest, or
@@ -68,7 +75,7 @@ jobs:
                      elif $p["prober-candidate"] then {"prober-candidate": $p["prober-candidate"]} else {} end))' \
               infra/probe/deploy.tfvars.json > tfvars.tmp && mv tfvars.tmp infra/probe/deploy.tfvars.json
           fi
-          cat "infra/${{ matrix.stack }}/deploy.tfvars.json"
+          cat "infra/${{ matrix.dir || matrix.stack }}/deploy.tfvars.json"
 
       - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
@@ -82,9 +89,12 @@ jobs:
           tofu_wrapper: false
 
       - name: Plan
-        working-directory: infra/${{ matrix.stack }}
+        working-directory: infra/${{ matrix.dir || matrix.stack }}
+        env:
+          WORKSPACE: ${{ matrix.workspace || 'default' }}
         run: |
           tofu init -input=false -backend-config=../backend.hcl
+          tofu workspace select -or-create "$WORKSPACE"
           tofu plan -input=false -lock-timeout=5m -var-file=deploy.tfvars.json -out=plan.tfplan
           tofu show -no-color plan.tfplan > plan.txt
           { echo "### ${{ matrix.stack }}"; echo '```'; tail -c 60000 plan.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
@@ -93,9 +103,9 @@ jobs:
         with:
           name: deploy-plan-${{ matrix.stack }}
           path: |
-            infra/${{ matrix.stack }}/plan.tfplan
-            infra/${{ matrix.stack }}/plan.txt
-            infra/${{ matrix.stack }}/deploy.tfvars.json
+            infra/${{ matrix.dir || matrix.stack }}/plan.tfplan
+            infra/${{ matrix.dir || matrix.stack }}/plan.txt
+            infra/${{ matrix.dir || matrix.stack }}/deploy.tfvars.json
 
   apply:
     needs: plan
@@ -107,8 +117,16 @@ jobs:
     strategy:
       max-parallel: 1
       matrix:
-        # The sandbox first: the app stack's quarantine events name its queue.
-        stack: [sandbox, app, probe]
+        # Staging first, as the rehearsal; then the sandbox, whose queue the
+        # app stack's quarantine events name; then production.
+        include:
+          - stack: staging
+            dir: app
+            account: staging
+            workspace: staging
+          - stack: sandbox
+          - stack: app
+          - stack: probe
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -118,12 +136,12 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: deploy-plan-${{ matrix.stack }}
-          path: infra/${{ matrix.stack }}
+          path: infra/${{ matrix.dir || matrix.stack }}
 
       - name: Account
         id: acct
         run: |
-          echo "id=$(jq -r '.accounts["${{ matrix.stack }}"]' infra/config.json)" >> "$GITHUB_OUTPUT"
+          echo "id=$(jq -r '.accounts["${{ matrix.account || matrix.stack }}"]' infra/config.json)" >> "$GITHUB_OUTPUT"
           echo "app=$(jq -r .accounts.app infra/config.json)" >> "$GITHUB_OUTPUT"
 
       - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
@@ -139,7 +157,7 @@ jobs:
       - name: Only images signed by our key
         run: |
           key="awskms:///arn:aws:kms:us-east-1:${{ steps.acct.outputs.app }}:alias/image-signing"
-          for ref in $(jq -r '.images[]' "infra/${{ matrix.stack }}/deploy.tfvars.json"); do
+          for ref in $(jq -r '.images[]' "infra/${{ matrix.dir || matrix.stack }}/deploy.tfvars.json"); do
             cosign verify --key "$key" --insecure-ignore-tlog=true "$ref" > /dev/null
             echo "verified $ref"
           done
@@ -159,9 +177,12 @@ jobs:
           done
 
       - name: Apply the reviewed plan
-        working-directory: infra/${{ matrix.stack }}
+        working-directory: infra/${{ matrix.dir || matrix.stack }}
+        env:
+          WORKSPACE: ${{ matrix.workspace || 'default' }}
         run: |
           tofu init -input=false -backend-config=../backend.hcl
+          tofu workspace select -or-create "$WORKSPACE"
           tofu apply -input=false -lock-timeout=5m plan.tfplan
 
       # Each new web and worker task runs the migrations first (an init

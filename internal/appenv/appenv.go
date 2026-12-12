@@ -144,6 +144,21 @@ func GraderDSN() (string, error) {
 	return dsnFor(Get("PQR_DB_GRADER_USER"), os.Getenv("PQR_DB_GRADER_PASSWORD")), nil
 }
 
+// AppRoleDSN is the connection as pqr_app, for admin tools that must see what
+// the worker sees under row security (V2 and V4). The admin task holds the
+// role's password because "admin migrate" sets it (PQR_DB_APP_PASSWORD); the
+// master user it otherwise connects as passes every policy as a member of
+// pqr_owner. PQR_APP_DATABASE_URL overrides it locally.
+func AppRoleDSN() (string, error) {
+	if u := Get("PQR_APP_DATABASE_URL"); u != "" {
+		return u, nil
+	}
+	if err := Require("PQR_DB_APP_PASSWORD", "PQR_DB_HOST", "PQR_DB_NAME"); err != nil {
+		return "", err
+	}
+	return dsnFor("pqr_app", os.Getenv("PQR_DB_APP_PASSWORD")), nil
+}
+
 // ---------------------------------------------------------------- adapters
 
 // Bucket is an S3 bucket.

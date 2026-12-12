@@ -69,11 +69,17 @@ func Rate(ctx context.Context, tx *sql.Tx, d *Deps, tenant, supplier string, asO
 	if findings == nil || string(findings) == "null" {
 		findings = []byte("[]")
 	}
+	var observed any
+	for _, e := range in.Snapshot.Endpoints {
+		if t, ok := observed.(time.Time); e.KEX != nil && (!ok || e.ObservedAt.After(t)) {
+			observed = e.ObservedAt
+		}
+	}
 	err = tx.QueryRowContext(ctx, `INSERT INTO pqr.rating (tenant_id, supplier_id, score, lo, hi, band, coverage, covered, applicable, s, neff,
-		findings, bits, method, profile, profile_hash, snapshot, triage_class, triage_reason, priority, as_of)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21) RETURNING id::text`,
+		findings, bits, method, profile, profile_hash, snapshot, triage_class, triage_reason, priority, as_of, observed_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22) RETURNING id::text`,
 		tenant, supplier, r.Score, r.Lo, r.Hi, r.Band, r.Coverage, r.Covered, r.Applicable, s, r.Neff, findings, Bits(r),
-		r.Method, r.Profile, r.ProfileHash, r.Snapshot, pl.Class, pl.Reason, pl.Priority, in.Snapshot.AsOf).Scan(&res.ID)
+		r.Method, r.Profile, r.ProfileHash, r.Snapshot, pl.Class, pl.Reason, pl.Priority, in.Snapshot.AsOf, observed).Scan(&res.ID)
 	if err != nil {
 		return nil, err
 	}

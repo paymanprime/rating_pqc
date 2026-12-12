@@ -112,7 +112,7 @@ locals {
         CERT_BUCKET  = module.site_cert_bucket.id
         CERT_PREFIX  = "site"
         SCAN_ZONE_ID = aws_route53_zone.product.zone_id
-        CERT_NAMES   = local.cfg.domain
+        CERT_NAMES   = local.domain
         ACME_CONTACT = "mailto:${local.cfg.contacts.security}"
       }
     }

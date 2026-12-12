@@ -284,13 +284,15 @@ func (d *Deps) discoverSupplier(ctx context.Context, tx *sql.Tx, j jobq.Job) err
 
 // Evidence is what an attribution rests on, shown on the V2 labelling sheet.
 type Evidence struct {
-	Host    string   `json:"host"`
-	Domain  string   `json:"domain"`
-	Source  string   `json:"source"` // ct, typed, fastpath
-	CNAMEs  []string `json:"cnames,omitempty"`
-	Addrs   []string `json:"addrs,omitempty"`
-	Edge    string   `json:"edge,omitempty"`
-	Reasons string   `json:"reasons"`
+	Host   string   `json:"host"`
+	Domain string   `json:"domain"`
+	Source string   `json:"source"` // ct, typed, fastpath
+	CNAMEs []string `json:"cnames,omitempty"`
+	Addrs  []string `json:"addrs,omitempty"`
+	Edge   string   `json:"edge,omitempty"`
+	// The names on the host's newest logged certificate, if discovery found one.
+	CertNames []string `json:"cert_names,omitempty"`
+	Reasons   string   `json:"reasons"`
 }
 
 // AttributionClass applies the 5 December plan's rules: a host under the
@@ -299,7 +301,7 @@ type Evidence struct {
 // "alias" (0.7); anything inferred otherwise, such as from a shared
 // certificate, is "shared" (0.5). V2 measures each class's precision.
 func AttributionClass(domain string, e discovery.Endpoint) (string, Evidence) {
-	ev := Evidence{Host: e.Host, Domain: domain, Source: e.Source, CNAMEs: e.CNAMEs, Edge: e.Edge}
+	ev := Evidence{Host: e.Host, Domain: domain, Source: e.Source, CNAMEs: e.CNAMEs, Edge: e.Edge, CertNames: e.CertNames}
 	for _, a := range e.V4 {
 		ev.Addrs = append(ev.Addrs, a.String())
 	}

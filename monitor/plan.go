@@ -64,6 +64,11 @@ func PlanTarget(id int64, protocol string, day time.Time) []sched.Job {
 	return nil
 }
 
+// A target in V4 gets its rounds' jobs instead of the daily plan's jobs of
+// the same probe (PlanDay skips them), which keeps it within the daily cap:
+// 15 connections a day for TLS, with P4, P2, P6 and the re-probe reserve on
+// top.
+
 // Planner writes each day's jobs.
 type Planner struct {
 	DB  *sql.DB
@@ -112,14 +117,16 @@ func (p *Planner) PlanDay(ctx context.Context, day time.Time) (int, error) {
 		}
 		res, err := tx.ExecContext(ctx, `INSERT INTO pqr.mon_job (target_id, day, probe, region, arg, at, conns)
 			SELECT t, $2::date, p, r, a, at, c FROM unnest($1::bigint[], $3::text[], $4::text[], $5::text[], $6::timestamptz[], $7::int[]) AS x(t, p, r, a, at, c)
+			WHERE NOT EXISTS (SELECT 1 FROM pqr.mon_job v WHERE v.target_id = x.t AND v.day = $2::date AND v.probe = x.p AND v.v4_round > 0)
 			ON CONFLICT DO NOTHING`, pq.Array(tids), day, pq.Array(probes), pq.Array(regions), pq.Array(args), pq.Array(ats), pq.Array(conns))
 		if err != nil {
 			return err
 		}
 		n, _ := res.RowsAffected()
 		written = int(n)
-		// Observations outlive their jobs (job_id becomes NULL).
-		_, err = tx.ExecContext(ctx, `DELETE FROM pqr.mon_job WHERE day < $1::date - 14`, day)
+		// Observations outlive their jobs (job_id becomes NULL). V4's rounds
+		// stay longer, for the analysis.
+		_, err = tx.ExecContext(ctx, `DELETE FROM pqr.mon_job WHERE day < $1::date - 14 AND (v4_round = 0 OR day < $1::date - 60)`, day)
 		return err
 	})
 	return written, err

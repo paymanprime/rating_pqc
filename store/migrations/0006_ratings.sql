@@ -9,6 +9,18 @@ SET LOCAL search_path = pqr, pg_catalog;
 -- stays the date of the document.
 ALTER TABLE answer ADD COLUMN planned_for date;
 
+-- The latest confirmed observation behind a rating, kept with it: the triage
+-- list shows it, and reading it through every endpoint's row security for
+-- 500 suppliers cost half a second.
+ALTER TABLE rating ADD COLUMN observed_at timestamptz;
+
+-- V4's rounds (Stage 3 plan, "V4: stability"): the daily set from every
+-- region three times a day, numbered 1 to 21, kept apart from the daily
+-- plan's jobs and kept for 60 days so the analysis can find each round.
+ALTER TABLE mon_job ADD COLUMN v4_round int NOT NULL DEFAULT 0 CHECK (v4_round >= 0);
+ALTER TABLE mon_job DROP CONSTRAINT mon_job_target_id_day_probe_region_arg_reprobe_key;
+ALTER TABLE mon_job ADD CONSTRAINT mon_job_key UNIQUE (target_id, day, probe, region, arg, reprobe, v4_round);
+
 -- The tenants with a supplier on their list: for re-scoring every rating a
 -- graded answer feeds. Service only; it names tenants, not suppliers' data.
 CREATE FUNCTION supplier_tenants(p_supplier uuid) RETURNS TABLE (tenant_id uuid)

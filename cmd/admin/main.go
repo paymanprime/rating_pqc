@@ -44,6 +44,7 @@ import (
 	"github.com/paymanprime/rating_pqc/internal/tools/panel"
 	"github.com/paymanprime/rating_pqc/internal/tools/tenants"
 	"github.com/paymanprime/rating_pqc/internal/tools/v1b"
+	"github.com/paymanprime/rating_pqc/internal/tools/validation"
 	"github.com/paymanprime/rating_pqc/lab"
 	"github.com/paymanprime/rating_pqc/ratings"
 	"github.com/paymanprime/rating_pqc/store"
@@ -60,7 +61,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: admin migrate | flag list | flag set NAME VALUE | review list | review resolve | rerun | lab-check | status | keys | tenant ...")
+	fmt.Fprintln(os.Stderr, "usage: admin migrate | flag list | flag set NAME VALUE | review list | review resolve | rerun | lab-check | status | keys | tenant ... | ratings recompute ... | v2 ... | v4 ...")
 	os.Exit(2)
 }
 
@@ -95,6 +96,10 @@ func run(cmd string, args []string) error {
 		os.Exit(panel.Main(args))
 	case "v1b":
 		os.Exit(v1b.Main(args))
+	case "v2":
+		os.Exit(validation.MainV2(args))
+	case "v4":
+		os.Exit(validation.MainV4(args))
 	}
 	if cmd == "keys" {
 		k := func() []byte { b := make([]byte, 32); _, _ = rand.Read(b); return b }

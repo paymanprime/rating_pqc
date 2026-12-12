@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -287,7 +288,7 @@ func randomSnapshot(rg *rand.Rand, id string) Snapshot {
 	return s
 }
 
-func notLower(t *testing.T, what string, a, b Rating) {
+func notLower(t testing.TB, what string, a, b Rating) {
 	t.Helper()
 	if b.Score < a.Score-1e-9 || b.Lo < a.Lo-1e-9 || b.Hi < a.Hi-1e-9 {
 		t.Fatalf("%s lowered the rating: %.4f/%.4f/%.4f -> %.4f/%.4f/%.4f", what, a.Score, a.Lo, a.Hi, b.Score, b.Lo, b.Hi)
@@ -295,7 +296,9 @@ func notLower(t *testing.T, what string, a, b Rating) {
 }
 
 // TestProperties checks the method's promises on 300 random snapshots.
-func TestProperties(t *testing.T) {
+func TestProperties(t *testing.T) { checkProperties(t) }
+
+func checkProperties(t testing.TB) {
 	p, m := profile(t), Method09()
 	m.B = 600 // properties hold for every B; fewer resamples keep the test quick
 	rg := rand.New(rand.NewPCG(1, 2))
@@ -448,7 +451,9 @@ func BenchmarkScoreWorked(b *testing.B) {
 // TestZeroInEveryReplicate: a contradicted or unanswered claim is worth zero
 // in every bootstrap replicate, not only in the point estimate. With no
 // endpoints and no other items, every replicate equals the prior-only score.
-func TestZeroInEveryReplicate(t *testing.T) {
+func TestZeroInEveryReplicate(t *testing.T) { checkZero(t) }
+
+func checkZero(t testing.TB) {
 	p, m := profile(t), Method09()
 	asOf := time.Date(2027, 1, 20, 0, 0, 0, 0, time.UTC)
 	for _, it := range []Item{
@@ -480,4 +485,51 @@ func TestBitsAcrossMachines(t *testing.T) {
 	if want := "4042dd7c345bc875 40400eeeb9ec26cb 40447563c163c3fe"; got != want {
 		t.Fatalf("bits %s, want %s", got, want)
 	}
+}
+
+// TestPlantedBugsAreCaught: the tests were tested (U-12). Each planted bug
+// must fail the check the plan says caught it.
+func TestPlantedBugsAreCaught(t *testing.T) {
+	defer func() { planted = 0 }()
+	for _, c := range []struct {
+		bug   int
+		name  string
+		check func(testing.TB)
+	}{
+		{plantNoiseIfPerturbed, "noise drawn only for answered items", checkProperties},
+		{plantContradictedNoise, "contradicted claims left open to noise", checkZero},
+	} {
+		planted = c.bug
+		if !fails(c.check) {
+			t.Errorf("planted bug not caught: %s", c.name)
+		}
+	}
+	planted = 0
+	for _, check := range []func(testing.TB){checkProperties, checkZero} {
+		if fails(check) {
+			t.Error("a check fails with no bug planted")
+		}
+	}
+}
+
+// recorder notes a failure instead of failing the test that runs the check.
+type recorder struct {
+	testing.TB
+	failed bool
+}
+
+func (r *recorder) Helper()               {}
+func (r *recorder) Logf(string, ...any)   {}
+func (r *recorder) Errorf(string, ...any) { r.failed = true }
+func (r *recorder) Error(...any)          { r.failed = true }
+func (r *recorder) Fatal(...any)          { r.failed = true; runtime.Goexit() }
+func (r *recorder) Fatalf(string, ...any) { r.failed = true; runtime.Goexit() }
+func (r *recorder) FailNow()              { r.failed = true; runtime.Goexit() }
+
+func fails(check func(testing.TB)) bool {
+	r := &recorder{}
+	done := make(chan struct{})
+	go func() { defer close(done); check(r) }()
+	<-done
+	return r.failed
 }
