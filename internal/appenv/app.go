@@ -185,18 +185,25 @@ func (a *App) Verifiers() *e3.Service {
 // Agent is the extraction agent (Stage 4), or nil until a model is
 // configured: the bake-off chooses it, under zero-data-retention terms.
 //
-//	PQR_MODEL_API     messages or chat (the API's wire format)
-//	PQR_MODEL_URL     the model API's https address
-//	PQR_MODEL_NAME    the model
-//	PQR_MODEL_KEY     its key (from Secrets Manager)
+//	PQR_MODEL_API     messages, chat or bedrock (the API's wire format)
+//	PQR_MODEL_URL     the model API's https address (not for bedrock)
+//	PQR_MODEL_NAME    the model; for bedrock, the inference profile, such as eu.anthropic.claude-...
+//	PQR_MODEL_KEY     its key (from Secrets Manager; not for bedrock, which uses the task's role)
 func (a *App) Agent() *agent.Service {
 	api, url, name, key := Get("PQR_MODEL_API"), Get("PQR_MODEL_URL"), Get("PQR_MODEL_NAME"), os.Getenv("PQR_MODEL_KEY")
-	if api == "" || url == "" || name == "" || key == "" {
+	var model agent.Model
+	switch {
+	case api == agent.Bedrock && name != "":
+		// Stage 5: the EU stack's agent, through a geographic inference
+		// profile in its own region.
+		model = &agent.BedrockModel{Profile: name, Invoke: a.AWS.BedrockInvoke}
+	case api != "" && url != "" && name != "" && key != "":
+		model = &agent.HTTPModel{API: api, URL: url, Model: name, Key: key}
+	default:
 		return nil
 	}
-	svc := &agent.Service{DB: a.Deps.DB, Log: a.Log, Bank: evidence.Default(),
-		Model: &agent.HTTPModel{API: api, URL: url, Model: name, Key: key},
-		On:    func(ctx context.Context) (bool, error) { return freecheck.BoolFlag(ctx, a.Deps.DB, "agent") }}
+	svc := &agent.Service{DB: a.Deps.DB, Log: a.Log, Bank: evidence.Default(), Model: model,
+		On: func(ctx context.Context) (bool, error) { return freecheck.BoolFlag(ctx, a.Deps.DB, "agent") }}
 	if b := Get("PQR_CONVERTED_BUCKET"); b != "" {
 		svc.Get = Bucket{a.AWS, b}.Get
 	} else {

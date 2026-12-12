@@ -41,10 +41,24 @@ func TestReplication(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := Subscribe(ctx, us, "from_eu", euDSN, false); err != nil {
+	// Each side subscribes as the other's replication role, which may read
+	// only the shared tables (the guard's sixth check).
+	const pw = "replication-test-password"
+	for _, db := range []*sql.DB{us, eu} {
+		if err := Role(ctx, db, pw); err != nil {
+			t.Fatal(err)
+		}
+		if v, err := Violations(ctx, db); err != nil || len(v) > 0 {
+			t.Fatalf("guard with the replication role: %v %v", v, err)
+		}
+	}
+	asRole := func(dsn string) string {
+		return userRE.ReplaceAllString(dsn, "user="+ReplicationRole+" password="+pw)
+	}
+	if err := Subscribe(ctx, us, "from_eu", asRole(euDSN), false); err != nil {
 		t.Fatal(err)
 	}
-	if err := Subscribe(ctx, eu, "from_us", usDSN, false); err != nil {
+	if err := Subscribe(ctx, eu, "from_us", asRole(usDSN), false); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
@@ -167,6 +181,8 @@ var dbnameRE = regexp.MustCompile(`dbname=\S+`)
 
 // fresh makes and migrates a database on a cluster, and returns it with its
 // key=value connection string.
+var userRE = regexp.MustCompile(`user=\S+`)
+
 func fresh(t *testing.T, base, name string) (*sql.DB, string) {
 	t.Helper()
 	ctx := context.Background()

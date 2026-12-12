@@ -27,7 +27,20 @@ func TestGuard(t *testing.T) {
 	if v, _ := Violations(ctx, db); len(v) != 0 {
 		t.Fatalf("published: %v", v)
 	}
+	// The replication role, made twice (the second sets its password).
+	for i := 0; i < 2; i++ {
+		if err := Role(ctx, db, "a-test-password-of-some-length"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := Role(ctx, db, "short"); err == nil {
+		t.Error("a short password was accepted")
+	}
+	if v, _ := Violations(ctx, db); len(v) != 0 {
+		t.Fatalf("with the replication role: %v", v)
+	}
 	for _, m := range []struct{ do, undo, want string }{
+		{`GRANT SELECT ON pqr.answer TO pqr_replication`, `REVOKE SELECT ON pqr.answer FROM pqr_replication`, "replication role can read pqr.answer"},
 		{`ALTER TABLE obs.observation ADD COLUMN tenant_id uuid`, `ALTER TABLE obs.observation DROP COLUMN tenant_id`, "obs.observation.tenant_id"},
 		{`ALTER PUBLICATION pqr_shared ADD TABLE pqr.answer`, `ALTER PUBLICATION pqr_shared DROP TABLE pqr.answer`, "pqr.answer"},
 		{`ALTER TABLE obs.observation ADD COLUMN target bigint REFERENCES pqr.target`, `ALTER TABLE obs.observation DROP COLUMN target`, "shared table references pqr"},

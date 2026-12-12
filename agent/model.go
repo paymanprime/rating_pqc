@@ -148,3 +148,59 @@ func (m *HTTPModel) Complete(ctx context.Context, system, user string) (Reply, e
 	}
 	return r, nil
 }
+
+// Bedrock is the third format (Stage 5): a model served by Amazon Bedrock
+// through a geographic inference profile, so processing stays within one
+// geography (the EU stack's agent). Anthropic models take the Messages
+// body with Bedrock's version string; the reply has the Messages shape.
+const Bedrock = "bedrock"
+
+// BedrockModel calls InvokeModel through the AWS client of the agent's region.
+type BedrockModel struct {
+	Profile   string // the inference profile or model ID, such as eu.anthropic.claude-...
+	MaxTokens int    // default 8192
+	Invoke    func(ctx context.Context, modelID string, body []byte) ([]byte, error)
+}
+
+func (m *BedrockModel) Name() string { return Bedrock + ":" + m.Profile }
+
+// Complete sends one request, at temperature 0.
+func (m *BedrockModel) Complete(ctx context.Context, system, user string) (Reply, error) {
+	if m.Invoke == nil || m.Profile == "" {
+		return Reply{}, errors.New("agent: Bedrock model not configured")
+	}
+	max := m.MaxTokens
+	if max == 0 {
+		max = 8192
+	}
+	b, err := json.Marshal(map[string]any{"anthropic_version": "bedrock-2023-05-31", "max_tokens": max, "temperature": 0, "system": system,
+		"messages": []any{map[string]any{"role": "user", "content": user}}})
+	if err != nil {
+		return Reply{}, err
+	}
+	raw, err := m.Invoke(ctx, m.Profile, b)
+	if err != nil {
+		return Reply{}, fmt.Errorf("agent: Bedrock: %w", err)
+	}
+	if len(raw) > MaxReply {
+		return Reply{}, errors.New("agent: the reply is too large")
+	}
+	var v struct {
+		Content []struct{ Type, Text string } `json:"content"`
+		Usage   struct {
+			InputTokens  int `json:"input_tokens"`
+			OutputTokens int `json:"output_tokens"`
+		} `json:"usage"`
+	}
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return Reply{}, fmt.Errorf("agent: reply: %w", err)
+	}
+	var r Reply
+	for _, c := range v.Content {
+		if c.Type == "text" {
+			r.Text += c.Text
+		}
+	}
+	r.InputTokens, r.OutputTokens = v.Usage.InputTokens, v.Usage.OutputTokens
+	return r, nil
+}

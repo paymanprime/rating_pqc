@@ -80,6 +80,8 @@ func (a *App) Exports() (*app.Exports, error) {
 			var labels []string
 			var pks [][]byte
 			for _, k := range ks {
+				// Stage 5: each stack publishes both stacks' keys; the
+				// client reads a key in another region from there.
 				pk, err := (&sign.KMS{C: a.AWS, Key: k.Key, Label: k.Label}).PublicKey(ctx)
 				if err != nil {
 					return nil, fmt.Errorf("export key %s: %w", k.Label, err)

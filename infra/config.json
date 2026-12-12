@@ -112,5 +112,26 @@
     "export_key_label": "pqr-export-2027",
     "retired_export_keys": [],
     "evidence_image": ""
+  },
+  "_comment_stage5": "Stage 5: the EU stack (infra/eu) in eu-central-1 with backups in eu-west-1, the US stack's backups in us-west-2; the EU agent's model through Bedrock's EU geographic inference profile; MTC detection on the probe hosts once trust_anchors has a code point.",
+  "stage5": {
+    "eu": {
+      "region": "eu-central-1",
+      "backup_region": "eu-west-1",
+      "vpc_cidr": "10.70.0.0/16",
+      "live": false,
+      "model": {
+        "api": "bedrock",
+        "name": ""
+      },
+      "export_key_label": "pqr-export-eu-2027"
+    },
+    "us": {
+      "backup_region": "us-west-2",
+      "vpc_cidr": "10.40.0.0/16"
+    },
+    "defer_to_eu": false,
+    "mtc": "",
+    "mtc_plan": false
   }
 }

@@ -119,3 +119,46 @@ func Subscribe(ctx context.Context, db *sql.DB, name, conninfo string, copyData 
 		name, conninfo, Publication, copyData))
 	return err
 }
+
+// ReplicationRole is the login role the other stack's subscription connects
+// as (Stage 5 plan, "Database settings"): it may replicate and read the
+// shared tables, and nothing else (the guard's sixth check). Made or
+// updated by the migrate step when PQR_DB_REPLICATION_PASSWORD is set.
+const ReplicationRole = "pqr_replication"
+
+// Role creates the replication role, or sets its password. On RDS the
+// replication attribute is granted through rds_replication; elsewhere the
+// role gets REPLICATION directly (which needs a superuser).
+func Role(ctx context.Context, db *sql.DB, password string) error {
+	if len(password) < 20 {
+		return errors.New("residency: the replication role's password is too short")
+	}
+	var exists, rds bool
+	if err := db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1),
+	    EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rds_replication')`, ReplicationRole).Scan(&exists, &rds); err != nil {
+		return err
+	}
+	verb := "ALTER"
+	if !exists {
+		verb = "CREATE"
+	}
+	var stmt string
+	if err := db.QueryRowContext(ctx, `SELECT format('%s ROLE %I LOGIN NOINHERIT PASSWORD %L', $1::text, $2::text, $3::text)`,
+		verb, ReplicationRole, password).Scan(&stmt); err != nil {
+		return err
+	}
+	stmts := []string{stmt}
+	if rds {
+		stmts = append(stmts, `GRANT rds_replication TO `+ReplicationRole)
+	} else {
+		stmts = append(stmts, `ALTER ROLE `+ReplicationRole+` REPLICATION`)
+	}
+	stmts = append(stmts, `GRANT USAGE ON SCHEMA obs, directory TO `+ReplicationRole,
+		`GRANT SELECT ON `+strings.Join(SharedTables, ", ")+` TO `+ReplicationRole)
+	for _, s := range stmts {
+		if _, err := db.ExecContext(ctx, s); err != nil {
+			return fmt.Errorf("residency: replication role: %w", err)
+		}
+	}
+	return nil
+}

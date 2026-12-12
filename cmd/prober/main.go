@@ -7,6 +7,9 @@
 //	PQR_APP_REGION             the application account's region, where the buckets and keys are
 //	PQR_PROBE_QUEUE_URL        this region's probe-jobs queue (application account)
 //	PQR_RESULTS_BUCKET         results bucket (application account; write-only)
+//	PQR_RESULTS_REGION         the results bucket's region, if not PQR_APP_REGION (Stage 5: the
+//	                           EU stack's probers write to its bucket in eu-central-1; the deny
+//	                           list stays the US stack's)
 //	PQR_RECORDS_KMS_KEY_ID     optional: the key ARN to name when writing records; by default the
 //	                           bucket's default key, the application key, which the bucket requires
 //	PQR_DENYLIST_BUCKET        bucket holding denylist/signed.json
@@ -228,6 +231,7 @@ func run(log *slog.Logger) error {
 	}
 	c, dl, g, lim, host, source := ph.c, ph.dl, ph.g, ph.lim, ph.name, ph.source
 	queue := awsapi.NewClient(env("AWS_REGION")) // this region's probe-jobs queue
+	results := c.In(env("PQR_RESULTS_REGION"))
 	// Stage 5: Merkle Tree Certificate detection, once the trust_anchors code
 	// point and the MTC CAs are known (PQR_MTC="ext=0x...;cas=ID,ID").
 	mtcCfg, err := mtc.ParseConfig(os.Getenv("PQR_MTC"))
@@ -236,7 +240,7 @@ func run(log *slog.Logger) error {
 	}
 	p := &prober.Prober{
 		Region: env("AWS_REGION"), ProbeHost: host, SourceAddr: source,
-		Queue: sqsQueue{queue, env("PQR_PROBE_QUEUE_URL")}, Store: s3Store{c, env("PQR_RESULTS_BUCKET"), env("PQR_RECORDS_KMS_KEY_ID")},
+		Queue: sqsQueue{queue, env("PQR_PROBE_QUEUE_URL")}, Store: s3Store{results, env("PQR_RESULTS_BUCKET"), env("PQR_RECORDS_KMS_KEY_ID")},
 		Guard: g, Limiter: lim, Log: log,
 		// Stage 3: EHLO names this host, whose web page is the probing notice;
 		// the SSH version string names the scanner zone; DNSKEY asks the VPC's

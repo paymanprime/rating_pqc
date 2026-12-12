@@ -45,6 +45,7 @@ import (
 	"github.com/paymanprime/rating_pqc/classify"
 	"github.com/paymanprime/rating_pqc/freecheck"
 	"github.com/paymanprime/rating_pqc/internal/appenv"
+	"github.com/paymanprime/rating_pqc/residency"
 	"github.com/paymanprime/rating_pqc/internal/awsapi"
 	"github.com/paymanprime/rating_pqc/internal/tools/handcheck"
 	"github.com/paymanprime/rating_pqc/internal/tools/loadtest"
@@ -178,7 +179,32 @@ func run(cmd string, args []string) error {
 		if os.Getenv("PQR_DB_APP_PASSWORD") != "" {
 			fmt.Println("pqr_app and pqr_grader passwords set from their secrets")
 		}
-		return nil
+		// Stage 5: the stack this database is, once (PQR_STACK), and the
+		// residency guard after every migration: a violation stops the
+		// service's start, so a migration ships only where it is clean.
+		if st := os.Getenv("PQR_STACK"); st != "" {
+			if cur, err := residency.Stack(ctx, db); err != nil {
+				return err
+			} else if cur != st {
+				var tenants int
+				if err := db.QueryRowContext(ctx, `SELECT count(*) FROM pqr.tenant`).Scan(&tenants); err != nil {
+					return err
+				}
+				if tenants > 0 {
+					return fmt.Errorf("residency: this database is the %s stack and holds tenants; PQR_STACK says %s", cur, st)
+				}
+				if err := residency.Setup(ctx, db, st); err != nil {
+					return err
+				}
+			}
+		}
+		if pw := os.Getenv("PQR_DB_REPLICATION_PASSWORD"); pw != "" {
+			if err := residency.Role(ctx, db, pw); err != nil {
+				return err
+			}
+			fmt.Println("pqr_replication set from its secret")
+		}
+		return residencyCmd(ctx, db, []string{"check"})
 	case "flag list":
 		rows, err := db.QueryContext(ctx, `SELECT name, value::text, changed_by, changed_at FROM flag ORDER BY name`)
 		if err != nil {

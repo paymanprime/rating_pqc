@@ -123,12 +123,35 @@ func (c *Client) s3URL(bucket, key string) string {
 	return "https://" + bucket + ".s3." + c.Region + ".amazonaws.com/" + k
 }
 
+// s3do sends an S3 request. A bucket in another region answers with its
+// region (x-amz-bucket-region, on a 301 or a 400), and the request is sent
+// once more there: Stage 5's EU stack reads the US stack's reference data and
+// deny list, which hold no tenant data.
+func (c *Client) s3do(ctx context.Context, method, bucket, key, query string, hdr http.Header, body []byte) (*http.Response, []byte, error) {
+	u := c.s3URL(bucket, key)
+	if query != "" {
+		u = strings.TrimSuffix(u, "/") + "/" + query
+	}
+	resp, b, err := c.do(ctx, "s3", c.Region, method, u, hdr, body)
+	if err != nil && resp != nil && (resp.StatusCode == http.StatusMovedPermanently || resp.StatusCode == http.StatusBadRequest) {
+		if r := resp.Header.Get("X-Amz-Bucket-Region"); r != "" && r != c.Region {
+			o := c.In(r)
+			u := o.s3URL(bucket, key)
+			if query != "" {
+				u = strings.TrimSuffix(u, "/") + "/" + query
+			}
+			return o.do(ctx, "s3", o.Region, method, u, hdr, body)
+		}
+	}
+	return resp, b, err
+}
+
 // ErrNotFound is returned by GetObject for a missing key.
 var ErrNotFound = errors.New("awsapi: object not found")
 
 // GetObject reads an object.
 func (c *Client) GetObject(ctx context.Context, bucket, key string) ([]byte, error) {
-	_, b, err := c.do(ctx, "s3", c.Region, http.MethodGet, c.s3URL(bucket, key), http.Header{}, nil)
+	_, b, err := c.s3do(ctx, http.MethodGet, bucket, key, "", http.Header{}, nil)
 	if IsCode(err, "NoSuchKey") || isStatus(err, http.StatusNotFound) {
 		return nil, fmt.Errorf("%w: s3://%s/%s", ErrNotFound, bucket, key)
 	}
@@ -141,7 +164,7 @@ func (c *Client) PutObject(ctx context.Context, bucket, key, contentType string,
 	if contentType != "" {
 		h.Set("Content-Type", contentType)
 	}
-	_, _, err := c.do(ctx, "s3", c.Region, http.MethodPut, c.s3URL(bucket, key), h, body)
+	_, _, err := c.s3do(ctx, http.MethodPut, bucket, key, "", h, body)
 	return err
 }
 
@@ -174,7 +197,7 @@ func (c *Client) PutObjectWith(ctx context.Context, bucket, key, contentType str
 	if contentType != "" {
 		h.Set("Content-Type", contentType)
 	}
-	_, _, err := c.do(ctx, "s3", c.Region, http.MethodPut, c.s3URL(bucket, key), h, body)
+	_, _, err := c.s3do(ctx, http.MethodPut, bucket, key, "", h, body)
 	if o.IfAbsent && (isStatus(err, http.StatusPreconditionFailed) || IsCode(err, "PreconditionFailed")) {
 		return fmt.Errorf("%w: s3://%s/%s", ErrExists, bucket, key)
 	}
@@ -190,8 +213,7 @@ func (c *Client) ListObjects(ctx context.Context, bucket, prefix string) ([]stri
 		if token != "" {
 			q += "&continuation-token=" + escape(token, false)
 		}
-		u := strings.TrimSuffix(c.s3URL(bucket, ""), "/") + "/?" + q
-		_, b, err := c.do(ctx, "s3", c.Region, http.MethodGet, u, http.Header{}, nil)
+		_, b, err := c.s3do(ctx, http.MethodGet, bucket, "", "?"+q, http.Header{}, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -218,7 +240,7 @@ func (c *Client) ListObjects(ctx context.Context, bucket, prefix string) ([]stri
 
 // DeleteObject removes an object.
 func (c *Client) DeleteObject(ctx context.Context, bucket, key string) error {
-	_, _, err := c.do(ctx, "s3", c.Region, http.MethodDelete, c.s3URL(bucket, key), http.Header{}, nil)
+	_, _, err := c.s3do(ctx, http.MethodDelete, bucket, key, "", http.Header{}, nil)
 	return err
 }
 
@@ -449,8 +471,10 @@ func (c *Client) SendEmail(ctx context.Context, e Email) (string, error) {
 // ---------------------------------------------------------------- KMS ML-DSA and Lambda (Stage 4)
 
 // KMSSign signs msg with a KMS key: for ML-DSA, messageType EXTERNAL_MU (a
-// 64-byte mu) or RAW, and algorithm ML_DSA_SHAKE_256.
+// 64-byte mu) or RAW, and algorithm ML_DSA_SHAKE_256. A key named by an ARN
+// in another region is called there.
 func (c *Client) KMSSign(ctx context.Context, keyID string, msg []byte, messageType, algorithm string) ([]byte, error) {
+	c = c.In(ARNRegion(keyID))
 	var out struct{ Signature []byte }
 	err := c.jsonCall(ctx, "kms", "1.1", "TrentService.Sign", map[string]any{
 		"KeyId": keyID, "Message": msg, "MessageType": messageType, "SigningAlgorithm": algorithm,
@@ -461,8 +485,12 @@ func (c *Client) KMSSign(ctx context.Context, keyID string, msg []byte, messageT
 	return out.Signature, err
 }
 
-// KMSPublicKey returns a key's public half (DER SubjectPublicKeyInfo) and spec.
+// KMSPublicKey returns a key's public half (DER SubjectPublicKeyInfo) and
+// spec. A key named by an ARN in another region is read there (Stage 5: each
+// stack publishes both stacks' export keys, and the EU stack verifies the
+// US stack's deny list).
 func (c *Client) KMSPublicKey(ctx context.Context, keyID string) ([]byte, string, error) {
+	c = c.In(ARNRegion(keyID))
 	var out struct {
 		PublicKey []byte
 		KeySpec   string
@@ -489,4 +517,15 @@ func (c *Client) Invoke(ctx context.Context, function string, payload []byte) ([
 		return nil, fmt.Errorf("awsapi: lambda %s: %s: %s", function, fe, b)
 	}
 	return b, nil
+}
+
+// BedrockInvoke calls Amazon Bedrock's InvokeModel with a JSON body (Stage
+// 5: the extraction agent in the EU stack, through a geographic inference
+// profile that keeps processing within the EU). modelID is the model or
+// inference profile ID, such as eu.anthropic.claude-....
+func (c *Client) BedrockInvoke(ctx context.Context, modelID string, body []byte) ([]byte, error) {
+	u := c.endpoint("bedrock-runtime", c.Region) + "/model/" + url.PathEscape(modelID) + "/invoke"
+	hdr := http.Header{"Content-Type": {"application/json"}, "Accept": {"application/json"}}
+	_, b, err := c.do(ctx, "bedrock", c.Region, http.MethodPost, u, hdr, body)
+	return b, err
 }

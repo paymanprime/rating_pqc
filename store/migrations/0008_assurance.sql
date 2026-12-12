@@ -400,6 +400,15 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $$
   --    schema, takes in whatever is added later.
   SELECT 'publication not limited to named tables', pubname::text FROM pg_publication p
    WHERE p.puballtables OR EXISTS (SELECT 1 FROM pg_publication_namespace pn WHERE pn.pnpubid = p.oid)
+  UNION ALL
+  -- 6. The replication role, the only one that crosses between the stacks'
+  --    networks, may read nothing but the shared tables.
+  SELECT 'replication role can read ' || n.nspname || '.' || c.relname, 'pqr_replication'
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+   WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pqr_replication')
+     AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+     AND n.nspname NOT IN ('obs', 'directory', 'pg_catalog', 'information_schema') AND n.nspname !~ '^pg_toast'
+     AND has_table_privilege('pqr_replication', c.oid, 'SELECT')
 $$;
 GRANT EXECUTE ON FUNCTION residency.violations() TO pqr_app;
 
