@@ -12,6 +12,7 @@ import (
 	"github.com/paymanprime/rating_pqc/export"
 	"github.com/paymanprime/rating_pqc/export/manifest"
 	"github.com/paymanprime/rating_pqc/export/sign"
+	"github.com/paymanprime/rating_pqc/web/api"
 	"github.com/paymanprime/rating_pqc/web/app"
 )
 
@@ -99,4 +100,14 @@ func (a *App) ExportJobs() *export.Jobs {
 		j.Signers = []manifest.ContextSigner{export.LambdaSigner{C: a.AWS, Function: f}}
 	}
 	return j
+}
+
+// API is the REST API (Stage 4): the same operations as the application,
+// with packs read from the reports bucket.
+func (a *App) API() *api.Server {
+	s := &api.Server{DB: a.Deps.DB, Bank: evidence.Default(), Log: a.Log}
+	if a.Deps.Reports != nil {
+		s.Packs = a.Deps.Reports.Get
+	}
+	return s
 }

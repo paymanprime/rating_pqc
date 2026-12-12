@@ -13,6 +13,7 @@ import (
 
 	"github.com/paymanprime/rating_pqc/internal/jobq"
 	"github.com/paymanprime/rating_pqc/score"
+	"github.com/paymanprime/rating_pqc/webhook"
 )
 
 // Result is one stored rating.
@@ -50,9 +51,10 @@ func Rate(ctx context.Context, tx *sql.Tx, d *Deps, tenant, supplier string, asO
 		return nil, err
 	}
 	res := &Result{Rating: r, Placement: pl}
-	var prev sql.NullString
-	err = tx.QueryRowContext(ctx, `SELECT triage_class FROM pqr.rating WHERE tenant_id = $1 AND supplier_id = $2 ORDER BY computed_at DESC, id DESC LIMIT 1`,
-		tenant, supplier).Scan(&prev)
+	var prev, prevBand sql.NullString
+	var prevScore sql.NullFloat64
+	err = tx.QueryRowContext(ctx, `SELECT triage_class, band, score::float8 FROM pqr.rating WHERE tenant_id = $1 AND supplier_id = $2
+		ORDER BY computed_at DESC, id DESC LIMIT 1`, tenant, supplier).Scan(&prev, &prevBand, &prevScore)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
@@ -92,8 +94,57 @@ func Rate(ctx context.Context, tx *sql.Tx, d *Deps, tenant, supplier string, asO
 			return nil, err
 		}
 	}
+	// Webhooks: a new band or a score that moved by a tenth or more; a new
+	// triage class. The first rating is a change from nothing.
+	now := time.Now()
+	if !prevBand.Valid || prevBand.String != r.Band || math.Abs(prevScore.Float64-r.Score) >= 0.1 {
+		ev := RatingEvent{Supplier: supplier, Rating: res.ID, Band: r.Band, Score: round1(r.Score), Lo: round1(r.Lo), Hi: round1(r.Hi),
+			Coverage: math.Round(r.Coverage*1000) / 1000, Method: r.Method, Profile: r.Profile, AsOf: in.Snapshot.AsOf}
+		if prevBand.Valid {
+			ev.PreviousBand, ev.PreviousScore = prevBand.String, ptr(round1(prevScore.Float64))
+		}
+		if err := webhook.Publish(ctx, tx, tenant, webhook.RatingChanged, ev, now); err != nil {
+			return nil, err
+		}
+	}
+	if !prev.Valid || prev.String != pl.Class {
+		ev := TriageEvent{Supplier: supplier, Rating: res.ID, Class: pl.Class, Previous: prev.String, Reason: pl.Reason, Priority: pl.Priority}
+		if err := webhook.Publish(ctx, tx, tenant, webhook.TriageChanged, ev, now); err != nil {
+			return nil, err
+		}
+	}
 	return res, nil
 }
+
+// RatingEvent is rating.changed's data.
+type RatingEvent struct {
+	Supplier      string    `json:"supplier"`
+	Rating        string    `json:"rating"`
+	Band          string    `json:"band"`
+	Score         float64   `json:"score"`
+	Lo            float64   `json:"lo"`
+	Hi            float64   `json:"hi"`
+	Coverage      float64   `json:"coverage"`
+	Method        string    `json:"method"`
+	Profile       string    `json:"profile"`
+	AsOf          time.Time `json:"as_of"`
+	PreviousBand  string    `json:"previous_band,omitempty"`
+	PreviousScore *float64  `json:"previous_score,omitempty"`
+}
+
+// TriageEvent is triage.changed's data.
+type TriageEvent struct {
+	Supplier string  `json:"supplier"`
+	Rating   string  `json:"rating"`
+	Class    string  `json:"class"`
+	Previous string  `json:"previous,omitempty"`
+	Reason   string  `json:"reason"`
+	Priority float64 `json:"priority"`
+}
+
+func round1(x float64) float64 { return math.Round(x*10) / 10 }
+
+func ptr[T any](v T) *T { return &v }
 
 // Recompute scores a stored rating's snapshot again under the profile and
 // method it names, and reports whether the bits match (U-13 in production).

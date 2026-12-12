@@ -42,6 +42,14 @@ func (w *world) fill(pattern string) []string {
 	sort.Strings(ids)
 	ids = append(ids, "00000000-0000-4000-8000-000000000000", "not-a-uuid")
 	expand("id", ids)
+	var kids []string
+	for _, v := range w.ids {
+		if len(v) == 24 {
+			kids = append(kids, v)
+		}
+	}
+	sort.Strings(kids)
+	expand("kid", append(kids, "c3c3c3c3c3c3c3c3c3c3c3c3", "not-a-key"))
 	expand("qid", []string{"L1", "T3", "A5", "X1", "ZZ9"})
 	expand("n", []string{"1", "3"})
 	var toks []string
@@ -122,7 +130,8 @@ func (w *world) form(group string, own bool) url.Values {
 		"reason": "a reason", "years": "3", "email": "new@example.com", "zone": "Europe/London", "date": "2030-01-02", "role": "analyst",
 		"name": "New Person", "profile": "cnsa-aligned", "z": "6", "from": "Sender", "body": "an answer", "dated": "2026-11-01",
 		"signed_by": "CISO", "filename": "doc.pdf", "type": "application/pdf", "rubric": "1", "grade": "1", "passage": "p1 l2",
-		"resolution": "claim upheld", "prefill": "confirm", "as_of": "2026-12-01", "fix_by": "2027-06-30", "notice": "30",
+		"resolution": "claim upheld", "prefill": "confirm", "as_of": "2026-12-01", "fix_by": "2027-06-30", "notice": "30", "days": "90", "scope": "write",
+		"url": "https://hooks.new-pqr-test.com/in", "event_rating_changed": "on",
 	} {
 		v.Set(k, x)
 	}
@@ -155,6 +164,9 @@ func (w *world) digest(group string) string {
 		  CASE WHEN c.supplier_id = $2::uuid THEN NULL ELSE c.submitted_at END)::text FROM pqr.campaign c WHERE tenant_id IS DISTINCT FROM $1::uuid
 		UNION ALL SELECT 'ci' || row(x.*)::text FROM pqr.campaign_item x WHERE tenant_id IS DISTINCT FROM $1::uuid
 		UNION ALL SELECT 'r' || row(r.id, r.score)::text FROM pqr.rating r WHERE tenant_id IS DISTINCT FROM $1::uuid
+		UNION ALL SELECT 'ak' || row(k.id, k.name, k.revoked_at, k.expires_at)::text FROM pqr.api_key k WHERE tenant_id IS DISTINCT FROM $1::uuid
+		UNION ALL SELECT 'wh' || row(h.id, h.url, h.events, h.secret, h.disabled_at)::text FROM pqr.webhook h WHERE tenant_id IS DISTINCT FROM $1::uuid
+		UNION ALL SELECT 'xp' || row(x.id, x.state)::text FROM pqr.export x WHERE tenant_id IS DISTINCT FROM $1::uuid
 		UNION ALL SELECT 'a' || row(a.*)::text FROM pqr.artefact a WHERE supplier_id IS DISTINCT FROM $2::uuid
 		UNION ALL SELECT 'an' || row(a.*)::text FROM pqr.answer a WHERE supplier_id IS DISTINCT FROM $2::uuid
 		UNION ALL SELECT 'g' || row(g.*)::text FROM pqr.release_grant g WHERE supplier_id IS DISTINCT FROM $2::uuid

@@ -16,7 +16,9 @@ import (
 	"github.com/paymanprime/rating_pqc/monitor"
 	"github.com/paymanprime/rating_pqc/probe/record"
 	"github.com/paymanprime/rating_pqc/report"
+	"github.com/paymanprime/rating_pqc/store"
 	"github.com/paymanprime/rating_pqc/tenancy"
+	"github.com/paymanprime/rating_pqc/webhook"
 )
 
 // Start is when a dispute's clocks start: at once within business hours
@@ -215,6 +217,7 @@ const (
 	KindRemeasure = "dispute_remeasure" // after acknowledgement of an observation
 	KindNotice    = "dispute_notice"    // after a correction: re-score and tell the buyers
 	KindLate      = "dispute_late"      // hourly: clocks that ran out
+	KindWebhook   = "dispute_webhook"   // dispute.updated to the buyers' systems
 )
 
 // Args name a dispute.
@@ -262,6 +265,47 @@ func (j *Jobs) Register(q *jobq.Queue) {
 	q.Kinds[KindRemeasure] = jobq.Kind{Handler: j.remeasure, Timeout: 2 * time.Minute, MaxAttempts: 20}
 	q.Kinds[KindNotice] = jobq.Kind{Handler: j.notice, Timeout: 5 * time.Minute}
 	q.Kinds[KindLate] = jobq.Kind{Handler: j.late, Timeout: 2 * time.Minute}
+	q.Kinds[KindWebhook] = jobq.Kind{Handler: j.webhook, Timeout: time.Minute}
+}
+
+// Updated queues dispute.updated for a dispute's new state, for every buyer
+// with the supplier on its list.
+func Updated(ctx context.Context, q store.Querier, dispute, state string) error {
+	_, err := jobq.Insert(ctx, q, KindWebhook, dispute+":"+state, Args{dispute}, time.Time{})
+	return err
+}
+
+// UpdatedEvent is dispute.updated's data: what every buyer with the
+// supplier on its list may see of the dispute.
+type UpdatedEvent struct {
+	Dispute  string `json:"dispute"`
+	Supplier string `json:"supplier"`
+	Subject  string `json:"subject"`
+	State    string `json:"state"`
+	Finding  string `json:"finding"`
+	Endpoint string `json:"endpoint,omitempty"`
+	Outcome  string `json:"outcome,omitempty"`
+	URL      string `json:"url"`
+}
+
+func (j *Jobs) webhook(ctx context.Context, _ *sql.Tx, job jobq.Job) error {
+	id, err := args(job)
+	if err != nil {
+		return err
+	}
+	return tenancy.Tx(ctx, j.DB, tenancy.ServicePrincipal, func(tx *sql.Tx) error {
+		var e UpdatedEvent
+		err := tx.QueryRowContext(ctx, `SELECT id::text, supplier_id::text, subject, state, finding, coalesce(endpoint, ''), coalesce(outcome, '')
+			FROM pqr.dispute WHERE id = $1`, id).Scan(&e.Dispute, &e.Supplier, &e.Subject, &e.State, &e.Finding, &e.Endpoint, &e.Outcome)
+		if errors.Is(err, sql.ErrNoRows) {
+			return jobq.Permanent(fmt.Errorf("dispute %s: not found", id))
+		}
+		if err != nil {
+			return err
+		}
+		e.URL = strings.TrimSuffix(j.BaseURL, "/") + "/app/suppliers/" + e.Supplier
+		return webhook.PublishSupplier(ctx, tx, e.Supplier, webhook.DisputeUpdated, e, j.now())
+	})
 }
 
 // Schedule queues this hour's lateness check.
@@ -417,7 +461,10 @@ func (j *Jobs) remeasure(ctx context.Context, _ *sql.Tx, job jobq.Job) error {
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO pqr.dispute_log (dispute_id, supplier_id, actor, state, note) VALUES ($1, $2, 'system', 'remeasured', $3)`,
 			id, supplier, fmt.Sprintf("re-measured from %d region(s)%s", len(rm.Measurements), map[bool]string{true: "; " + rm.Note, false: ""}[rm.Note != ""]))
-		return err
+		if err != nil {
+			return err
+		}
+		return Updated(ctx, tx, id, "remeasured")
 	})
 	if err != nil {
 		return err

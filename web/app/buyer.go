@@ -11,10 +11,11 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/lib/pq"
 
-	"github.com/paymanprime/rating_pqc/discovery/normalise"
+	"github.com/paymanprime/rating_pqc/buyer"
 	"github.com/paymanprime/rating_pqc/evidence"
 	"github.com/paymanprime/rating_pqc/internal/jobq"
 	"github.com/paymanprime/rating_pqc/report"
@@ -105,12 +106,6 @@ func (s *Server) importTemplate(c *Call) error {
 // supplier (evidence.Deps handles it).
 const KindDiscoverSupplier = evidence.KindDiscoverSupplier
 
-type importResult struct {
-	Rows     []evidence.Row
-	Problems []evidence.Problem
-	New      int
-}
-
 func (s *Server) importSuppliers(c *Call) error {
 	f, _, err := c.R.FormFile("file")
 	if err != nil {
@@ -121,45 +116,28 @@ func (s *Server) importSuppliers(c *Call) error {
 	if err != nil {
 		return err
 	}
-	rows, problems, err := evidence.ParseImport(data, normalise.PSL)
-	if err != nil {
-		return Bad("%s", err.Error())
-	}
-	res := importResult{Rows: rows, Problems: problems}
+	var res *buyer.ImportResult
 	err = c.Tx(func(tx *sql.Tx) error {
-		for _, r := range rows {
-			var sid string
-			if err := tx.QueryRow(`SELECT pqr.supplier_ensure($1, $2)::text`, r.Domain, r.Name).Scan(&sid); err != nil {
-				return err
-			}
-			var inserted bool
-			if err := tx.QueryRow(`INSERT INTO pqr.tenant_supplier (tenant_id, supplier_id, tier, label, service_kind) VALUES ($1, $2, $3, $4, $5)
-				ON CONFLICT (tenant_id, supplier_id) DO UPDATE SET tier = EXCLUDED.tier, label = EXCLUDED.label, service_kind = EXCLUDED.service_kind
-				RETURNING xmax = 0`, c.P.Tenant, sid, r.Tier, r.Name, r.Kind).Scan(&inserted); err != nil {
-				return err
-			}
-			if inserted {
-				res.New++
-			}
-			for _, d := range r.Declared {
-				if _, err := tx.Exec(`INSERT INTO pqr.endpoint (supplier_id, tenant_id, host, port, protocol, role, source, attribution)
-					VALUES ($1, $2, $3, $4, $5, $6, 'buyer', 'declared') ON CONFLICT DO NOTHING`,
-					sid, c.P.Tenant, d.Host, d.Port, d.Protocol, d.Role); err != nil {
-					return err
-				}
-			}
-			if _, err := jobq.Insert(c.R.Context(), tx, KindDiscoverSupplier, c.P.Tenant+":"+sid+":"+s.now().UTC().Format("2006-01-02"),
-				evidence.DiscoverArgs{Tenant: c.P.Tenant, Supplier: sid}, time.Time{}); err != nil {
-				return err
-			}
-		}
-		return tenancy.Audit(c.R.Context(), tx, c.P, "suppliers.import", fmt.Sprintf("%d suppliers", len(rows)),
-			fmt.Sprintf("%d new, %d refused lines", res.New, len(problems)))
+		var err error
+		res, err = buyer.ImportSuppliers(c.R.Context(), tx, c.P, data, s.now())
+		return err
 	})
 	if err != nil {
-		return err
+		return fromBuyer(err)
 	}
 	return c.render("import_result", "Import", res)
+}
+
+// fromBuyer turns the shared operations' errors into the application's.
+func fromBuyer(err error) error {
+	var ue *buyer.UserError
+	switch {
+	case errors.As(err, &ue):
+		return Bad("%s", ue.Msg)
+	case errors.Is(err, buyer.ErrNotFound):
+		return ErrNotFound
+	}
+	return err
 }
 
 // ---------------------------------------------------------------- the supplier file
@@ -457,32 +435,13 @@ func (s *Server) supplierRemove(c *Call) error {
 
 func (s *Server) endpointDeclare(c *Call) error {
 	id := c.R.PathValue("id")
-	rows, problems, err := evidence.ParseImport([]byte("domain,tier,endpoints\nplaceholder.com,4,"+strings.ReplaceAll(c.R.PostFormValue("endpoint"), ",", " ")+"\n"), normalise.PSL)
-	if err != nil || len(problems) > 0 || len(rows) != 1 || len(rows[0].Declared) == 0 {
-		why := "Give the endpoint as host, host:port or host:port/protocol."
-		if len(problems) > 0 {
-			why = problems[0].Reason
-		}
-		return Bad("%s", why)
-	}
-	err = c.Tx(func(tx *sql.Tx) error {
-		for _, d := range rows[0].Declared {
-			if _, err := tx.Exec(`INSERT INTO pqr.endpoint (supplier_id, tenant_id, host, port, protocol, role, source, attribution)
-				VALUES ($1, $2, $3, $4, $5, $6, 'buyer', 'declared') ON CONFLICT DO NOTHING`, id, c.P.Tenant, d.Host, d.Port, d.Protocol, d.Role); err != nil {
-				var pe *pq.Error
-				if errors.As(err, &pe) && (pe.Code == "42501" || pe.Code == "23503") {
-					return ErrNotFound
-				}
-				return err
-			}
-			if err := tenancy.Audit(c.R.Context(), tx, c.P, "endpoint.declare", "supplier:"+id, fmt.Sprintf("%s:%d/%s", d.Host, d.Port, d.Protocol)); err != nil {
-				return err
-			}
-		}
-		return nil
+	err := c.Tx(func(tx *sql.Tx) error {
+		specs := strings.FieldsFunc(c.R.PostFormValue("endpoint"), func(r rune) bool { return r == ',' || r == ';' || unicode.IsSpace(r) })
+		_, err := buyer.DeclareEndpoints(c.R.Context(), tx, c.P, id, specs)
+		return err
 	})
 	if err != nil {
-		return err
+		return fromBuyer(err)
 	}
 	return c.redirect("/app/suppliers/"+id, "Endpoint declared. It is measured from the next daily run.")
 }
@@ -678,8 +637,7 @@ type campaignsPage struct {
 }
 
 // TimeZones offered for a recipient; any IANA name is accepted.
-var TimeZones = []string{"America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles", "Europe/London",
-	"Europe/Berlin", "Europe/Paris", "Asia/Kolkata", "Asia/Singapore", "Asia/Tokyo", "Australia/Sydney", "UTC"}
+var TimeZones = buyer.TimeZones
 
 func (s *Server) campaigns(c *Call) error {
 	p := campaignsPage{Today: s.now().Format("2006-01-02"), Zones: TimeZones}
@@ -722,63 +680,21 @@ func (s *Server) campaigns(c *Call) error {
 	return c.render("campaigns", "Campaigns", p)
 }
 
-// SendTime is 09:00 on day in the recipient's time zone (Stage 3 plan,
-// "January's dates").
-func SendTime(day, zone string) (time.Time, error) {
-	loc, err := time.LoadLocation(zone)
-	if err != nil {
-		return time.Time{}, fmt.Errorf("unknown time zone %q", zone)
-	}
-	d, err := time.ParseInLocation("2006-01-02", day, loc)
-	if err != nil {
-		return time.Time{}, errors.New("the date should look like 2027-01-19")
-	}
-	// 09:00 on the wall clock, also on a day the clocks change.
-	return time.Date(d.Year(), d.Month(), d.Day(), 9, 0, 0, 0, loc), nil
-}
+// SendTime is 09:00 on day in the recipient's time zone.
+var SendTime = buyer.SendTime
 
 func (s *Server) campaignCreate(c *Call) error {
 	sup := c.R.PostFormValue("supplier")
-	email := strings.ToLower(strings.TrimSpace(c.R.PostFormValue("email")))
 	if !uuidLike(sup) {
 		return Bad("Choose a supplier.")
 	}
-	if len(email) > 254 || !strings.Contains(email, "@") || strings.ContainsAny(email, " \r\n<>,;") {
-		return Bad("Give the supplier contact's email address.")
-	}
-	sendAt, err := SendTime(c.R.PostFormValue("date"), c.R.PostFormValue("zone"))
-	if err != nil {
-		return Bad("%s", err.Error())
-	}
-	if sendAt.Before(s.now().Add(-time.Minute)) {
-		return Bad("09:00 on that day has passed in the recipient's time zone. Choose a later day.")
-	}
-	var id string
-	err = c.Tx(func(tx *sql.Tx) error {
-		var tier int
-		var kind, from string
-		if err := tx.QueryRow(`SELECT ts.tier, ts.service_kind, coalesce(NULLIF(t.campaign_from, ''), t.name) FROM pqr.tenant_supplier ts
-			JOIN pqr.tenant t ON t.id = ts.tenant_id WHERE ts.tenant_id = $1 AND ts.supplier_id = $2`, c.P.Tenant, sup).Scan(&tier, &kind, &from); err != nil {
-			return err
-		}
-		var contact string
-		if err := tx.QueryRow(`SELECT pqr.supplier_contact_ensure($1, $2)::text`, sup, email).Scan(&contact); err != nil {
-			return err
-		}
-		if err := tx.QueryRow(`INSERT INTO pqr.campaign (tenant_id, supplier_id, tier, from_name, contact_email, contact_user, time_zone, send_at, due_at, created_by)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id::text`,
-			c.P.Tenant, sup, tier, from, email, contact, c.R.PostFormValue("zone"), sendAt, sendAt.Add(30*24*time.Hour), c.P.User).Scan(&id); err != nil {
-			return err
-		}
-		for _, q := range s.Bank.Asked(tier, kind) {
-			if _, err := tx.Exec(`INSERT INTO pqr.campaign_item VALUES ($1, $2, $3, $4)`, id, c.P.Tenant, sup, q.ID); err != nil {
-				return err
-			}
-		}
-		return tenancy.Audit(c.R.Context(), tx, c.P, "campaign.create", "campaign:"+id, fmt.Sprintf("to %s, tier %d, sends %s", email, tier, sendAt.UTC().Format(time.RFC3339)))
+	err := c.Tx(func(tx *sql.Tx) error {
+		_, _, err := buyer.CreateCampaign(c.R.Context(), tx, c.P, s.Bank, buyer.Campaign{Supplier: sup, Email: c.R.PostFormValue("email"),
+			Zone: c.R.PostFormValue("zone"), Day: c.R.PostFormValue("date")}, s.now())
+		return err
 	})
 	if err != nil {
-		return err
+		return fromBuyer(err)
 	}
 	return c.redirect("/app/campaigns", "Scheduled for 09:00 on "+c.R.PostFormValue("date")+" in the recipient's time zone.")
 }

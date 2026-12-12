@@ -15,6 +15,7 @@ import (
 	"github.com/paymanprime/rating_pqc/ratings"
 	"github.com/paymanprime/rating_pqc/verify/e3"
 	"github.com/paymanprime/rating_pqc/verify/e4"
+	"github.com/paymanprime/rating_pqc/webhook"
 )
 
 // stage4 registers Stage 4's jobs (verified evidence, R2) and returns their
@@ -40,6 +41,7 @@ func stage4(app *appenv.App, q *jobq.Queue, mail e4.Mailer, log *slog.Logger) []
 	}
 	dj.Register(q)
 	app.ExportJobs().Register(q)
+	(&webhook.Sender{DB: d.DB, Log: log}).Register(q)
 	// The extraction agent's jobs are not registered here: cmd/agent runs
 	// them in its own task, whose only route out is to the model API.
 	return []func(context.Context) error{rc.Schedule, vj.Schedule, dj.Schedule}

@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/paymanprime/rating_pqc/buyer"
 	"github.com/paymanprime/rating_pqc/export"
 	"github.com/paymanprime/rating_pqc/export/pack"
 	"github.com/paymanprime/rating_pqc/ratings"
-	"github.com/paymanprime/rating_pqc/tenancy"
 )
 
 // Exports is the regulator-pack side (Stage 4 plan, "Outputs for buyers").
@@ -21,12 +21,6 @@ type Exports struct {
 	Get  func(ctx context.Context, key string) ([]byte, error) // the reports bucket
 	Keys func(ctx context.Context) ([]byte, error)             // the published keys file
 }
-
-// Limits on asking for packs: a pack takes minutes of rendering.
-const (
-	maxQueuedExports = 2
-	maxExportsPerDay = 20
-)
 
 func (s *Server) exportRoutes() []Route {
 	return []Route{
@@ -82,34 +76,15 @@ func (s *Server) exports(c *Call) error {
 
 func (s *Server) exportCreate(c *Call) error {
 	asOf, err := time.Parse("2006-01-02", c.R.PostFormValue("as_of"))
-	today := s.now().UTC().Truncate(24 * time.Hour)
-	if err != nil || asOf.After(today) || asOf.Before(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)) {
+	if err != nil {
 		return Bad("Choose a date from 1 January 2026 to today.")
 	}
-	var id string
 	err = c.Tx(func(tx *sql.Tx) error {
-		var queued, today int
-		if err := tx.QueryRow(`SELECT count(*) FILTER (WHERE state = 'queued'), count(*) FILTER (WHERE requested_at > now() - interval '1 day')
-			FROM pqr.export WHERE tenant_id = $1`, c.P.Tenant).Scan(&queued, &today); err != nil {
-			return err
-		}
-		if queued >= maxQueuedExports {
-			return Bad("%d packs are already being built. Wait for one to finish.", queued)
-		}
-		if today >= maxExportsPerDay {
-			return Bad("Your organisation has asked for %d packs in the last day, the most we build. Try again tomorrow.", today)
-		}
-		if err := tx.QueryRow(`INSERT INTO pqr.export (tenant_id, as_of, requested_by) VALUES ($1, $2, $3) RETURNING id::text`,
-			c.P.Tenant, asOf, c.P.User).Scan(&id); err != nil {
-			return err
-		}
-		if err := export.Enqueue(c.R.Context(), tx, c.P.Tenant, id); err != nil {
-			return err
-		}
-		return tenancy.Audit(c.R.Context(), tx, c.P, "export.create", "export:"+id, "as of "+asOf.Format("2006-01-02"))
+		_, err := buyer.RequestExport(c.R.Context(), tx, c.P, asOf, s.now())
+		return err
 	})
 	if err != nil {
-		return err
+		return fromBuyer(err)
 	}
 	return c.redirect("/app/exports", "The pack is being built. It usually takes a few minutes.")
 }

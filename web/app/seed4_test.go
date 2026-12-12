@@ -79,6 +79,33 @@ func seedStage4(w *world, x func(string, ...any), id func(string) string, see fu
 	see(w.ids["xB"], gB)
 	see("ALPHA-PACK-BYTES", gA)
 	see("BETA-PACK-BYTES", gB)
+
+	// API keys, webhooks and deliveries: each buyer's own.
+	w.ids["kA"], w.ids["kB"] = "d1e2f3a4b5c6d7e8f9a0b1c2", "e1f2a3b4c5d6e7f8a9b0c1d2"
+	x(`INSERT INTO pqr.api_key (id, tenant_id, name, scopes, secret_sha256, created_by) VALUES
+		($1, $2, 'ALPHA-KEY-NAME', '{read}', decode(repeat('11', 32), 'hex'), $3), ($4, $5, 'BETA-KEY-NAME', '{write}', decode(repeat('22', 32), 'hex'), $6)`,
+		w.ids["kA"], TA, w.ids["uAo"], w.ids["kB"], TB, w.ids["uBo"])
+	see(w.ids["kA"], gA)
+	see(w.ids["kB"], gB)
+	see("ALPHA-KEY-NAME", gA)
+	see("BETA-KEY-NAME", gB)
+	x(`INSERT INTO pqr.webhook (id, tenant_id, url, events, secret, created_by) VALUES
+		($1, $2, 'https://hooks.alpha-hook-pqr.com/in', '{rating.changed}', decode(repeat('33', 32), 'hex'), $3),
+		($4, $5, 'https://hooks.beta-hook-pqr.com/in', '{dispute.updated}', decode(repeat('44', 32), 'hex'), $6)`,
+		id("whA"), TA, w.ids["uAo"], id("whB"), TB, w.ids["uBo"])
+	see(w.ids["whA"], gA)
+	see(w.ids["whB"], gB)
+	see("alpha-hook-pqr.com", gA)
+	see("beta-hook-pqr.com", gB)
+	x(`INSERT INTO pqr.webhook_delivery (id, webhook_id, tenant_id, event, body, attempts, last_error) VALUES
+		('dlv_ALPHA-DELIVERY', $1, $2, 'rating.changed', '{}', 2, 'ALPHA-DELIVERY-ERROR'), ('dlv_BETA-DELIVERY', $3, $4, 'dispute.updated', '{}', 1, 'BETA-DELIVERY-ERROR')`,
+		w.ids["whA"], TA, w.ids["whB"], TB)
+	for _, m := range []string{"dlv_ALPHA-DELIVERY", "ALPHA-DELIVERY-ERROR"} {
+		see(m, gA)
+	}
+	for _, m := range []string{"dlv_BETA-DELIVERY", "BETA-DELIVERY-ERROR"} {
+		see(m, gB)
+	}
 }
 
 // stage4Server gives the seeded server its Stage 4 parts.

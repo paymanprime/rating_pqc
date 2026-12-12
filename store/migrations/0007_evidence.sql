@@ -503,10 +503,15 @@ CREATE POLICY er_write ON endpoint_role FOR ALL TO pqr_app USING (tenant_id = cu
 
 -- API keys and webhooks: the tenant's owners manage them. The service reads
 -- keys and secrets only through the functions below.
-CREATE POLICY ak_owner ON api_key FOR ALL TO pqr_app USING (tenant_id = cur_tenant() AND is_owner())
-  WITH CHECK (tenant_id = cur_tenant() AND is_owner() AND created_by = cur_user());
-CREATE POLICY wh_owner ON webhook FOR ALL TO pqr_app USING (tenant_id = cur_tenant() AND is_owner())
-  WITH CHECK (tenant_id = cur_tenant() AND is_owner() AND created_by = cur_user());
+-- Any of the tenant's owners may revoke or rotate what another made.
+CREATE POLICY ak_owner ON api_key FOR SELECT TO pqr_app USING (tenant_id = cur_tenant() AND is_owner());
+CREATE POLICY ak_make ON api_key FOR INSERT TO pqr_app WITH CHECK (tenant_id = cur_tenant() AND is_owner() AND created_by = cur_user());
+CREATE POLICY ak_change ON api_key FOR UPDATE TO pqr_app USING (tenant_id = cur_tenant() AND is_owner())
+  WITH CHECK (tenant_id = cur_tenant() AND is_owner());
+CREATE POLICY wh_owner ON webhook FOR SELECT TO pqr_app USING (tenant_id = cur_tenant() AND is_owner());
+CREATE POLICY wh_make ON webhook FOR INSERT TO pqr_app WITH CHECK (tenant_id = cur_tenant() AND is_owner() AND created_by = cur_user());
+CREATE POLICY wh_change ON webhook FOR UPDATE TO pqr_app USING (tenant_id = cur_tenant() AND is_owner())
+  WITH CHECK (tenant_id = cur_tenant() AND is_owner());
 CREATE POLICY wh_service ON webhook FOR SELECT TO pqr_app USING (is_service());
 CREATE POLICY wh_system ON webhook FOR SELECT TO pqr_app USING (tenant_id = cur_tenant() AND cur_role() = 'system');
 CREATE POLICY wd_owner ON webhook_delivery FOR SELECT TO pqr_app USING (tenant_id = cur_tenant() AND is_owner());
@@ -550,7 +555,7 @@ GRANT SELECT, INSERT, UPDATE ON challenge, handshake_evidence, verification, cmv
   agent_proposal, correction, webhook_delivery, export, sso_connection, tenant_domain TO pqr_app;
 GRANT SELECT, INSERT, UPDATE ON dispute, dispute_log, v3_pair TO pqr_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON endpoint_role, passkey TO pqr_app;
-GRANT SELECT, INSERT, UPDATE (name, revoked_at, last_used_at) ON api_key TO pqr_app;
+GRANT SELECT, INSERT, UPDATE (name, revoked_at, last_used_at, expires_at) ON api_key TO pqr_app;
 GRANT SELECT (id, tenant_id, url, events, rotated_at, created_by, created_at, disabled_at), INSERT,
   UPDATE (url, events, secret, old_secret, rotated_at, disabled_at) ON webhook TO pqr_app;
 GRANT SELECT ON v3_grade TO pqr_app;
@@ -624,10 +629,15 @@ BEGIN
 END $$;
 
 -- An API key by its identifier, for authorisation (the API, as the service).
+-- A key acts as the person who made it, so it stops when they leave.
 CREATE FUNCTION api_key_lookup(p_id text)
-RETURNS TABLE (tenant_id uuid, scopes text[], secret_sha256 bytea, expires_at timestamptz, revoked_at timestamptz)
+RETURNS TABLE (tenant_id uuid, scopes text[], secret_sha256 bytea, expires_at timestamptz, revoked_at timestamptz,
+  created_by uuid, creator_ok boolean)
   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pqr, pg_catalog AS $$
-  SELECT k.tenant_id, k.scopes, k.secret_sha256, k.expires_at, k.revoked_at FROM api_key k WHERE is_service() AND k.id = p_id $$;
+  SELECT k.tenant_id, k.scopes, k.secret_sha256, k.expires_at, k.revoked_at, k.created_by,
+    EXISTS (SELECT 1 FROM app_user u WHERE u.id = k.created_by AND u.tenant_id = k.tenant_id AND u.removed_at IS NULL
+      AND u.role IN ('owner', 'analyst'))
+    FROM api_key k WHERE is_service() AND k.id = p_id $$;
 CREATE FUNCTION api_key_used(p_id text) RETURNS void
   LANGUAGE sql SECURITY DEFINER SET search_path = pqr, pg_catalog AS $$
   UPDATE api_key SET last_used_at = now() WHERE is_service() AND id = p_id
@@ -638,6 +648,28 @@ CREATE FUNCTION webhook_secrets(p_id uuid) RETURNS TABLE (url text, secret bytea
   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pqr, pg_catalog AS $$
   SELECT w.url, w.secret, CASE WHEN w.rotated_at > now() - interval '24 hours' THEN w.old_secret END
     FROM webhook w WHERE is_service() AND w.id = p_id AND w.disabled_at IS NULL $$;
+
+-- An owner rotates a webhook's secret: the old one keeps signing for 24
+-- hours (webhook_secrets), so receivers can move over. The application may
+-- not read secrets, so the copy is made here.
+CREATE FUNCTION webhook_rotate(p_id uuid, p_secret bytea) RETURNS boolean
+  LANGUAGE sql SECURITY DEFINER SET search_path = pqr, pg_catalog AS $$
+  UPDATE webhook SET old_secret = secret, secret = p_secret, rotated_at = now()
+   WHERE id = p_id AND tenant_id = cur_tenant() AND is_owner() AND disabled_at IS NULL AND length(p_secret) = 32
+  RETURNING true $$;
+
+-- The webhooks an event about a supplier goes to: those of every tenant
+-- with the supplier on its list (the worker, as the service). A published
+-- event goes to every webhook that asked for it.
+CREATE FUNCTION webhook_targets(p_supplier uuid, p_event text) RETURNS TABLE (webhook_id uuid, tenant_id uuid)
+  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pqr, pg_catalog AS $$
+  SELECT w.id, w.tenant_id FROM webhook w JOIN tenant_supplier ts ON ts.tenant_id = w.tenant_id
+   WHERE is_service() AND ts.supplier_id = p_supplier AND w.disabled_at IS NULL AND p_event = ANY (w.events)
+   ORDER BY w.tenant_id, w.id $$;
+CREATE FUNCTION webhook_targets_all(p_event text) RETURNS TABLE (webhook_id uuid, tenant_id uuid)
+  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pqr, pg_catalog AS $$
+  SELECT w.id, w.tenant_id FROM webhook w WHERE is_service() AND w.disabled_at IS NULL AND p_event = ANY (w.events)
+   ORDER BY w.tenant_id, w.id $$;
 
 -- Passkeys for sign-in: the credentials of the session's user, and the
 -- counter's update (the web service, as the service).
@@ -709,6 +741,7 @@ CREATE FUNCTION supplier_contact_emails(p_supplier uuid) RETURNS TABLE (email te
 DO $$ DECLARE f text; BEGIN
   FOREACH f IN ARRAY ARRAY['supplier_contact_emails(uuid)', 'challenge_issue(bytea, uuid, text, text, interval)', 'challenge_spend(bytea, text)',
       'grade_verified(uuid, boolean, boolean)', 'api_key_lookup(text)', 'api_key_used(text)', 'webhook_secrets(uuid)',
+      'webhook_targets(uuid, text)', 'webhook_targets_all(text)', 'webhook_rotate(uuid, bytea)',
       'passkey_for(bytea)', 'passkeys_of(text)', 'passkey_used(bytea, bigint, bytea)', 'webauthn_challenge_put(bytea, text, text, bytea)',
       'webauthn_challenge_take(bytea, text, bytea)', 'sso_provision(text, text, text, text[])',
       'correction_recipients(uuid)', 'released_to_buyer(uuid)', 'on_list(uuid)', 'is_owner()', 'cur_email()'] LOOP

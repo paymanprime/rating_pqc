@@ -196,7 +196,7 @@ func Bad(format string, a ...any) error {
 func (s *Server) Routes() []Route {
 	var rs []Route
 	for _, g := range [][]Route{s.signinRoutes(), s.buyerRoutes(), s.triageRoutes(), s.portalRoutes(), s.staffRoutes(),
-		s.evidenceRoutes(), s.disputeRoutes(), s.exportRoutes()} {
+		s.evidenceRoutes(), s.disputeRoutes(), s.exportRoutes(), s.apiRoutes()} {
 		rs = append(rs, g...)
 	}
 	return rs
@@ -509,7 +509,8 @@ var funcs = template.FuncMap{
 		}
 		return fmt.Sprintf("E%d", g)
 	},
-	"join": strings.Join,
+	"join":    strings.Join,
+	"replace": strings.ReplaceAll,
 	"kib": func(n int64) string {
 		if n < 1<<20 {
 			return fmt.Sprintf("%d KiB", (n+1023)>>10)

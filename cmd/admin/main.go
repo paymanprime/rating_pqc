@@ -14,6 +14,8 @@
 //	admin keys                                             print a fresh application secret (token and CSRF keys)
 //	admin tenant list|create|flag|owner ...                Stage 3's buyer organisations (internal/tools/tenants)
 //	admin ratings recompute -rating ID | -since 24h        score stored snapshots again; exit 1 unless every bit matches
+//	admin event publish ID -title T -announced T -scope S -source URL -by WHO
+//	                                                        add a dated rule to the watch feed; re-score; tell webhooks
 //	admin handcheck sheet|compare ...                      the hand-check tool (cmd/handcheck), inside the VPC
 //	admin loadtest replay|run ...                          the load-test tool (cmd/loadtest), inside the VPC
 //	admin panel candidates|run|collect|build|compare ...   Stage 2's regression panel (internal/tools/panel)
@@ -61,7 +63,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: admin migrate | flag list | flag set NAME VALUE | review list | review resolve | rerun | lab-check | status | keys | tenant ... | ratings recompute ... | v2 ... | v4 ...")
+	fmt.Fprintln(os.Stderr, "usage: admin migrate | flag list | flag set NAME VALUE | review list | review resolve | rerun | lab-check | status | keys | tenant ... | ratings recompute ... | event publish ... | v2 ... | v4 ...")
 	os.Exit(2)
 }
 
@@ -117,6 +119,9 @@ func run(cmd string, args []string) error {
 	}
 	if cmd == "ratings" {
 		return ratingsCmd(ctx, db, args)
+	}
+	if cmd == "event" {
+		return eventCmd(ctx, db, args)
 	}
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 	by := fs.String("by", "", "who is making the change")

@@ -174,6 +174,9 @@ func (s *Server) portalDisputeOpen(c *Call) error {
 	if err != nil {
 		return err
 	}
+	if err := dispute.Updated(c.R.Context(), s.DB, id, "open"); err != nil {
+		return err
+	}
 	return c.redirect("/portal/disputes/"+id, "Dispute opened. We acknowledge it within two business days.")
 }
 
@@ -291,6 +294,9 @@ func (s *Server) staffDisputeAct(c *Call) error {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if err := dispute.Updated(c.R.Context(), s.DB, id, action); err != nil {
 		return err
 	}
 	switch action {
