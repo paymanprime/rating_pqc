@@ -20,6 +20,7 @@ import (
 
 	"github.com/paymanprime/rating_pqc/evidence"
 	"github.com/paymanprime/rating_pqc/monitor"
+	"github.com/paymanprime/rating_pqc/profileadmin"
 	"github.com/paymanprime/rating_pqc/score"
 )
 
@@ -58,7 +59,9 @@ func Build(ctx context.Context, tx *sql.Tx, bank *evidence.Bank, tenant, supplie
 	if err != nil {
 		return nil, fmt.Errorf("ratings: %s is not on the list: %w", supplier, err)
 	}
-	if in.Profile, err = score.LookupProfile(profile); err != nil {
+	// A published profile, or the tenant's own custom profile in its active
+	// version (Stage 6).
+	if in.Profile, err = profileadmin.Load(ctx, tx, tenant, profile); err != nil {
 		return nil, err
 	}
 	in.Buyer = score.Buyer{Z: z}

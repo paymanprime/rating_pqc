@@ -18,6 +18,7 @@ import (
 	"github.com/paymanprime/rating_pqc/buyer"
 	"github.com/paymanprime/rating_pqc/evidence"
 	"github.com/paymanprime/rating_pqc/internal/jobq"
+	"github.com/paymanprime/rating_pqc/profileadmin"
 	"github.com/paymanprime/rating_pqc/report"
 	"github.com/paymanprime/rating_pqc/score"
 	"github.com/paymanprime/rating_pqc/tenancy"
@@ -875,12 +876,42 @@ func (s *Server) settings(c *Call) error {
 	if score.Superseded[p.Profile] != "" { // kept, but not offered to anyone else
 		p.Profiles = append([]string{p.Profile}, p.Profiles...)
 	}
+	// The tenant's own active custom profiles (Stage 6).
+	if err := c.Tx(func(tx *sql.Tx) error {
+		rs, err := tx.Query(`SELECT name FROM pqr.custom_profile WHERE tenant_id = $1 AND state = 'active' ORDER BY name`, c.P.Tenant)
+		if err != nil {
+			return err
+		}
+		defer rs.Close()
+		for rs.Next() {
+			var n string
+			if err := rs.Scan(&n); err != nil {
+				return err
+			}
+			p.Profiles = append(p.Profiles, n)
+		}
+		return rs.Err()
+	}); err != nil {
+		return err
+	}
 	return c.render("settings", "Settings", p)
 }
 
 func (s *Server) settingsUpdate(c *Call) error {
 	prof := c.R.PostFormValue("profile")
-	if _, err := score.LookupProfile(prof); err != nil {
+	if profileadmin.IsCustom(prof) {
+		// An active custom profile of this tenant (the database checks too).
+		var ok bool
+		if err := c.Tx(func(tx *sql.Tx) error {
+			return tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM pqr.custom_profile WHERE tenant_id = $1 AND name = $2 AND state = 'active')`,
+				c.P.Tenant, prof).Scan(&ok)
+		}); err != nil {
+			return err
+		}
+		if !ok {
+			return Bad("Choose one of the profiles.")
+		}
+	} else if _, err := score.LookupProfile(prof); err != nil {
 		return Bad("Choose one of the profiles.")
 	}
 	if next := score.Superseded[prof]; next != "" {

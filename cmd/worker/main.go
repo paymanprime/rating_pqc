@@ -88,6 +88,7 @@ func run(log *slog.Logger) error {
 	rt.Register(q)
 	more := stage4(app, q, ev.Mail, log)
 	more = append(more, stage5(app, q, ev.Mail, log)...)
+	more = append(more, stage6(app, q, log)...)
 
 	go schedule(ctx, d, ev, mon, rt, log, more...)
 	go consumeEvents(ctx, app, mon, log)

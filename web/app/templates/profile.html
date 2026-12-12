@@ -1,0 +1,58 @@
+{{template "head" .}}
+{{$d := .Data}}{{$p := $d.P}}
+<h1>{{$p.Short}}, version {{$p.Version}}</h1>
+<table class="list">
+<tr><th>Name</th><td><code>{{$p.Name}}</code></td></tr>
+<tr><th>State</th><td>{{$p.State}}{{if $p.Activated.Valid}}; active from {{date $p.Activated.Time}}{{end}}</td></tr>
+<tr><th>Derived from</th><td>{{$p.Base}}</td></tr>
+<tr><th>Hash</th><td><code>{{$p.Hash}}</code></td></tr>
+</table>
+<p><a href="/app/settings/profiles/{{$p.ID}}/file">Download the profile file</a>. With the same inputs, it reproduces every rating made under it with our published engine.</p>
+<h2>Checks</h2>
+{{if $p.Problems}}<ul>{{range $p.Problems}}<li>{{if .Error}}<strong>Error</strong>{{else}}Warning{{end}} ({{.Rule}}): {{.Text}}</li>{{end}}</ul>
+{{if and (eq $p.State "ready") $p.Acked}}<p>The warnings were acknowledged.</p>{{end}}
+{{else}}<p>The rules and the upgrade check found nothing.</p>{{end}}
+<h2>Preview on your portfolio</h2>
+{{with $p.Preview}}
+<p>{{.Suppliers}} suppliers scored under method {{.Method}} with this profile and with {{.Base}}, using the same draws, so every difference comes from the profile.</p>
+<table class="list">
+<tr><th>Kendall's τ-b between the two orderings</th><td>{{printf "%.3f" .Tau}}</td></tr>
+<tr><th>Mean change in score</th><td>{{printf "%+.2f" .MeanDelta}} points</td></tr>
+<tr><th>Suppliers whose band changes</th><td>{{.BandChanges}}</td></tr>
+</table>
+{{if .Movers}}<h3>Largest moves</h3>
+<table class="list"><tr><th>Supplier</th><th>Before</th><th>After</th></tr>
+{{range .Movers}}<tr><td>{{if .Name}}{{.Name}}{{else}}{{.Supplier}}{{end}}</td><td>{{printf "%.1f" .Before}} ({{.BandBefore}})</td><td>{{printf "%.1f" .After}} ({{.Now}})</td></tr>{{end}}
+</table>{{end}}
+{{else}}<p>{{if eq $p.State "ready"}}The preview is running; reload in a moment.{{else}}The preview runs once the version passes both checks.{{end}}</p>{{end}}
+{{if eq .Role "owner"}}
+<h2>Approval</h2>
+{{if $d.CanApprove}}
+<form method="post" action="/app/settings/profiles/{{$p.ID}}/approve">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<p>Approving makes this version your profile. Every supplier is re-scored under it, and the approval, the hash and the preview are written to your audit log.</p>
+<button>Approve and activate</button>
+</form>
+{{else}}<p>{{$d.Why}}</p>{{end}}
+{{if $d.Editable}}
+<h2>Edit</h2>
+<form method="post" action="/app/settings/profiles">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="name" value="{{$p.Short}}">
+<label>Derived from <select name="base">{{range $d.Bases}}<option {{if eq . $p.BaseName}}selected{{end}}>{{.}}</option>{{end}}</select></label>
+<label>Profile <textarea name="body" rows="30" cols="90" spellcheck="false">{{$p.Body}}</textarea></label>
+<label><input type="checkbox" name="ack"> I have read any warnings and mean these levels</label>
+<button>Save and check</button>
+</form>
+{{else if eq $p.State "active"}}<h2>A new version</h2>
+<p>An active version does not change. Saving under this name makes the next version, which needs its own checks, preview and approval.</p>
+<form method="post" action="/app/settings/profiles">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="name" value="{{$p.Short}}">
+<input type="hidden" name="base" value="{{$p.BaseName}}">
+<label>Profile <textarea name="body" rows="30" cols="90" spellcheck="false">{{$p.Body}}</textarea></label>
+<label><input type="checkbox" name="ack"> I have read any warnings and mean these levels</label>
+<button>Save as a new version</button>
+</form>{{end}}
+{{end}}
+{{template "foot" .}}

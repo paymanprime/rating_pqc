@@ -1,7 +1,7 @@
 {{template "head" .}}
 <h1>Settings</h1>
 {{$d := .Data}}
-{{if eq .Role "owner"}}<p><a href="/app/settings/api">API keys and webhooks</a> · <a href="/app/settings/sso">Single sign-on</a> · <a href="/app/settings/connector">Risk-platform connector</a> · <a href="/app/passkeys">Passkeys</a></p>{{end}}
+{{if eq .Role "owner"}}<p><a href="/app/settings/api">API keys and webhooks</a> · <a href="/app/settings/sso">Single sign-on</a> · <a href="/app/settings/connector">Risk-platform connector</a> · <a href="/app/passkeys">Passkeys</a>{{if index $d.Flags "profiles"}} · <a href="/app/settings/profiles">Custom profiles</a>{{end}}</p>{{end}}
 <form method="post" action="/app/settings">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <label>Scoring profile <select name="profile" {{if ne .Role "owner"}}disabled{{end}}>{{range $d.Profiles}}<option {{if eq . $d.Profile}}selected{{end}}>{{.}}</option>{{end}}</select></label>

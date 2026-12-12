@@ -34,6 +34,7 @@ import (
 	"github.com/paymanprime/rating_pqc/internal/awsapi"
 	"github.com/paymanprime/rating_pqc/region"
 	"github.com/paymanprime/rating_pqc/report"
+	"github.com/paymanprime/rating_pqc/score"
 	"github.com/paymanprime/rating_pqc/tenancy"
 )
 
@@ -107,9 +108,15 @@ type Server struct {
 	// default derived from the token key (the worker opens them with the
 	// same key).
 	ConnectorKey []byte
-	Bank         *evidence.Bank
-	Now          func() time.Time
-	Log          *slog.Logger
+	// ProfileMethod is the method a tenant's ratings use now, under which a
+	// custom profile's upgrade check runs (ratings.Deps.MethodAt); nil: 1.1.
+	ProfileMethod func(ctx context.Context, tx *sql.Tx, tenant string, at time.Time) (score.Method, error)
+	// RescoreTenant re-scores every supplier of a tenant, in the caller's
+	// transaction (ratings.RescoreTenant): a custom profile was approved.
+	RescoreTenant func(ctx context.Context, tx *sql.Tx, tenant string) error
+	Bank          *evidence.Bank
+	Now           func() time.Time
+	Log           *slog.Logger
 
 	tmpl    *template.Template
 	limiter *limiter
@@ -219,7 +226,7 @@ func (s *Server) Routes() []Route {
 	var rs []Route
 	for _, g := range [][]Route{s.signinRoutes(), s.buyerRoutes(), s.triageRoutes(), s.portalRoutes(), s.staffRoutes(),
 		s.evidenceRoutes(), s.disputeRoutes(), s.exportRoutes(), s.apiRoutes(), s.passkeyRoutes(), s.ssoRoutes(), s.v3Routes(),
-		s.idpRoutes(), s.connectorRoutes()} {
+		s.idpRoutes(), s.connectorRoutes(), s.profileRoutes()} {
 		rs = append(rs, g...)
 	}
 	return rs

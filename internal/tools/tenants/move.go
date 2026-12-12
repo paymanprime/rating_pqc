@@ -54,6 +54,9 @@ const disputes = `(SELECT d.id FROM pqr.dispute d WHERE d.supplier_id IN ` + sup
 var moveSteps = []step{
 	{table: "tenant", filter: `x.id = $1`},
 	{table: "tenant_flag", filter: `x.tenant_id = $1`},
+	// Stage 6: the tenant's custom profiles, every version, so its ratings
+	// recompute in the new region.
+	{table: "custom_profile", filter: `x.tenant_id = $1`},
 	{table: "supplier", filter: `x.id IN ` + sups, shared: true},
 	{table: "app_user", filter: `x.tenant_id = $1`},
 	{table: "app_user", filter: `x.supplier_id IN ` + sups, shared: true},
@@ -371,7 +374,7 @@ func Purge(ctx context.Context, db *sql.DB, tenant string, now time.Time) (int, 
 		return nil
 	}
 	// The tenant's own rows, children first.
-	for _, t := range []string{"connector_vendor", "connector", "webhook_delivery", "webhook", "api_key", "export", "sso_connection", "tenant_domain", "rating_preview", "rating",
+	for _, t := range []string{"custom_profile", "connector_vendor", "connector", "webhook_delivery", "webhook", "api_key", "export", "sso_connection", "tenant_domain", "rating_preview", "rating",
 		"rating_snapshot", "campaign_item", "campaign", "release_grant", "challenge", "handshake_evidence", "endpoint_role", "endpoint_exclusion",
 		"data_flow", "idp", "endpoint", "tenant_supplier", "tenant_flag"} {
 		if err := exec(`DELETE FROM pqr.`+t+` WHERE tenant_id = $1`, tenant); err != nil {

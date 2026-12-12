@@ -1,0 +1,32 @@
+{{template "head" .}}
+{{$d := .Data}}
+<h1>Custom profiles</h1>
+<p>A profile maps what we observe to levels between 0 and 1. A custom profile is your copy of one of our published profiles with some levels changed: stricter than ours, or following a regulator's dates. It runs through the same engine under the same method, and every rating under it is labelled with its name and hash. Ratings under a custom profile are yours alone: they never appear on a public page, in the data API or beside another customer's.</p>
+<p>Your ratings use <strong>{{$d.Current}}</strong>.</p>
+{{if $d.Rows}}
+<table class="list"><tr><th>Profile</th><th>Version</th><th>State</th><th>Derived from</th><th>Saved</th><th></th></tr>
+{{range $d.Rows}}<tr><td>{{.Short}}</td><td>{{.Version}}</td><td>{{.State}}{{if and (eq .State "ready") (not .Preview)}} (preview running){{end}}</td><td>{{.Base}}</td><td>{{date .Updated}}</td>
+<td><a href="/app/settings/profiles/{{.ID}}">Open</a></td></tr>{{end}}
+</table>
+{{else}}<p>No custom profiles yet.</p>{{end}}
+{{if eq .Role "owner"}}
+{{if $d.Edit}}
+<h2>New profile from {{$d.Edit.Base}}</h2>
+<form method="post" action="/app/settings/profiles">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="base" value="{{$d.Edit.Base}}">
+<label>Name <input name="name" required maxlength="40" pattern="[a-z0-9][a-z0-9-]{0,39}" placeholder="strict-bank"></label>
+<p>Change the levels below. Every TLS group, SSH method and signature key the published profile levels must keep a level between 0 and 1, and no step towards post-quantum cryptography may lower a score: the rules and an upgrade check through the engine run when you save.</p>
+<label>Profile <textarea name="body" rows="30" cols="90" spellcheck="false">{{$d.Text}}</textarea></label>
+<label><input type="checkbox" name="ack"> I have read any warnings and mean these levels</label>
+<button>Save and check</button>
+</form>
+{{else}}
+<h2>Start a profile</h2>
+<form method="get" action="/app/settings/profiles" class="row">
+<label>From <select name="base">{{range $d.Bases}}<option>{{.}}</option>{{end}}</select></label>
+<button>Start</button>
+</form>
+{{end}}
+{{end}}
+{{template "foot" .}}

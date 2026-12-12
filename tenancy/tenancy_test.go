@@ -51,6 +51,8 @@ var tables = []string{"tenant", "tenant_flag", "supplier", "app_user", "signin_t
 	// Stage 5
 	"idp", "rating_preview", "obs_inbox", "tenant_move", "connector", "connector_vendor", "grading_week"}
 
+func init() { tables = append(tables, tablesStage6...) }
+
 type principal struct {
 	label string
 	db    string // "app" or "grader"
@@ -162,6 +164,7 @@ func setup(t *testing.T) *env {
 	x(`INSERT INTO pqr.session (hash, email, user_id) VALUES ('\x03', 'owner@a.example', $1)`, UA)
 	seedStage4(t, e, x, id)
 	seedStage5(t, e, x, id)
+	seedStage6(t, e, x, id)
 	return e
 }
 
@@ -453,6 +456,9 @@ func (e *env) checkReads(t *testing.T) *checker {
 	for k, v := range wantStage5 {
 		want[k] = v
 	}
+	for k, v := range wantStage6 {
+		want[k] = v
+	}
 	for k, v := range want {
 		c.ok(seen[k] == v, "%s: %d rows, want %d (-1: refused)", k, seen[k], v)
 	}
@@ -602,6 +608,7 @@ func (e *env) checkWrites(t *testing.T) *checker {
 	c.ok(got == "denied", "the signer changed answers: %s", got)
 	e.checkWritesStage4(t, c)
 	e.checkWritesStage5(t, c)
+	e.checkWritesStage6(t, c)
 	return c
 }
 
