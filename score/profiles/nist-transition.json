@@ -1,0 +1,132 @@
+{
+  "profile": "nist-transition",
+  "version": "0.9.0",
+  "tls": {
+    "SecP384r1MLKEM1024": 1.0,
+    "MLKEM1024": 1.0,
+    "X25519MLKEM768": 1.0,
+    "SecP256r1MLKEM768": 1.0,
+    "MLKEM768": 1.0,
+    "X25519Kyber768Draft00": 0.5,
+    "P-384": 0.4,
+    "P-521": 0.4,
+    "x448": 0.4,
+    "X25519": 0.4,
+    "P-256": 0.4,
+    "ffdhe3072": 0.4,
+    "ffdhe4096": 0.4,
+    "ffdhe6144": 0.4,
+    "ffdhe8192": 0.4,
+    "ffdhe2048": 0.3
+  },
+  "ssh": {
+    "mlkem1024nistp384-sha384": 1.0,
+    "mlkem768x25519-sha256": 1.0,
+    "mlkem768nistp256-sha256": 1.0,
+    "sntrup761x25519-sha512": 0.5,
+    "sntrup761x25519-sha512@openssh.com": 0.5,
+    "ecdh-sha2-nistp384": 0.4,
+    "ecdh-sha2-nistp521": 0.4,
+    "diffie-hellman-group16-sha512": 0.4,
+    "diffie-hellman-group18-sha512": 0.4,
+    "curve25519-sha256": 0.4,
+    "curve25519-sha256@libssh.org": 0.4,
+    "ecdh-sha2-nistp256": 0.4,
+    "diffie-hellman-group14-sha256": 0.3,
+    "diffie-hellman-group-exchange-sha256": 0.3,
+    "diffie-hellman-group1-sha1": 0.0,
+    "diffie-hellman-group14-sha1": 0.0,
+    "diffie-hellman-group-exchange-sha1": 0.0
+  },
+  "pq_supported_floor": 0.5,
+  "ssh_mainstream_client": [
+    "mlkem768x25519-sha256",
+    "sntrup761x25519-sha512",
+    "sntrup761x25519-sha512@openssh.com",
+    "curve25519-sha256",
+    "curve25519-sha256@libssh.org",
+    "ecdh-sha2-nistp256",
+    "ecdh-sha2-nistp384",
+    "ecdh-sha2-nistp521",
+    "diffie-hellman-group-exchange-sha256",
+    "diffie-hellman-group16-sha512",
+    "diffie-hellman-group18-sha512",
+    "diffie-hellman-group14-sha256"
+  ],
+  "signature": [
+    {
+      "alg": "ml-dsa",
+      "level": 1.0
+    },
+    {
+      "alg": "slh-dsa",
+      "level": 1.0
+    },
+    {
+      "alg": "lms",
+      "level": 1.0
+    },
+    {
+      "alg": "xmss",
+      "level": 1.0
+    },
+    {
+      "alg": "composite",
+      "level": 1.0
+    },
+    {
+      "alg": "ecdsa",
+      "param": "P-256",
+      "level": 0.4
+    },
+    {
+      "alg": "ecdsa",
+      "param": "P-384",
+      "level": 0.4
+    },
+    {
+      "alg": "ecdsa",
+      "param": "P-521",
+      "level": 0.4
+    },
+    {
+      "alg": "ed25519",
+      "level": 0.4
+    },
+    {
+      "alg": "ed448",
+      "level": 0.4
+    },
+    {
+      "alg": "rsa",
+      "min_bits": 3072,
+      "level": 0.4
+    },
+    {
+      "alg": "rsa",
+      "min_bits": 2048,
+      "max_bits": 3071,
+      "level": 0.3
+    },
+    {
+      "alg": "rsa",
+      "max_bits": 2047,
+      "level": 0.0
+    },
+    {
+      "alg": "dsa",
+      "level": 0.0
+    }
+  ],
+  "dated_rules": [
+    {
+      "id": "chrome-p256-ca",
+      "applies_to": "browser_facing",
+      "ca_alg": "ecdsa",
+      "ca_param": "P-256",
+      "flag_from": "2026-12-03T00:00:00Z",
+      "effective": "2027-03-15T00:00:00Z",
+      "alpha_after": 0.0
+    }
+  ]
+}
