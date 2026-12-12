@@ -25,6 +25,7 @@ func (s *Server) apiRoutes() []Route {
 		{"POST", "/app/settings/api/keys", OwnerOnly, "api", s.apiKeyCreate},
 		{"POST", "/app/settings/api/keys/{kid}/rotate", OwnerOnly, "api", s.apiKeyRotate},
 		{"POST", "/app/settings/api/keys/{kid}/revoke", OwnerOnly, "api", s.apiKeyRevoke},
+		{"POST", "/app/settings/api/keys/{kid}/service", OwnerOnly, "api", s.apiKeyService},
 		{"POST", "/app/settings/api/webhooks", OwnerOnly, "api", s.webhookCreate},
 		{"POST", "/app/settings/api/webhooks/{id}/rotate", OwnerOnly, "api", s.webhookRotate},
 		{"POST", "/app/settings/api/webhooks/{id}/disable", OwnerOnly, "api", s.webhookDisable},
@@ -35,10 +36,11 @@ func (s *Server) apiRoutes() []Route {
 const RotateGrace = 24 * time.Hour
 
 type apiKeyRow struct {
-	ID, Name, Scopes           string
+	ID, Name, Scopes, Creator  string
 	Created                    time.Time
 	Expires, Revoked, LastUsed sql.NullTime
 	Live                       bool
+	Service                    bool // the organisation's: survives its creator leaving
 }
 
 type webhookRow struct {
@@ -68,15 +70,16 @@ type apiPage struct {
 func (s *Server) loadAPIPage(c *Call, p *apiPage) error {
 	p.Events = webhook.Events
 	return c.Tx(func(tx *sql.Tx) error {
-		rs, err := tx.Query(`SELECT id, name, array_to_string(scopes, ', '), created_at, expires_at, revoked_at, last_used_at
-			FROM pqr.api_key WHERE tenant_id = $1 ORDER BY created_at DESC`, c.P.Tenant)
+		rs, err := tx.Query(`SELECT k.id, k.name, array_to_string(k.scopes, ', '), k.created_at, k.expires_at, k.revoked_at, k.last_used_at,
+			  k.service, coalesce(u.email, '')
+			FROM pqr.api_key k LEFT JOIN pqr.app_user u ON u.id = k.created_by WHERE k.tenant_id = $1 ORDER BY k.created_at DESC`, c.P.Tenant)
 		if err != nil {
 			return err
 		}
 		now := s.now()
 		for rs.Next() {
 			var k apiKeyRow
-			if err := rs.Scan(&k.ID, &k.Name, &k.Scopes, &k.Created, &k.Expires, &k.Revoked, &k.LastUsed); err != nil {
+			if err := rs.Scan(&k.ID, &k.Name, &k.Scopes, &k.Created, &k.Expires, &k.Revoked, &k.LastUsed, &k.Service, &k.Creator); err != nil {
 				rs.Close()
 				return err
 			}
@@ -123,8 +126,10 @@ func (s *Server) apiSettings(c *Call) error {
 	return c.render("api_settings", "API and webhooks", p)
 }
 
-// newKey makes and stores a key; the token is returned once.
-func (s *Server) newKey(c *Call, tx *sql.Tx, name string, scopes []string, ttl time.Duration) (string, string, error) {
+// newKey makes and stores a key; the token is returned once. A service key
+// belongs to the organisation and survives its creator's removal; any other
+// key is revoked with its creator (Stage 6, directory sync).
+func (s *Server) newKey(c *Call, tx *sql.Tx, name string, scopes []string, ttl time.Duration, service bool) (string, string, error) {
 	tok, k, err := apiauth.NewKey(s.regionLocal(), c.P.Tenant, scopes, ttl, s.now())
 	if err != nil {
 		return "", "", err
@@ -133,11 +138,15 @@ func (s *Server) newKey(c *Call, tx *sql.Tx, name string, scopes []string, ttl t
 	if ttl > 0 {
 		expires = k.Expires
 	}
-	if _, err := tx.Exec(`INSERT INTO pqr.api_key (id, tenant_id, name, scopes, secret_sha256, created_by, expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-		k.ID, c.P.Tenant, name, pq.StringArray(scopes), k.Hash[:], c.P.User, expires); err != nil {
+	if _, err := tx.Exec(`INSERT INTO pqr.api_key (id, tenant_id, name, scopes, secret_sha256, created_by, expires_at, service) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+		k.ID, c.P.Tenant, name, pq.StringArray(scopes), k.Hash[:], c.P.User, expires, service); err != nil {
 		return "", "", err
 	}
-	return tok, k.ID, tenancy.Audit(c.R.Context(), tx, c.P, "api_key.create", "api_key:"+k.ID, name+" ("+strings.Join(scopes, ", ")+")")
+	kind := "personal"
+	if service {
+		kind = "service"
+	}
+	return tok, k.ID, tenancy.Audit(c.R.Context(), tx, c.P, "api_key.create", "api_key:"+k.ID, name+" ("+strings.Join(scopes, ", ")+"; "+kind+")")
 }
 
 func (s *Server) apiKeyCreate(c *Call) error {
@@ -159,7 +168,7 @@ func (s *Server) apiKeyCreate(c *Call) error {
 	p := apiPage{}
 	err = c.Tx(func(tx *sql.Tx) error {
 		var err error
-		p.NewToken, p.NewFor, err = s.newKey(c, tx, name, scopes, time.Duration(days)*24*time.Hour)
+		p.NewToken, p.NewFor, err = s.newKey(c, tx, name, scopes, time.Duration(days)*24*time.Hour, c.R.PostFormValue("service") != "")
 		return err
 	})
 	if err != nil {
@@ -185,8 +194,9 @@ func (s *Server) apiKeyRotate(c *Call) error {
 		var name string
 		var scopes pq.StringArray
 		var expires sql.NullTime
-		if err := tx.QueryRow(`SELECT name, scopes, expires_at FROM pqr.api_key WHERE id = $1 AND tenant_id = $2 AND revoked_at IS NULL
-			AND (expires_at IS NULL OR expires_at > now())`, id, c.P.Tenant).Scan(&name, &scopes, &expires); err != nil {
+		var service bool
+		if err := tx.QueryRow(`SELECT name, scopes, expires_at, service FROM pqr.api_key WHERE id = $1 AND tenant_id = $2 AND revoked_at IS NULL
+			AND (expires_at IS NULL OR expires_at > now())`, id, c.P.Tenant).Scan(&name, &scopes, &expires, &service); err != nil {
 			return err
 		}
 		ttl := time.Duration(0)
@@ -200,7 +210,7 @@ func (s *Server) apiKeyRotate(c *Call) error {
 			}
 		}
 		var err error
-		if p.NewToken, p.NewFor, err = s.newKey(c, tx, name, scopes, ttl); err != nil {
+		if p.NewToken, p.NewFor, err = s.newKey(c, tx, name, scopes, ttl, service); err != nil {
 			return err
 		}
 		return tenancy.Audit(c.R.Context(), tx, c.P, "api_key.rotate", "api_key:"+id, "replaced by "+p.NewFor+"; works until "+grace.UTC().Format(time.RFC3339))
@@ -233,6 +243,29 @@ func (s *Server) apiKeyRevoke(c *Call) error {
 		return err
 	}
 	return c.redirect("/app/settings/api", "Key revoked. It stops working at once.")
+}
+
+// apiKeyService makes a personal key the organisation's, so it survives its
+// creator leaving: for an integration someone set up with their own key.
+func (s *Server) apiKeyService(c *Call) error {
+	id := c.R.PathValue("kid")
+	if !validKeyID(id) {
+		return ErrNotFound
+	}
+	err := c.Tx(func(tx *sql.Tx) error {
+		res, err := tx.Exec(`UPDATE pqr.api_key SET service = true WHERE id = $1 AND tenant_id = $2 AND revoked_at IS NULL AND NOT service`, id, c.P.Tenant)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return ErrNotFound
+		}
+		return tenancy.Audit(c.R.Context(), tx, c.P, "api_key.service", "api_key:"+id, "now the organisation's: survives its creator leaving")
+	})
+	if err != nil {
+		return err
+	}
+	return c.redirect("/app/settings/api", "The key is now a service key: it keeps working when its creator leaves.")
 }
 
 func newSecret() ([]byte, error) {

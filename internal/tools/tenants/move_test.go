@@ -71,6 +71,15 @@ func seedMove(t *testing.T, db *sql.DB) {
 	}
 	x(`INSERT INTO audit.checkpoint (tenant_id, seq, hash, signed_at, alg, key_id, sig) SELECT tenant_id, seq, hash, now(), 'Ed25519', 'k', '\x01'
 		FROM audit.head WHERE tenant_id = $1`, mT)
+	// Stage 6: the moving tenant's linked directory, its mirror and a mapping.
+	x(`INSERT INTO pqr.dsync_directory (tenant_id, directory_id, organization_id, linked_by) VALUES ($1, 'directory_EU', 'org_EU', 'a0000000-0000-4000-8000-0000000000a1')`, mT)
+	x(`INSERT INTO pqr.dsync_group (tenant_id, group_id, name, present, seen_at) VALUES ($1, 'g-1', 'CISO office', true, now())`, mT)
+	x(`INSERT INTO pqr.dsync_user (tenant_id, dir_user_id, email, state, active, role, user_id, seen_at)
+		VALUES ($1, 'du-1', 'ciso@bank-eu.example', 'active', true, 'owner', 'a0000000-0000-4000-8000-0000000000a1', now())`, mT)
+	x(`INSERT INTO pqr.dsync_member (tenant_id, group_id, dir_user_id, member, seen_at) VALUES ($1, 'g-1', 'du-1', true, now())`, mT)
+	x(`INSERT INTO pqr.dsync_group_role (tenant_id, group_id, role, state, requested_by, approved_by, approved_at)
+		VALUES ($1, 'g-1', 'owner', 'active', gen_random_uuid(), 'a0000000-0000-4000-8000-0000000000a1', now())`, mT)
+	x(`INSERT INTO pqr.dsync_event (event_id, tenant_id, type) VALUES ('event_1', $1, 'dsync.user.created')`, mT)
 }
 
 func TestMove(t *testing.T) {

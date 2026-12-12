@@ -150,6 +150,7 @@ jobs:
           ./probe/samlmeta FuzzParse
           ./probe/idpfind FuzzFromHTML
           ./auditlog FuzzParse
+          ./dirsync FuzzParseEvent
           LIST
 
       - name: probing.txt expires at least 90 days ahead

@@ -22,4 +22,18 @@ func seedStage6(w *world, x func(string, ...any), id func(string) string, see fu
 		($2, 'user:seed', 'settings.update', 'BETA-AUDIT-OBJECT', '')`, TA, TB)
 	see("ALPHA-AUDIT-OBJECT", gA)
 	see("BETA-AUDIT-OBJECT", gB)
+	// Beta's linked directory: a group mapped to viewer, a person it
+	// provisioned (Beta's viewer), and a removal held while it is paused.
+	x(`INSERT INTO pqr.dsync_directory (tenant_id, directory_id, organization_id, name, linked_by, paused_at)
+		VALUES ($1, 'directory_BETA-DIR', 'org_BETA-ORG', 'BETA-DIRECTORY-NAME', $2, now())`, TB, w.ids["uBo"])
+	x(`INSERT INTO pqr.dsync_group (tenant_id, group_id, name, present, seen_at) VALUES ($1, 'grp_BETA-DIR', 'BETA-DIR-GROUP', true, now())`, TB)
+	x(`INSERT INTO pqr.dsync_user (tenant_id, dir_user_id, email, name, state, active, role, user_id, seen_at)
+		VALUES ($1, 'du_BETA', 'viewer@beta.example', 'BETA-DIR-PERSON', 'active', false, '', $2, now())`, TB, w.ids["uBv"])
+	x(`INSERT INTO pqr.dsync_member (tenant_id, group_id, dir_user_id, member, seen_at) VALUES ($1, 'grp_BETA-DIR', 'du_BETA', true, now())`, TB)
+	x(`INSERT INTO pqr.dsync_group_role (tenant_id, group_id, role, state, requested_by) VALUES ($1, 'grp_BETA-DIR', 'viewer', 'active', $2)`, TB, w.ids["uBo"])
+	x(`INSERT INTO pqr.dsync_hold (tenant_id, dir_user_id, user_id, why) VALUES ($1, 'du_BETA', $2, 'BETA-HELD-REASON')`, TB, w.ids["uBv"])
+	x(`INSERT INTO pqr.dsync_event (event_id, tenant_id, type) VALUES ('event_BETA-EVENT', $1, 'dsync.user.created')`, TB)
+	for _, m := range []string{"directory_BETA-DIR", "BETA-DIRECTORY-NAME", "grp_BETA-DIR", "BETA-DIR-GROUP", "BETA-DIR-PERSON", "BETA-HELD-REASON", "event_BETA-EVENT"} {
+		see(m, gB)
+	}
 }

@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/paymanprime/rating_pqc/dirsync"
 	"net"
 	"os"
 	"strconv"
@@ -100,6 +101,8 @@ func (a *App) AppServer(ctx context.Context, insecure bool) (*app.Server, error)
 			return nil, errors.New("PQR_WORKOS_CLIENT_ID is set but the secret has no workos_api_key")
 		}
 		s.SSO = &app.SSO{ClientID: id, Secret: a.Secrets.WorkOS, LookupTXT: net.DefaultResolver.LookupTXT}
+		// Stage 6: Directory Sync, through the same broker and key.
+		s.Directory = a.DirectoryBroker()
 	}
 	if s.Exports, err = a.Exports(); err != nil {
 		return nil, err
@@ -251,3 +254,12 @@ func (a *App) ConnectorKey() []byte { return connector.SealKey(a.Secrets.TokenKe
 // CampaignTokenKey is the key campaign links are signed with: the worker
 // mails them, the web service checks them.
 func (a *App) CampaignTokenKey() []byte { return derive(a.Secrets.TokenKey, "campaign-links") }
+
+// DirectoryBroker is the broker's Directory Sync (Stage 6), with the single
+// sign-on API key from the secret; nil when the secret has none.
+func (a *App) DirectoryBroker() *dirsync.Broker {
+	if a.Secrets.WorkOS == "" {
+		return nil
+	}
+	return &dirsync.Broker{API: Get("PQR_WORKOS_API"), Key: a.Secrets.WorkOS}
+}

@@ -30,6 +30,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/paymanprime/rating_pqc/dirsync"
 	"github.com/paymanprime/rating_pqc/evidence"
 	"github.com/paymanprime/rating_pqc/internal/awsapi"
 	"github.com/paymanprime/rating_pqc/region"
@@ -88,6 +89,9 @@ type Server struct {
 	Evidence  *Evidence  // signed-handshake evidence; nil turns it off
 	Exports   *Exports   // regulator packs; nil leaves packs undownloadable
 	SSO       *SSO       // single sign-on through the broker; nil turns it off
+	// Directory is the broker's Directory Sync (Stage 6), for linking a
+	// directory; nil turns linking off.
+	Directory *dirsync.Broker
 	// RequirePasskeys makes owners prove a passkey before owner-only routes.
 	RequirePasskeys bool
 	// V3Graders are staff who may use only the blind-grading view (V3's
@@ -230,7 +234,7 @@ func (s *Server) Routes() []Route {
 	var rs []Route
 	for _, g := range [][]Route{s.signinRoutes(), s.buyerRoutes(), s.triageRoutes(), s.portalRoutes(), s.staffRoutes(),
 		s.evidenceRoutes(), s.disputeRoutes(), s.exportRoutes(), s.apiRoutes(), s.passkeyRoutes(), s.ssoRoutes(), s.v3Routes(),
-		s.idpRoutes(), s.connectorRoutes(), s.profileRoutes(), s.auditRoutes()} {
+		s.idpRoutes(), s.connectorRoutes(), s.profileRoutes(), s.auditRoutes(), s.directoryRoutes()} {
 		rs = append(rs, g...)
 	}
 	return rs

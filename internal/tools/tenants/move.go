@@ -100,6 +100,16 @@ var moveSteps = []step{
 	// Stage 6: where the tenant's audit chain is delivered. The chain itself
 	// moves verbatim (copyAudit); Stage 3's closed log takes no more rows.
 	{table: "audit_destination", filter: `x.tenant_id = $1`},
+	// Stage 6: the linked directory and its mirror. The destination applies
+	// its events from the switch (dsync_routes follows the tenant's region);
+	// its nightly comparison repairs anything that changed in between.
+	{table: "dsync_directory", filter: `x.tenant_id = $1`},
+	{table: "dsync_group", filter: `x.tenant_id = $1`},
+	{table: "dsync_user", filter: `x.tenant_id = $1`},
+	{table: "dsync_member", filter: `x.tenant_id = $1`},
+	{table: "dsync_group_role", filter: `x.tenant_id = $1`},
+	{table: "dsync_event", filter: `x.tenant_id = $1`},
+	{table: "dsync_hold", filter: `x.tenant_id = $1`},
 }
 
 // derived are columns the destination makes itself, so they are neither
@@ -443,7 +453,8 @@ func Purge(ctx context.Context, db *sql.DB, tenant string, now time.Time) (int, 
 		return nil
 	}
 	// The tenant's own rows, children first.
-	for _, t := range []string{"audit_destination", "custom_profile", "connector_vendor", "connector", "webhook_delivery", "webhook", "api_key", "export", "sso_connection", "tenant_domain", "rating_preview", "rating",
+	for _, t := range []string{"dsync_hold", "dsync_event", "dsync_member", "dsync_user", "dsync_group_role", "dsync_group", "dsync_directory",
+		"audit_destination", "custom_profile", "connector_vendor", "connector", "webhook_delivery", "webhook", "api_key", "export", "sso_connection", "tenant_domain", "rating_preview", "rating",
 		"rating_snapshot", "campaign_item", "campaign", "release_grant", "challenge", "handshake_evidence", "endpoint_role", "endpoint_exclusion",
 		"data_flow", "idp", "endpoint", "tenant_supplier", "tenant_flag"} {
 		if err := exec(`DELETE FROM pqr.`+t+` WHERE tenant_id = $1`, tenant); err != nil {
