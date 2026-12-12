@@ -1,0 +1,17 @@
+{{template "head" .}}
+<h1>Privacy notice</h1>
+<p class="notice">Draft for counsel's review before launch.</p>
+<h2>What we collect</h2>
+<ul>
+  <li>Your email address and its domain, to send the confirmation link and the report, and to apply the daily limits.</li>
+  <li>The /24 (IPv4) or /48 (IPv6) network you submitted from, for the daily limits. We do not keep your full address.</li>
+  <li>The names you submitted and everything we measured about them.</li>
+  <li>A bot-check token, which Cloudflare Turnstile validates for us.</li>
+</ul>
+<h2>How long</h2>
+<p>Everything above is deleted 30 days after you submit, whether or not you confirmed. Report links stop working seven days after delivery. Certificates we collected are public data; we keep them for 90 days without any link to you or your check.</p>
+<h2>Who processes it</h2>
+<p>Amazon Web Services hosts the service and sends our email; Cloudflare runs the bot check. Our scanners connect only to the endpoints you submitted and those we discovered under them, and send nothing about you to them.</p>
+<h2>Your rights</h2>
+<p>You can ask us what we hold about you, or to delete it sooner{{if .Cfg.ContactEmail}}, at {{.Cfg.ContactEmail}}{{end}}.</p>
+{{template "foot" .}}

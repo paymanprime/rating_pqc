@@ -15,6 +15,7 @@ locals {
   probe_host_role      = "arn:aws:iam::${local.probe}:role/probe-host"
   probe_responder_role = "arn:aws:iam::${local.probe}:role/responder-task"
   probe_prober_role    = "arn:aws:iam::${local.probe}:role/prober-task"
+  probe_lab_role       = "arn:aws:iam::${local.probe}:role/lab-task"
 }
 
 provider "aws" {
@@ -32,9 +33,13 @@ variable "images" {
   type        = map(string)
 
   default = {
-    refdata  = ""
-    denylist = ""
-    ctsmoke  = ""
+    refdata   = ""
+    denylist  = ""
+    ctsmoke   = ""
+    certrenew = ""
+    web       = ""
+    worker    = ""
+    admin     = ""
   }
 }
 
@@ -62,7 +67,7 @@ resource "aws_kms_key" "app_data" {
         Principal = { AWS = "arn:aws:iam::${local.probe}:root" }
         Action    = ["kms:Decrypt", "kms:GenerateDataKey", "kms:DescribeKey"]
         Resource  = "*"
-        Condition = { ArnLike = { "aws:PrincipalArn" = [local.probe_host_role, local.probe_responder_role, local.probe_prober_role, "arn:aws:iam::${local.probe}:role/task-execution"] } }
+        Condition = { ArnLike = { "aws:PrincipalArn" = [local.probe_host_role, local.probe_responder_role, local.probe_prober_role, local.probe_lab_role, "arn:aws:iam::${local.probe}:role/task-execution"] } }
       },
       {
         Sid       = "ServicesInThisAccount"
@@ -140,21 +145,34 @@ module "denylist_bucket" {
   }]
 }
 
-# Probe results: each region's probes may only put objects under their own
-# prefix and can read nothing.
+# Probe results: the probers may only put objects under results/ and can
+# read nothing; the lab host may only put its published roots. Results and
+# transcripts are requester data: gone after 30 days, versions after one.
 module "results_bucket" {
-  source      = "../modules/secure_bucket"
-  name        = "pqr-results-${local.app}"
-  kms_key_arn = aws_kms_key.app_data.arn
+  source          = "../modules/secure_bucket"
+  name            = "pqr-results-${local.app}"
+  kms_key_arn     = aws_kms_key.app_data.arn
+  expire_days     = 30
+  noncurrent_days = 1
 
-  extra_policy_statements = [{
-    Sid       = "ProbesWriteOnly"
-    Effect    = "Allow"
-    Principal = { AWS = "arn:aws:iam::${local.probe}:root" }
-    Action    = "s3:PutObject"
-    Resource  = "arn:aws:s3:::pqr-results-${local.app}/results/*"
-    Condition = { ArnLike = { "aws:PrincipalArn" = [local.probe_prober_role] } }
-  }]
+  extra_policy_statements = [
+    {
+      Sid       = "ProbesWriteOnly"
+      Effect    = "Allow"
+      Principal = { AWS = "arn:aws:iam::${local.probe}:root" }
+      Action    = "s3:PutObject"
+      Resource  = "arn:aws:s3:::pqr-results-${local.app}/results/*"
+      Condition = { ArnLike = { "aws:PrincipalArn" = [local.probe_prober_role] } }
+    },
+    {
+      Sid       = "LabPublishesItsRoots"
+      Effect    = "Allow"
+      Principal = { AWS = "arn:aws:iam::${local.probe}:root" }
+      Action    = "s3:PutObject"
+      Resource  = "arn:aws:s3:::pqr-results-${local.app}/results/lab/*"
+      Condition = { ArnLike = { "aws:PrincipalArn" = [local.probe_lab_role] } }
+    },
+  ]
 }
 
 module "evidence_bucket" {
@@ -167,7 +185,7 @@ module "evidence_bucket" {
 # ---------------------------------------------------------------- registry
 
 resource "aws_ecr_repository" "this" {
-  for_each             = toset(["responder", "refdata", "denylist", "certrenew", "ctsmoke"])
+  for_each             = toset(["responder", "refdata", "denylist", "certrenew", "ctsmoke", "web", "worker", "admin", "prober", "lab"])
   name                 = "pqr/${each.value}"
   image_tag_mutability = "IMMUTABLE"
 
@@ -208,9 +226,9 @@ resource "aws_ecr_repository_policy" "this" {
 
 # ---------------------------------------------------------------- secrets
 
-# The certificate-search key: the one static secret. Its value is set by hand
-# (M and P together, docs/stage0/manual-steps.md); only the discovery role can
-# read it.
+# The certificate-search key. Its value is set by hand (M and P together,
+# docs/stage0/manual-steps.md); only the discovery role and, from Stage 1, the
+# worker can read it.
 resource "aws_secretsmanager_secret" "certspotter" {
   name       = "certspotter-api-key"
   kms_key_id = aws_kms_key.app_data.arn
@@ -227,7 +245,7 @@ resource "aws_secretsmanager_secret_policy" "certspotter" {
       Principal = "*"
       Action    = "secretsmanager:GetSecretValue"
       Resource  = "*"
-      Condition = { ArnNotLike = { "aws:PrincipalArn" = aws_iam_role.task["discovery"].arn } }
+      Condition = { ArnNotLike = { "aws:PrincipalArn" = [aws_iam_role.task["discovery"].arn, aws_iam_role.freecheck["worker"].arn] } }
     }]
   })
 }

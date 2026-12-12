@@ -1,6 +1,7 @@
-# Required before merging: format, vet, staticcheck, race tests, the golden
-# ClientHello test on the pinned toolchain and its mutation check, short fuzz
-# runs, and the probing.txt expiry check.
+# Required before merging: format, vet, staticcheck, race tests (with
+# PostgreSQL 17 and the pinned Typst, both required, so no database or PDF
+# test can skip), the golden ClientHello test on the pinned toolchain and its
+# mutation check, short fuzz runs, and the probing.txt expiry check.
 name: go
 
 on:
@@ -24,6 +25,23 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+    services:
+      postgres:
+        # Test only; production runs RDS PostgreSQL 17.
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      PQR_TEST_DATABASE_URL: host=localhost port=5432 user=postgres password=postgres dbname=postgres sslmode=disable
+      PQR_REQUIRE_DATABASE: "1"
+      PQR_REQUIRE_TYPST: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,6 +56,12 @@ jobs:
         run: |
           test "$(go env GOVERSION)" = "go${GO_VERSION}" || { echo "toolchain $(go env GOVERSION), want go${GO_VERSION}"; exit 1; }
           grep -q "^toolchain go${GO_VERSION}$" go.mod || { echo "go.mod toolchain line does not match ${GO_VERSION}"; exit 1; }
+
+      - name: Typst (pinned, checksum-verified) and pdftotext for the PDF tests
+        run: |
+          scripts/fetch-typst.sh x86_64 "$RUNNER_TEMP/bin/typst"
+          echo "PQR_TYPST=$RUNNER_TEMP/bin/typst" >> "$GITHUB_ENV"
+          sudo apt-get update -q && sudo apt-get install -y -q poppler-utils
 
       - name: gofmt
         run: |
@@ -74,6 +98,13 @@ jobs:
           ./probe/denylist FuzzAccept
           ./probe/optout FuzzNormalizeScope
           ./pki/rootstore FuzzTextproto
+          ./discovery/normalise FuzzNormalise
+          ./discovery/idna FuzzPunycode
+          ./discovery/dnsq FuzzParse
+          ./pki/ctsearch FuzzParseIssuances
+          ./probe/tlsprobe FuzzParseServerFlight
+          ./probe/aia FuzzParse
+          ./report FuzzCSV
           LIST
 
       - name: probing.txt expires at least 90 days ahead

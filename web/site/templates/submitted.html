@@ -1,0 +1,9 @@
+{{template "head" .}}
+<h1>Check your email</h1>
+<p class="lede">We sent a confirmation link to <b>{{.Email}}</b>. Open it and press the button on the page; nothing is measured until you do. The link works once and expires in 24 hours.</p>
+<p>After you confirm, you can follow progress at <a href="/status/{{.Token}}">your status page</a>. The report arrives by email, normally within the hour.</p>
+<h2>What we will check</h2>
+<table class="lines"><thead><tr><th>Line</th><th>Input</th><th>Outcome</th></tr></thead><tbody>
+{{range .Lines}}<tr class="{{.Kind}}"><td>{{.No}}</td><td class="mono">{{.Raw}}</td><td>{{if eq .Kind "rejected"}}Refused: {{.Reason}}{{else if eq .Kind "domain"}}Domain {{.Name}}: hosts found under it{{if .Reason}} ({{.Reason}}){{end}}{{else}}Host {{.Name}}{{if .Reason}} ({{.Reason}}){{end}}{{end}}</td></tr>{{end}}
+</tbody></table>
+{{template "foot" .}}

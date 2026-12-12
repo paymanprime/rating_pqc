@@ -22,6 +22,8 @@ variable "images" {
   default = {
     responder = ""
     certrenew = ""
+    prober    = ""
+    lab       = ""
   }
 }
 

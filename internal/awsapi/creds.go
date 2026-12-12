@@ -193,3 +193,16 @@ func httpClient(h *http.Client) *http.Client {
 	}
 	return &http.Client{Timeout: 5 * time.Second}
 }
+
+// InstanceMetadata reads one IMDSv2 metadata path, such as "public-ipv4".
+func InstanceMetadata(ctx context.Context, hc *http.Client, path string) (string, error) {
+	hc = httpClient(hc)
+	base := "http://169.254.169.254"
+	var token string
+	if err := getJSON(ctx, hc, http.MethodPut, base+"/latest/api/token", map[string]string{"X-aws-ec2-metadata-token-ttl-seconds": "300"}, &token); err != nil {
+		return "", err
+	}
+	var v string
+	err := getJSON(ctx, hc, http.MethodGet, base+"/latest/meta-data/"+strings.TrimPrefix(path, "/"), map[string]string{"X-aws-ec2-metadata-token": token}, &v)
+	return strings.TrimSpace(v), err
+}

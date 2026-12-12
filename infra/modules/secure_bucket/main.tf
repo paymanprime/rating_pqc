@@ -24,6 +24,18 @@ variable "object_lock_days" {
   default     = 0
 }
 
+variable "expire_days" {
+  description = "Delete current objects this many days after creation; 0 keeps them."
+  type        = number
+  default     = 0
+}
+
+variable "noncurrent_days" {
+  description = "Delete noncurrent versions after this many days; 0 means the default of max(object_lock_days, 90). Buckets holding requester data set 1, so a deletion is final within a day."
+  type        = number
+  default     = 0
+}
+
 variable "extra_policy_statements" {
   description = "Policy statements of any shape, appended to the TLS-only statement."
   type        = any
@@ -85,7 +97,7 @@ resource "aws_s3_bucket_object_lock_configuration" "this" {
 }
 
 # Old versions expire after the retention period; incomplete uploads after a
-# week. Current objects are kept.
+# week. Current objects are kept unless expire_days is set.
 resource "aws_s3_bucket_lifecycle_configuration" "this" {
   bucket = aws_s3_bucket.this.id
 
@@ -96,11 +108,30 @@ resource "aws_s3_bucket_lifecycle_configuration" "this" {
     filter {}
 
     noncurrent_version_expiration {
-      noncurrent_days = max(var.object_lock_days, 90)
+      noncurrent_days = var.noncurrent_days > 0 ? var.noncurrent_days : max(var.object_lock_days, 90)
     }
 
     abort_incomplete_multipart_upload {
       days_after_initiation = 7
+    }
+  }
+
+  dynamic "rule" {
+    for_each = var.expire_days > 0 ? [var.expire_days] : []
+
+    content {
+      id     = "expire-current"
+      status = "Enabled"
+
+      filter {}
+
+      expiration {
+        days = rule.value
+      }
+
+      abort_incomplete_multipart_upload {
+        days_after_initiation = 1
+      }
     }
   }
 

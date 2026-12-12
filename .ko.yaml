@@ -1,7 +1,9 @@
 # Reproducible images: trimmed paths, no build ID, timestamps from the commit
 # (SOURCE_DATE_EPOCH), static binaries, and a base image pinned by digest. The
 # digest below is refreshed by the weekly refresh-pins workflow; the build
-# refuses the placeholder.
+# refuses the placeholder. The worker's kodata/typst (the pinned Typst for
+# PDFs, checksum-verified by scripts/fetch-typst.sh) is placed by the build
+# job and lands at /var/run/ko/typst.
 defaultBaseImage: cgr.dev/chainguard/static@sha256:0000000000000000000000000000000000000000000000000000000000000000
 defaultPlatforms:
   - linux/arm64
@@ -28,6 +30,31 @@ builds:
     ldflags: [-s -w -buildid=]
   - id: ctsmoke
     main: ./cmd/ctsmoke
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    ldflags: [-s -w -buildid=]
+  - id: web
+    main: ./cmd/web
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    ldflags: [-s -w -buildid=]
+  - id: worker
+    main: ./cmd/worker
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    ldflags: [-s -w -buildid=]
+  - id: admin
+    main: ./cmd/admin
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    ldflags: [-s -w -buildid=]
+  - id: prober
+    main: ./cmd/prober
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    ldflags: [-s -w -buildid=]
+  - id: lab
+    main: ./cmd/lab
     env: [CGO_ENABLED=0]
     flags: [-trimpath]
     ldflags: [-s -w -buildid=]

@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Post-quantum readiness check: report</title>
+<link rel="stylesheet" href="/static/report.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <p class="kicker">Post-quantum readiness check</p>
+    <h1>Supplier report</h1>
+    <p class="meta">Measured {{date .Method.MeasuredFrom}} to {{datetime .Method.MeasuredTo}} UTC &middot; report {{.CheckID}}</p>
+    <nav class="downloads" aria-label="Downloads">
+      <a href="?download=pdf">PDF</a>
+      <a href="?download=csv">CSV</a>
+      <a href="?download=json">JSON</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+<section aria-labelledby="summary">
+  <h2 id="summary">Summary</h2>
+  <p class="lede">{{.Summary.Endpoints}} endpoints at {{.Summary.Suppliers}} {{if eq .Summary.Suppliers 1}}supplier{{else}}suppliers{{end}}. From 00:00 UTC on 15 March 2027, Chrome and Edge are expected to show a full-page warning on sites whose certificate chain includes a CA key on ECDSA P-256.</p>
+  <ul class="tiles">
+    <li class="tile cls-B"><span class="n">{{index .Summary.ByClass "B"}}</span><span class="l"><b>B</b> expected to warn from 15 March</span></li>
+    <li class="tile cls-D"><span class="n">{{index .Summary.ByClass "D"}}</span><span class="l"><b>D</b> depend on the path browsers build</span></li>
+    <li class="tile cls-C"><span class="n">{{index .Summary.ByClass "C"}}</span><span class="l"><b>C</b> replacement must avoid P-256 CAs</span></li>
+    <li class="tile cls-A"><span class="n">{{index .Summary.ByClass "A"}}</span><span class="l"><b>A</b> meet the 15 March rule</span></li>
+    <li class="tile cls-E"><span class="n">{{index .Summary.ByClass "E"}}</span><span class="l"><b>E</b> no valid path today</span></li>
+    <li class="tile cls-X"><span class="n">{{.Summary.Review}}</span><span class="l">under review</span></li>
+    <li class="tile cls-X"><span class="n">{{.Summary.NotMeasured}}</span><span class="l">not measured</span></li>
+    <li class="tile cls-H"><span class="n">{{.Summary.Hybrid}}</span><span class="l">offer hybrid post-quantum key exchange</span></li>
+  </ul>
+</section>
+
+{{range .Suppliers}}
+<section class="supplier" aria-labelledby="s-{{.Domain}}">
+  <h2 id="s-{{.Domain}}">{{.Domain}}</h2>
+  <p class="oneline">{{.OneLine}}</p>
+  <div class="scroll">
+  <table>
+    <thead><tr><th scope="col">Endpoint</th><th scope="col">Class</th><th scope="col">CA owner</th><th scope="col">Certificate expires</th><th scope="col">Key exchange</th><th scope="col">Edge</th><th scope="col">Findings</th></tr></thead>
+    <tbody>
+    {{range .Endpoints}}
+      <tr>
+        <th scope="row" class="host">{{.Host}}{{if .Addresses}}<span class="addr">{{join .Addresses ", "}}</span>{{end}}</th>
+        <td>{{if eq .Status "measured"}}<span class="badge cls-{{.Class}}">{{.Class}}</span> {{.Headline}}{{else}}<span class="badge cls-X">&ndash;</span> {{.Headline}}{{end}}</td>
+        <td>{{.CAOwner}}</td>
+        <td>{{.CertExpiry}}</td>
+        <td>{{.Group}}</td>
+        <td>{{.Edge}}</td>
+        <td>{{range .Findings}}<span class="finding{{if .Informational}} info{{end}}" title="{{.Detail}}">{{.Code}}</span> {{end}}</td>
+      </tr>
+      <tr class="wording"><td colspan="7">{{.Wording}}{{range .Findings}}<br><b>{{.Code}}</b> {{.Title}}{{if .Detail}}: {{.Detail}}{{end}}{{end}}</td></tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{if .Ask}}<div class="ask"><h3>What to ask {{.Domain}}</h3>{{range .Ask}}<p>{{.}}</p>{{end}}</div>{{end}}
+</section>
+{{end}}
+
+{{if .NotChecked}}
+<section aria-labelledby="notchecked">
+  <h2 id="notchecked">Lines not checked</h2>
+  <table class="plain"><thead><tr><th scope="col">Line</th><th scope="col">Input</th><th scope="col">Reason</th></tr></thead><tbody>
+  {{range .NotChecked}}<tr><td>{{.Line}}</td><td class="mono">{{.Input}}</td><td>{{.Reason}}</td></tr>{{end}}
+  </tbody></table>
+</section>
+{{end}}
+
+<section aria-labelledby="method">
+  <h2 id="method">Method</h2>
+  <p>{{.Method.Rule}}</p>
+  <dl class="method">
+    <dt>Measured</dt><dd>{{datetime .Method.MeasuredFrom}} to {{datetime .Method.MeasuredTo}} UTC</dd>
+    <dt>From</dt><dd>{{join .Method.SourceAddrs ", "}} ({{join .Method.Regions ", "}})</dd>
+    <dt>Probes</dt><dd>{{.Method.ProbeVersion}}, {{.Method.GoVersion}}: a browser-like hello (X25519MLKEM768, X25519, P-256, P-384), a CNSA-level hello (SecP384r1MLKEM1024) and a classical control</dd>
+    <dt>Classifier</dt><dd>{{.Method.ClassifierVersion}}, report {{.Method.TemplateVersion}}</dd>
+    <dt>Root store</dt><dd>Chrome Root Store at Chromium commit {{.Method.RootStore}}</dd>
+  </dl>
+  <h3>Not measured</h3>
+  <ul>{{range .Method.NotMeasured}}<li>{{.}}</li>{{end}}</ul>
+  {{if .Method.Notes}}<h3>Notes on this check</h3><ul>{{range .Method.Notes}}<li>{{.}}</li>{{end}}</ul>{{end}}
+  <h3>Classes</h3>
+  <dl class="classes">
+    <dt><span class="badge cls-B">B</span></dt><dd>{{wording "B"}}</dd>
+    <dt><span class="badge cls-D">D</span></dt><dd>{{wording "D"}}</dd>
+    <dt><span class="badge cls-C">C</span></dt><dd>{{wording "C"}}</dd>
+    <dt><span class="badge cls-A">A</span></dt><dd>{{wording "A"}}</dd>
+    <dt><span class="badge cls-E">E</span></dt><dd>{{wording "E"}}</dd>
+  </dl>
+</section>
+
+<section aria-labelledby="appendix">
+  <h2 id="appendix">Appendix: certificate paths</h2>
+  {{range .Appendix}}
+  <h3 class="mono">{{.Host}}</h3>
+  {{range .Paths}}
+  <p class="pathlabel">{{.Label}}</p>
+  <ol class="path">{{range .Certs}}<li><span class="key key-{{.KeyClass}}">{{.KeyClass}}</span> {{.Subject}}{{if .Fetched}} <i>(fetched from an issuer URL)</i>{{end}}<span class="sub">expires {{.NotAfter}} &middot; SHA-256 {{.SHA256}}</span></li>{{end}}</ol>
+  {{end}}
+  {{end}}
+</section>
+
+<section aria-labelledby="manifest">
+  <h2 id="manifest">Files</h2>
+  <p>SHA-256 of each file, so a copy can be checked against this page.</p>
+  <table class="plain mono"><tbody>{{range $name, $hash := .Manifest}}<tr><td>{{$name}}</td><td>{{$hash}}</td></tr>{{end}}</tbody></table>
+</section>
+</main>
+<footer class="wrap foot">
+  <p>The report describes the certificate chains and key exchange each endpoint offered on the date measured. Chains change; measure again before acting. This is not legal advice. Links to this report stop working seven days after delivery, and every input and result is deleted 30 days after the check was submitted.</p>
+</footer>
+</body>
+</html>

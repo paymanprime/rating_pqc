@@ -1,0 +1,12 @@
+{{template "head" .}}
+<h1>Your check</h1>
+<p class="lede state state-{{.Status.State}}">{{.StateTxt}}</p>
+<dl class="progress">
+  <dt>Names</dt><dd>{{.Status.Lines}}</dd>
+  {{if .Status.Endpoints}}<dt>Endpoints found</dt><dd>{{.Status.Endpoints}}</dd>{{end}}
+  {{if .Status.Groups}}<dt>Addresses measured</dt><dd>{{.Status.GroupsDone}} of {{.Status.Groups}}</dd>{{end}}
+  {{if .Status.Verified.Valid}}<dt>Confirmed</dt><dd>{{.Status.Verified.Time.UTC.Format "2006-01-02 15:04"}} UTC</dd>{{end}}
+  {{if .Status.Delivered.Valid}}<dt>Delivered</dt><dd>{{.Status.Delivered.Time.UTC.Format "2006-01-02 15:04"}} UTC</dd>{{end}}
+</dl>
+{{if .Working}}<p class="hint">This page refreshes every 30 seconds.</p>{{end}}
+{{template "foot" .}}

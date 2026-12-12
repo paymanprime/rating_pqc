@@ -1,0 +1,22 @@
+{{template "head" .}}
+<h1>Will your suppliers' sites break on 15 March 2027?</h1>
+<p class="lede">From 00:00 UTC on 15 March 2027, Chrome and Edge are expected to show a full-page warning on sites whose certificate chain includes a CA key on ECDSA P-256. Enter up to 50 supplier domains and we will email you a report within the hour: which endpoints are affected, and which already offer hybrid post-quantum key exchange.</p>
+{{if .Preview}}<p class="notice">The free check opens to everyone on 18 December. Until then it is open to invited organisations.</p>{{end}}
+{{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+<form method="post" action="/check" class="check">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label for="email">Your work email</label>
+  <input id="email" name="email" type="email" autocomplete="email" required maxlength="254" value="{{.Email}}">
+  <p class="hint">We send a confirmation link there. Nothing is measured until you press the button on the link's page.</p>
+  <label for="names">Supplier domains or hosts, one per line</label>
+  <textarea id="names" name="names" rows="12" required spellcheck="false" placeholder="example.com&#10;login.supplier.co.uk">{{.Names}}</textarea>
+  <p class="hint">A domain (example.com) is checked with the hosts we find under it, up to 25. A host (api.example.com) is checked on its own. IP addresses, wildcards and ports other than 443 are not checked.</p>
+  {{if .Lines}}<table class="lines"><thead><tr><th>Line</th><th>Input</th><th>Outcome</th></tr></thead><tbody>
+  {{range .Lines}}<tr class="{{.Kind}}"><td>{{.No}}</td><td class="mono">{{.Raw}}</td><td>{{if eq .Kind "rejected"}}Refused: {{.Reason}}{{else if eq .Kind "domain"}}Domain {{.Name}}{{else}}Host {{.Name}}{{end}}</td></tr>{{end}}
+  </tbody></table>{{end}}
+  <label class="check-terms"><input type="checkbox" name="terms" value="yes" required> I accept the <a href="/terms">terms</a> and have read the <a href="/privacy">privacy notice</a>.</label>
+  <div class="cf-turnstile" data-sitekey="{{.SiteKey}}"></div>
+  <button type="submit">Send me the confirmation link</button>
+</form>
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+{{template "foot" .}}

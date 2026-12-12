@@ -51,3 +51,13 @@ skip-check:
   - CKV_AWS_338
   # Availability-zone names are read once when each VPC is created.
   - CKV_AWS_394
+  # Stage 1. The database is single-zone until R1, as planned; point-in-time
+  # recovery (five-minute recovery point) covers launch week.
+  - CKV_AWS_157
+  # The Network Load Balancer passes TCP through so that our own service
+  # terminates TLS with the hybrid groups; NLB access logs exist only for TLS
+  # listeners. Each request is logged by the web service instead.
+  - CKV_AWS_91
+  # For the same reason the balancer cannot redirect HTTP to HTTPS; the web
+  # service does, on its port 8080, with an HSTS header.
+  - CKV2_AWS_20

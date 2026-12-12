@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ecdsa"
 	"crypto/x509"
+	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -292,4 +293,103 @@ func (c *Client) WaitChange(ctx context.Context, changeID string, every time.Dur
 		case <-time.After(every):
 		}
 	}
+}
+
+// ---------------------------------------------------------------- Stage 1 additions
+
+// Entry is one message of a batch send. GroupID and DedupID are for FIFO
+// queues and may be empty for standard queues.
+type Entry struct {
+	ID      string
+	Body    string
+	GroupID string
+	DedupID string
+}
+
+// SendMessageBatch sends up to ten messages and returns the IDs of entries
+// that failed, with their reasons.
+func (c *Client) SendMessageBatch(ctx context.Context, queueURL string, es []Entry) (map[string]string, error) {
+	if len(es) == 0 || len(es) > 10 {
+		return nil, fmt.Errorf("sqs: batch of %d messages", len(es))
+	}
+	entries := make([]map[string]any, len(es))
+	for i, e := range es {
+		m := map[string]any{"Id": e.ID, "MessageBody": e.Body}
+		if e.GroupID != "" {
+			m["MessageGroupId"] = e.GroupID
+		}
+		if e.DedupID != "" {
+			m["MessageDeduplicationId"] = e.DedupID
+		}
+		entries[i] = m
+	}
+	var out struct {
+		Failed []struct {
+			ID      string `json:"Id"`
+			Code    string
+			Message string
+		}
+	}
+	if err := c.jsonCall(ctx, "sqs", "1.0", "AmazonSQS.SendMessageBatch", map[string]any{"QueueUrl": queueURL, "Entries": entries}, &out); err != nil {
+		return nil, err
+	}
+	failed := map[string]string{}
+	for _, f := range out.Failed {
+		failed[f.ID] = f.Code + ": " + f.Message
+	}
+	return failed, nil
+}
+
+// ChangeMessageVisibility extends (or ends) a received message's invisibility.
+func (c *Client) ChangeMessageVisibility(ctx context.Context, queueURL, receipt string, visibility time.Duration) error {
+	return c.jsonCall(ctx, "sqs", "1.0", "AmazonSQS.ChangeMessageVisibility", map[string]any{
+		"QueueUrl": queueURL, "ReceiptHandle": receipt, "VisibilityTimeout": int(visibility.Seconds())}, nil)
+}
+
+// Email is a plain-text message for SES.
+type Email struct {
+	From, To, Subject, Text string
+	ConfigurationSet        string
+	// Tags are message tags (name to value), returned in delivery events.
+	Tags map[string]string
+}
+
+// SendEmail sends a plain-text email through the SES v2 API and returns the
+// message ID.
+func (c *Client) SendEmail(ctx context.Context, e Email) (string, error) {
+	in := map[string]any{
+		"FromEmailAddress": e.From,
+		"Destination":      map[string]any{"ToAddresses": []string{e.To}},
+		"Content": map[string]any{"Simple": map[string]any{
+			"Subject": map[string]any{"Data": e.Subject, "Charset": "UTF-8"},
+			"Body":    map[string]any{"Text": map[string]any{"Data": e.Text, "Charset": "UTF-8"}},
+		}},
+	}
+	if e.ConfigurationSet != "" {
+		in["ConfigurationSetName"] = e.ConfigurationSet
+	}
+	if len(e.Tags) > 0 {
+		var tags []map[string]string
+		for k, v := range e.Tags {
+			tags = append(tags, map[string]string{"Name": k, "Value": v})
+		}
+		in["EmailTags"] = tags
+	}
+	body, err := json.Marshal(in)
+	if err != nil {
+		return "", err
+	}
+	hdr := http.Header{}
+	hdr.Set("Content-Type", "application/json")
+	_, b, err := c.do(ctx, "ses", c.Region, http.MethodPost, c.endpoint("email", c.Region)+"/v2/email/outbound-emails", hdr, body)
+	if err != nil {
+		return "", err
+	}
+	var out struct {
+		MessageID string `json:"MessageId"`
+	}
+	if err := json.Unmarshal(b, &out); err != nil {
+		return "", err
+	}
+	return out.MessageID, nil
 }
