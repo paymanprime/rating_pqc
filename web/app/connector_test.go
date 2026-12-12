@@ -132,7 +132,7 @@ func TestConnectorSettings(t *testing.T) {
 		t.Fatal(code)
 	}
 	var audits int
-	_ = w.su.QueryRow(`SELECT count(*) FROM pqr.audit_log WHERE action LIKE 'connector.%' AND tenant_id = $1`, tenantA).Scan(&audits)
+	_ = w.su.QueryRow(`SELECT count(*) FROM audit.log WHERE action LIKE 'connector.%' AND tenant_id = $1`, tenantA).Scan(&audits)
 	if audits != 7 { // create, change, two decisions and an undo, off, on
 		t.Errorf("%d audit entries", audits)
 	}

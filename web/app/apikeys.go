@@ -146,8 +146,11 @@ func (s *Server) apiKeyCreate(c *Call) error {
 		return Bad("Name the key, in at most 100 characters: it is how you will recognise it.")
 	}
 	scopes := []string{"read"}
-	if c.R.PostFormValue("scope") == "write" {
+	switch c.R.PostFormValue("scope") {
+	case "write":
 		scopes = []string{"write"}
+	case "audit": // Stage 6: a SIEM's key, for the audit-log export alone
+		scopes = []string{"audit"}
 	}
 	days, err := strconv.Atoi(c.R.PostFormValue("days"))
 	if err != nil || (days != 0 && days != 30 && days != 90 && days != 365) {

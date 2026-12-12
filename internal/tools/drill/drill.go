@@ -38,7 +38,7 @@ type Table struct {
 }
 
 // Schemas are where the application's data lives.
-var Schemas = []string{"public", "pqr", "obs", "directory", "residency"}
+var Schemas = []string{"public", "pqr", "obs", "directory", "residency", "audit"}
 
 // Checksums records every table in the schemas, in one snapshot: a row count
 // and the MD5 of the rows' text forms in their sorted order (so the order

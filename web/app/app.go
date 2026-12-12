@@ -114,9 +114,13 @@ type Server struct {
 	// RescoreTenant re-scores every supplier of a tenant, in the caller's
 	// transaction (ratings.RescoreTenant): a custom profile was approved.
 	RescoreTenant func(ctx context.Context, tx *sql.Tx, tenant string) error
-	Bank          *evidence.Bank
-	Now           func() time.Time
-	Log           *slog.Logger
+	// AuditRole is the worker role that delivers audit records to a
+	// customer's bucket (PQR_AUDIT_DELIVERY_ROLE): the audit screen shows the
+	// bucket policy that admits it, for the tenant's own prefix only.
+	AuditRole string
+	Bank      *evidence.Bank
+	Now       func() time.Time
+	Log       *slog.Logger
 
 	tmpl    *template.Template
 	limiter *limiter
@@ -226,7 +230,7 @@ func (s *Server) Routes() []Route {
 	var rs []Route
 	for _, g := range [][]Route{s.signinRoutes(), s.buyerRoutes(), s.triageRoutes(), s.portalRoutes(), s.staffRoutes(),
 		s.evidenceRoutes(), s.disputeRoutes(), s.exportRoutes(), s.apiRoutes(), s.passkeyRoutes(), s.ssoRoutes(), s.v3Routes(),
-		s.idpRoutes(), s.connectorRoutes(), s.profileRoutes()} {
+		s.idpRoutes(), s.connectorRoutes(), s.profileRoutes(), s.auditRoutes()} {
 		rs = append(rs, g...)
 	}
 	return rs

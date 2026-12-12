@@ -8,6 +8,7 @@ import (
 	"crypto/ed25519"
 	"crypto/mldsa"
 	"crypto/rand"
+	"strings"
 	"testing"
 	"time"
 
@@ -66,5 +67,65 @@ func TestOpenSSLVectorVerifies(t *testing.T) {
 	}
 	if Verify(pk, []byte(v.Message+" "), sig) {
 		t.Fatal("verified another message")
+	}
+}
+
+// TestAuditCheckpointContext (Stage 6): the same KMS key signs an audit
+// checkpoint under the audit context; the published keys file carries the
+// key under that context and the Ed25519 key beside it; the audit verifier
+// accepts both signatures, and a signature under the manifest context does
+// not pass as a checkpoint's, nor the reverse.
+func TestAuditCheckpointContext(t *testing.T) {
+	sk, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pk := sk.PublicKey().Bytes()
+	k := &KMS{C: fakeKMS(t, pk, func(mu []byte) []byte {
+		sig, err := sk.Sign(rand.Reader, mu, crypto.MLDSAMu)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sig
+	}), Key: "alias/export-signing", Label: "pqr-export-2027"}
+	msg := []byte("22:pqr-audit-checkpoint/1;36:0000000a-0000-4000-8000-000000000000;1:7;64:" + strings.Repeat("ab", 32) + ";27:2027-11-02T10:00:00.000000Z;")
+	ctx := context.Background()
+	audit, err := k.SignContext(ctx, AuditContext, msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	asManifest, err := k.SignManifest(ctx, msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edPub, edPriv, _ := ed25519.GenerateKey(rand.Reader)
+	file, err := PublishWith([]string{"pqr-export-2027"}, [][]byte{pk}, []string{"pqr-audit-ed25519-2027"}, []ed25519.PublicKey{edPub})
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys, err := LoadAuditKeys(file)
+	if err != nil || len(keys) != 2 {
+		t.Fatalf("audit keys: %v %v", keys, err)
+	}
+	v := AuditVerifier(keys)
+	if !v(Alg, audit.KeyID, msg, audit.Sig) {
+		t.Error("the checkpoint's ML-DSA-65 signature does not verify")
+	}
+	if v(Alg, asManifest.KeyID, msg, asManifest.Sig) {
+		t.Error("a signature under the manifest context passed as a checkpoint's")
+	}
+	if Verify(pk, msg, audit.Sig) {
+		t.Error("a checkpoint signature passed as a manifest's")
+	}
+	edSig := ed25519.Sign(edPriv, msg)
+	if !v("Ed25519", KeyID("pqr-audit-ed25519-2027", edPub), msg, edSig) {
+		t.Error("the Ed25519 signature does not verify")
+	}
+	if v("Ed25519", audit.KeyID, msg, edSig) {
+		t.Error("an Ed25519 signature verified under the ML-DSA key's identifier")
+	}
+	// The manifest verifier still finds only manifest-context keys.
+	if mk, err := LoadKeys(file); err != nil || len(mk) != 1 {
+		t.Errorf("manifest keys: %v %v", mk, err)
 	}
 }

@@ -151,7 +151,7 @@ func TestCustomProfiles(t *testing.T) {
 		t.Fatalf("recompute: %s vs %s, %v", stored, again, err)
 	}
 	var auditN int
-	_ = su.QueryRow(`SELECT count(*) FROM pqr.audit_log WHERE tenant_id = $1 AND action = 'profile.approve' AND detail LIKE '%tau%'`, tA).Scan(&auditN)
+	_ = su.QueryRow(`SELECT count(*) FROM audit.log WHERE tenant_id = $1 AND action = 'profile.approve' AND detail LIKE '%tau%'`, tA).Scan(&auditN)
 	if auditN != 1 {
 		t.Errorf("approval audit entries: %d", auditN)
 	}

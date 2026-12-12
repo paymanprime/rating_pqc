@@ -172,6 +172,7 @@ func (w *world) digest(group string) string {
 		UNION ALL SELECT 'cn' || row(x.id, x.base_url, x.client_id, x.secret, x.mapping, x.source, x.disabled_at)::text FROM pqr.connector x WHERE tenant_id IS DISTINCT FROM $1::uuid
 		UNION ALL SELECT 'cv' || row(x.*)::text FROM pqr.connector_vendor x WHERE tenant_id IS DISTINCT FROM $1::uuid
 		UNION ALL SELECT 'cp' || row(x.*)::text FROM pqr.custom_profile x WHERE tenant_id IS DISTINCT FROM $1::uuid
+		UNION ALL SELECT 'ad' || row(x.*)::text FROM pqr.audit_destination x WHERE tenant_id IS DISTINCT FROM $1::uuid
 		UNION ALL SELECT 'a' || row(a.*)::text FROM pqr.artefact a WHERE supplier_id IS DISTINCT FROM $2::uuid
 		UNION ALL SELECT 'an' || row(a.*)::text FROM pqr.answer a WHERE supplier_id IS DISTINCT FROM $2::uuid
 		UNION ALL SELECT 'g' || row(g.*)::text FROM pqr.release_grant g WHERE supplier_id IS DISTINCT FROM $2::uuid

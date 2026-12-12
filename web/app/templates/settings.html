@@ -12,5 +12,5 @@
 </form>
 <h2>Features switched on</h2>
 <ul>{{range $f, $on := $d.Flags}}<li>{{$f}}: {{if $on}}on{{else}}off{{end}}</li>{{else}}<li>None yet.</li>{{end}}</ul>
-{{if eq .Role "owner"}}<p><a href="/app/audit.csv">Download the audit trail (CSV)</a>. Each entry carries the text its hash covers: hash = SHA-256(previous hash ‖ text).</p>{{end}}
+{{if eq .Role "owner"}}<p><a href="/app/audit">The audit log</a>: every action in your organisation, in a hash chain with signed checkpoints, to download or deliver to your SIEM.</p>{{end}}
 {{template "foot" .}}

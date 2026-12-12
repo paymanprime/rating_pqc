@@ -84,6 +84,7 @@ func (a *App) AppServer(ctx context.Context, insecure bool) (*app.Server, error)
 	// Stage 6: custom profiles are checked under the tenant's method, and an
 	// approval re-scores the tenant.
 	s.ProfileMethod, s.RescoreTenant = rd.MethodAt, ratings.RescoreTenant
+	s.AuditRole = Get("PQR_AUDIT_DELIVERY_ROLE")
 	s.Impact = func(ctx context.Context, queueID string, rubric float64, grade int) ([]app.BandChange, error) {
 		cs, err := rd.Impact(ctx, queueID, rubric, grade)
 		out := make([]app.BandChange, len(cs))

@@ -137,6 +137,9 @@ func (s *Server) Routes() []Route {
 		{"GET", "/api/v1/exports/regulator-pack", "read", false, "getRegulatorPack", s.regulatorPack},
 		{"GET", "/api/v1/exports/{id}", "read", false, "getExport", s.exportStatus},
 		{"GET", "/api/v1/exports/{id}/pack.zip", "read", false, "downloadExport", s.exportDownload},
+		// Stage 6: the audit-log export (Enterprise).
+		{"GET", "/api/v1/audit/events", "audit", false, "listAuditEvents", s.auditEvents},
+		{"GET", "/api/v1/audit/checkpoints", "audit", false, "listAuditCheckpoints", s.auditCheckpoints},
 	}
 }
 

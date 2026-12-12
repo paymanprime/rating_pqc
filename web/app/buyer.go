@@ -48,7 +48,7 @@ func (s *Server) buyerRoutes() []Route {
 		{"POST", "/app/users/{id}", OwnerOnly, "", s.userUpdate},
 		{"GET", "/app/settings", BuyerRead, "", s.settings},
 		{"POST", "/app/settings", OwnerOnly, "", s.settingsUpdate},
-		{"GET", "/app/audit.csv", OwnerOnly, "", s.auditExport},
+		{"GET", "/app/audit/stage3.csv", OwnerOnly, "", s.auditExport},
 	}
 }
 
@@ -954,10 +954,11 @@ func (s *Server) settingsUpdate(c *Call) error {
 	return c.redirect("/app/settings", "Saved. Ratings are recomputed with the next run.")
 }
 
-// auditExport is the owner's audit trail as CSV: each entry with the
-// canonical text its hash covers, so each entry's hash can be recomputed:
-// hash = SHA-256(prev || canonical). The chain itself spans every tenant;
-// staff verify it whole (pqr.audit_verify).
+// auditExport is the owner's Stage 3 audit trail as CSV, closed in Stage 6:
+// each entry with the canonical text its hash covers, so each entry's hash
+// can be recomputed: hash = SHA-256(prev || canonical). That chain spans
+// every tenant; staff verify it whole (pqr.audit_verify). Stage 6's chain,
+// one per tenant, is at /app/audit.
 func (s *Server) auditExport(c *Call) error {
 	c.W.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	c.W.Header().Set("Content-Disposition", `attachment; filename="audit.csv"`)

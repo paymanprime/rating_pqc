@@ -15,4 +15,11 @@ func seedStage6(w *world, x func(string, ...any), id func(string) string, see fu
 	for _, m := range []string{w.ids["cpB"], "beta-strict", "BETA-PROFILE-BODY"} {
 		see(m, gB)
 	}
+	// Beta's audit destination, and a record in each tenant's chain.
+	x(`INSERT INTO pqr.audit_destination (tenant_id, bucket, created_by) VALUES ($1, 'beta-siem-bucket', $2)`, TB, w.ids["uBo"])
+	see("beta-siem-bucket", gB)
+	x(`INSERT INTO audit.log (tenant_id, actor, action, object, detail) VALUES ($1, 'user:seed', 'settings.update', 'ALPHA-AUDIT-OBJECT', ''),
+		($2, 'user:seed', 'settings.update', 'BETA-AUDIT-OBJECT', '')`, TA, TB)
+	see("ALPHA-AUDIT-OBJECT", gA)
+	see("BETA-AUDIT-OBJECT", gB)
 }

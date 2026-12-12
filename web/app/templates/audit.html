@@ -1,0 +1,26 @@
+{{template "head" .}}
+{{$d := .Data}}
+<h1>Audit log</h1>
+<p>Every action in your organisation is written to a chain of its own: each record's SHA-256 covers the record before it, so no record can be changed, removed or reordered without breaking every one after it. Every hour a key outside our database signs the chain's head. Download the chain and its checkpoints, and check them yourself with the verifier we publish (<code>pqr-audit-verify</code>).</p>
+<table class="list">
+<tr><th>Records</th><td>{{$d.Head.Seq}}{{if $d.Head.Seq}}, the latest on {{date $d.Head.At}}{{end}}</td></tr>
+<tr><th>Head</th><td><code>{{$d.Head.Hash}}</code></td></tr>
+<tr><th>Signed through</th><td>{{if $d.Head.Signed}}record {{$d.Head.Signed}}, signed {{date $d.Head.SignedAt}}{{else}}not yet: the first checkpoint is signed within the hour{{end}}</td></tr>
+</table>
+<p><a href="/app/audit/export.jsonl">Download the chain</a> (OCSF 1.1 API Activity events, one per line) · <a href="/app/audit/checkpoints.json">Download the checkpoints</a> · <a href="/export-keys.json">The signing keys</a></p>
+<p>Keep the last record you verified: next time, download from it (<code>?after=</code> its number) and verify from its hash. Records written after the last checkpoint are chained but not yet signed, so a cut-off tail of up to an hour cannot be detected from an export alone.</p>
+<p>Before this chain began, records were kept in one chain for all organisations, closed at record {{$d.LegacySeq}} with head <code>{{$d.LegacyHash}}</code>; your chain's first record names it. <a href="/app/audit/stage3.csv">Download your records from it (CSV)</a>.</p>
+<h2>Delivery to your bucket</h2>
+{{if $d.Enterprise}}
+<p>Each day we write the new records, and the checkpoints covering them, to an S3 bucket of yours under <code>pqr-audit/{{$d.Tenant}}/</code>. The bucket must be in this region, with object ownership set to "bucket owner enforced". For Security Lake, convert the JSON lines on your side.</p>
+{{if $d.Policy}}<p>Add this statement to the bucket's policy. It admits our worker only under your organisation's prefix, so no other organisation can deliver to your bucket by naming it:</p>
+<pre>{{$d.Policy}}</pre>{{else}}<p>Your bucket policy must allow our worker role to put objects under that prefix; your account team gives you the role.</p>{{end}}
+{{with $d.Dest}}<p>Delivering to <code>s3://{{.Bucket}}/{{.Prefix}}</code>{{if .Disabled.Valid}} — <strong>off</strong>{{end}}. Delivered through record {{.LastSeq}}{{if .LastAt.Valid}} on {{date .LastAt}}{{end}}.{{if .LastError}} <strong>The last delivery failed: {{.LastError}}</strong>{{end}}</p>{{end}}
+<form method="post" action="/app/audit/destination" class="row">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>Bucket <input name="bucket" required maxlength="63" placeholder="acme-siem-ingest"></label>
+<button>Save</button>
+</form>
+{{with $d.Dest}}{{if not .Disabled.Valid}}<form method="post" action="/app/audit/destination" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="off" value="1"><button class="link">Turn delivery off</button></form>{{end}}{{end}}
+{{else}}<p>Daily delivery to your own bucket, and pulling the chain into your SIEM with an API key, are part of the Enterprise tier.</p>{{end}}
+{{template "foot" .}}

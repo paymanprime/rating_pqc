@@ -85,7 +85,9 @@ locals {
 
   svc_env = {
     web = merge({
-      PQR_EXPORT_KEYS = jsonencode(local.export_keys)
+      PQR_EXPORT_KEYS         = jsonencode(local.export_keys)
+      PQR_AUDIT_ED25519_KEYS  = jsonencode(local.audit_keys)
+      PQR_AUDIT_DELIVERY_ROLE = aws_iam_role.service["worker"].arn
       }, local.eu.workos_client_id != "" ? {
       PQR_WORKOS_CLIENT_ID = local.eu.workos_client_id
     } : {})

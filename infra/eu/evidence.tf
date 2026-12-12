@@ -125,6 +125,9 @@ resource "aws_lambda_function" "packsigner" {
     variables = {
       PQR_EXPORT_KEY       = aws_kms_key.export.arn
       PQR_EXPORT_KEY_LABEL = local.eu.export_key_label
+      # Stage 6: audit checkpoints, Ed25519 beside ML-DSA-65 (audit.tf).
+      PQR_AUDIT_ED25519_KEY   = aws_kms_key.audit.arn
+      PQR_AUDIT_ED25519_LABEL = local.audit_label
     }
   }
 

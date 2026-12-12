@@ -18,7 +18,8 @@ jobs:
   # normaliser, the certificate-search answer, the transcript parser, the CSV
   # writer), and 2,000 random hierarchies for the classifier. Stage 2 adds the
   # hello codec's parser (U-03). Stage 4 adds the signed-handshake checkers
-  # (W-02, W-03) and the passkey verifier.
+  # (W-02, W-03) and the passkey verifier. Stage 6 adds the published audit
+  # verifier's parser (T-3).
   fuzz:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -55,6 +56,7 @@ jobs:
           ./probe/e4tls FuzzCheck
           ./probe/sshprobe FuzzCheck
           ./web/webauthn FuzzParse
+          ./auditlog FuzzParse
           LIST
 
   # Stage 2: the static OpenSSL the prober image carries for V1(b) still

@@ -173,7 +173,7 @@ func asOwner(ctx context.Context, db *sql.DB, f func(*sql.Tx) error) error {
 }
 
 func audit(ctx context.Context, tx *sql.Tx, tenant, actor, action, object, detail string) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO pqr.audit_log (tenant_id, actor, action, object, detail, prev, hash) VALUES ($1, $2, $3, $4, $5, '', '')`,
+	_, err := tx.ExecContext(ctx, `INSERT INTO audit.log (tenant_id, actor, action, object, detail) VALUES ($1, $2, $3, $4, $5)`,
 		tenant, actor, action, object, detail)
 	return err
 }

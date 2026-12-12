@@ -1,8 +1,10 @@
 package tenants
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -95,7 +97,9 @@ var moveSteps = []step{
 	{table: "tenant_domain", filter: `x.tenant_id = $1`},
 	{table: "export", filter: `x.tenant_id = $1`},
 	{table: "passkey", filter: `x.email IN (SELECT u.email FROM pqr.app_user u WHERE u.tenant_id = $1)`, shared: true},
-	{table: "audit_log", filter: `x.tenant_id = $1`, order: "x.seq"},
+	// Stage 6: where the tenant's audit chain is delivered. The chain itself
+	// moves verbatim (copyAudit); Stage 3's closed log takes no more rows.
+	{table: "audit_destination", filter: `x.tenant_id = $1`},
 }
 
 // derived are columns the destination makes itself, so they are neither
@@ -122,6 +126,7 @@ type MoveReport struct {
 	Steps   []StepReport `json:"steps"`
 	Objects []string     `json:"objects"` // object prefixes to copy between the regions' buckets
 	Kept    int          `json:"kept"`    // shared rows the destination already held, kept as they were
+	Audit   AuditReport  `json:"audit"`   // the tenant's audit chain (Stage 6)
 }
 
 type querier interface {
@@ -254,6 +259,13 @@ func Copy(ctx context.Context, src, dst *sql.DB, tenant, by string, now time.Tim
 			rep.Kept += r.Rows - r.Inserted
 		}
 	}
+	// Stage 6: the tenant's audit chain continues verbatim in the new stack:
+	// each record must extend the head there with its own hash, so the
+	// chain (and every checkpoint the customer holds) verifies across the
+	// move. Its Stage 3 entries go with it, as they were.
+	if rep.Audit, err = copyAudit(ctx, stx, dtx, tenant, from); err != nil {
+		return nil, err
+	}
 	// Objects in the buckets: the tenant's packs, and the artefacts copied.
 	rep.Objects = append(rep.Objects, "exports/"+tenant+"/")
 	rs, err := stx.QueryContext(ctx, `SELECT x.id::text FROM pqr.artefact x WHERE x.id IN `+artefacts+` ORDER BY 1`, tenant)
@@ -283,6 +295,63 @@ func Copy(ctx context.Context, src, dst *sql.DB, tenant, by string, now time.Tim
 		return nil, err
 	}
 	return rep, stx.Commit()
+}
+
+// AuditReport is what moved of the tenant's audit log.
+type AuditReport struct {
+	Records     int    `json:"records"`
+	Head        string `json:"head"`
+	Checkpoints int    `json:"checkpoints"`
+	Legacy      int    `json:"legacy"`
+}
+
+func copyAudit(ctx context.Context, stx, dtx *sql.Tx, tenant, from string) (AuditReport, error) {
+	var r AuditReport
+	if _, err := dtx.ExecContext(ctx, `SET LOCAL pqr.audit_import = 'on'`); err != nil {
+		return r, err
+	}
+	var rows []byte
+	if err := stx.QueryRowContext(ctx, `SELECT coalesce(json_agg(x ORDER BY x.seq), '[]') FROM audit.log x WHERE x.tenant_id = $1`, tenant).Scan(&rows); err != nil {
+		return r, err
+	}
+	res, err := dtx.ExecContext(ctx, `INSERT INTO audit.log (tenant_id, seq, at, supplier_id, actor, action, object, detail, prev, hash)
+		SELECT tenant_id, seq, at, supplier_id, actor, action, object, detail, prev, hash
+		FROM json_populate_recordset(NULL::audit.log, $1) ORDER BY seq`, rows)
+	if err != nil {
+		return r, fmt.Errorf("move: audit chain: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	r.Records = int(n)
+	if _, err := dtx.ExecContext(ctx, `SET LOCAL pqr.audit_import = 'off'`); err != nil {
+		return r, err
+	}
+	var srcHead, dstHead []byte
+	_ = stx.QueryRowContext(ctx, `SELECT hash FROM audit.head WHERE tenant_id = $1`, tenant).Scan(&srcHead)
+	_ = dtx.QueryRowContext(ctx, `SELECT hash FROM audit.head WHERE tenant_id = $1`, tenant).Scan(&dstHead)
+	if !bytes.Equal(srcHead, dstHead) {
+		return r, fmt.Errorf("move: the audit chain's head differs after the copy")
+	}
+	r.Head = hex.EncodeToString(dstHead)
+	if err := stx.QueryRowContext(ctx, `SELECT coalesce(json_agg(x), '[]') FROM audit.checkpoint x WHERE x.tenant_id = $1`, tenant).Scan(&rows); err != nil {
+		return r, err
+	}
+	if res, err = dtx.ExecContext(ctx, `INSERT INTO audit.checkpoint SELECT * FROM json_populate_recordset(NULL::audit.checkpoint, $1) ON CONFLICT DO NOTHING`, rows); err != nil {
+		return r, err
+	}
+	n, _ = res.RowsAffected()
+	r.Checkpoints = int(n)
+	if err := stx.QueryRowContext(ctx, `SELECT coalesce(json_agg(x ORDER BY x.seq), '[]') FROM pqr.audit_log x WHERE x.tenant_id = $1 AND x.redacted_at IS NULL`,
+		tenant).Scan(&rows); err != nil {
+		return r, err
+	}
+	if res, err = dtx.ExecContext(ctx, `INSERT INTO audit.legacy_moved (tenant_id, seq, at, supplier_id, actor, action, object, detail, prev, hash, from_stack)
+		SELECT tenant_id, seq, at, supplier_id, actor, action, object, detail, prev, hash, $2 FROM json_populate_recordset(NULL::pqr.audit_log, $1)
+		ON CONFLICT DO NOTHING`, rows, from); err != nil {
+		return r, err
+	}
+	n, _ = res.RowsAffected()
+	r.Legacy = int(n)
+	return r, nil
 }
 
 // Switch names the new region in the directory, which replicates; this
@@ -374,7 +443,7 @@ func Purge(ctx context.Context, db *sql.DB, tenant string, now time.Time) (int, 
 		return nil
 	}
 	// The tenant's own rows, children first.
-	for _, t := range []string{"custom_profile", "connector_vendor", "connector", "webhook_delivery", "webhook", "api_key", "export", "sso_connection", "tenant_domain", "rating_preview", "rating",
+	for _, t := range []string{"audit_destination", "custom_profile", "connector_vendor", "connector", "webhook_delivery", "webhook", "api_key", "export", "sso_connection", "tenant_domain", "rating_preview", "rating",
 		"rating_snapshot", "campaign_item", "campaign", "release_grant", "challenge", "handshake_evidence", "endpoint_role", "endpoint_exclusion",
 		"data_flow", "idp", "endpoint", "tenant_supplier", "tenant_flag"} {
 		if err := exec(`DELETE FROM pqr.`+t+` WHERE tenant_id = $1`, tenant); err != nil {
@@ -419,7 +488,17 @@ func Purge(ctx context.Context, db *sql.DB, tenant string, now time.Time) (int, 
 	if err := exec(`DELETE FROM pqr.passkey WHERE email NOT IN (SELECT email FROM pqr.app_user)`); err != nil {
 		return n, err
 	}
-	// The audit chain keeps its links; the entries lose their content.
+	// Stage 6: the tenant's chain leaves this stack (it continues in the
+	// other); the head stays, so it can never restart here.
+	if err := exec(`SELECT set_config('pqr.audit_purge', $1, true)`, tenant); err != nil {
+		return n, err
+	}
+	for _, q := range []string{`DELETE FROM audit.checkpoint WHERE tenant_id = $1`, `DELETE FROM audit.log WHERE tenant_id = $1`} {
+		if err := exec(q, tenant); err != nil {
+			return n, err
+		}
+	}
+	// Stage 3's closed log keeps its links; the entries lose their content.
 	if err := exec(`UPDATE pqr.audit_log SET tenant_id = NULL, supplier_id = NULL, actor = '', action = 'redacted', object = '', detail = '',
 		redacted_at = $2 WHERE tenant_id = $1 AND redacted_at IS NULL`, tenant, now); err != nil {
 		return n, err

@@ -107,12 +107,22 @@ func Tx(ctx context.Context, db *sql.DB, p Principal, f func(*sql.Tx) error) err
 	return tx.Commit()
 }
 
-// Audit appends to the audit log as the transaction's principal. The
-// database chains the entry to the one before it.
+// PlatformChain is the audit chain of records that concern no tenant: a
+// supplier contact's actions and the signer's grades (Stage 6).
+const PlatformChain = "00000000-0000-0000-0000-000000000000"
+
+// Audit appends to the audit log as the transaction's principal: to its
+// tenant's chain, or for a supplier contact to the platform chain under its
+// supplier. The database chains the entry to the one before it (Stage 6:
+// one chain per tenant, audit.log).
 func Audit(ctx context.Context, tx *sql.Tx, p Principal, action, object, detail string) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO pqr.audit_log (tenant_id, supplier_id, actor, action, object, detail, prev, hash)
-		VALUES (NULLIF($1, '')::uuid, NULLIF($2, '')::uuid, $3, $4, $5, $6, '', '')`,
-		p.Tenant, p.Supplier, p.Actor, action, object, detail)
+	chain := p.Tenant
+	if chain == "" {
+		chain = PlatformChain
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO audit.log (tenant_id, supplier_id, actor, action, object, detail)
+		VALUES ($1::uuid, NULLIF($2, '')::uuid, $3, $4, $5, $6)`,
+		chain, p.Supplier, p.Actor, action, object, detail)
 	return err
 }
 

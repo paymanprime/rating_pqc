@@ -59,7 +59,7 @@ func TestTenantCommands(t *testing.T) {
 	}
 	var owners, audits int
 	_ = db.QueryRow(`SELECT count(*) FROM pqr.app_user WHERE tenant_id = $1 AND role = 'owner'`, id).Scan(&owners)
-	_ = db.QueryRow(`SELECT count(*) FROM pqr.audit_log WHERE tenant_id = $1 AND actor = 'admin:M'`, id).Scan(&audits)
+	_ = db.QueryRow(`SELECT count(*) FROM audit.log WHERE tenant_id = $1 AND actor = 'admin:M'`, id).Scan(&audits)
 	if owners != 2 || audits != 4 {
 		t.Fatalf("%d owners and %d audit rows, want 2 and 4", owners, audits)
 	}

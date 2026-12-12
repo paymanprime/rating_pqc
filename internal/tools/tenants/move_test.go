@@ -59,9 +59,18 @@ func seedMove(t *testing.T, db *sql.DB) {
 		VALUES ('c0000000-0000-4000-8000-0000000000cc', $1, 'servicenow', 'https://bank-eu.service-now.com', 'pqr', decode(repeat('ef', 40), 'hex'), 'a0000000-0000-4000-8000-0000000000a1')`, mT)
 	x(`INSERT INTO pqr.connector_vendor (connector_id, tenant_id, vendor_id, state, supplier_id, matched_by, applied_seq)
 		VALUES ('c0000000-0000-4000-8000-0000000000cc', $1, 'v0001', 'matched', $2, 'person', 7)`, mT, mS1)
+	// Stage 3's log, from before it closed (the test opens it for the seed).
+	x(`ALTER TABLE pqr.audit_log DISABLE TRIGGER audit_log_closed`)
 	for _, a := range []struct{ tenant, action string }{{mT, "settings.update"}, {mU, "settings.update"}, {mT, "campaign.create"}, {mU, "supplier.import"}} {
 		x(`INSERT INTO pqr.audit_log (tenant_id, actor, action, object, detail) VALUES ($1, 'user:x', $2, 'tenant', 'z 6')`, a.tenant, a.action)
 	}
+	x(`ALTER TABLE pqr.audit_log ENABLE TRIGGER audit_log_closed`)
+	// Stage 6's chains: three records for the moving tenant, two for the other.
+	for _, a := range []struct{ tenant, action string }{{mT, "profile.update"}, {mU, "settings.update"}, {mT, "profile.approve"}, {mT, "user.add"}, {mU, "user.add"}} {
+		x(`INSERT INTO audit.log (tenant_id, actor, action, object, detail) VALUES ($1, 'user:x', $2, 'tenant', 'line;break')`, a.tenant, a.action)
+	}
+	x(`INSERT INTO audit.checkpoint (tenant_id, seq, hash, signed_at, alg, key_id, sig) SELECT tenant_id, seq, hash, now(), 'Ed25519', 'k', '\x01'
+		FROM audit.head WHERE tenant_id = $1`, mT)
 }
 
 func TestMove(t *testing.T) {
@@ -104,7 +113,8 @@ func TestMove(t *testing.T) {
 		`SELECT count(*) FROM pqr.tenant`: 1, `SELECT count(*) FROM pqr.tenant_flag WHERE enabled`: 2, `SELECT count(*) FROM pqr.answer`: 1,
 		`SELECT count(*) FROM pqr.artefact`: 1, `SELECT count(*) FROM pqr.grade_queue`: 1, `SELECT count(*) FROM pqr.rating`: 1,
 		`SELECT count(*) FROM pqr.endpoint`: 3, `SELECT count(*) FROM pqr.campaign`: 1, `SELECT count(*) FROM pqr.webhook`: 1,
-		`SELECT count(*) FROM pqr.audit_log WHERE tenant_id IS NOT NULL`: 2, `SELECT count(*) FROM pqr.session`: 0,
+		`SELECT count(*) FROM audit.legacy_moved`: 2, `SELECT count(*) FROM audit.log WHERE tenant_id = '` + mT + `'`: 3,
+		`SELECT count(*) FROM audit.checkpoint`: 1, `SELECT count(*) FROM pqr.session`: 0,
 		`SELECT count(*) FROM pqr.supplier WHERE name = 'Mailer GmbH'`: 1,
 		`SELECT count(*) FROM pqr.connector`:                           1, `SELECT count(*) FROM pqr.connector_vendor WHERE matched_by = 'person' AND applied_seq = 7`: 1,
 	} {
@@ -118,9 +128,18 @@ func TestMove(t *testing.T) {
 		t.Errorf("numbers changed in transit: %v %v", score, attested)
 	}
 	var dbroken sql.NullInt64
-	_ = dst.QueryRow(`SELECT pqr.audit_verify()`).Scan(&dbroken)
-	if dbroken.Valid {
-		t.Errorf("the destination's audit chain breaks at %d", dbroken.Int64)
+	var drecords int
+	_ = dst.QueryRow(`SELECT records, first_bad FROM audit.verify($1)`, mT).Scan(&drecords, &dbroken)
+	if dbroken.Valid || drecords != 3 || rep.Audit.Records != 3 || rep.Audit.Legacy != 2 || rep.Audit.Checkpoints != 1 {
+		t.Errorf("the destination's audit chain: %d records, first bad %v; report %+v", drecords, dbroken, rep.Audit)
+	}
+	// The chain continues there: the next record extends the moved head.
+	if _, err := dst.Exec(`INSERT INTO audit.log (tenant_id, actor, action, object) VALUES ($1, 'user:x', 'settings.update', 'tenant')`, mT); err != nil {
+		t.Fatal(err)
+	}
+	var cbad sql.NullInt64
+	if err := dst.QueryRow(`SELECT first_bad FROM audit.verify($1)`, mT).Scan(&cbad); err != nil || cbad.Valid {
+		t.Errorf("the continued chain breaks at %v (%v)", cbad, err)
 	}
 	if n := count(src, `SELECT count(*) FROM pqr.tenant_flag WHERE tenant_id = $1 AND enabled`, mT); n != 0 {
 		t.Errorf("the source still acts for the tenant: %d flags on", n)
@@ -156,6 +175,8 @@ func TestMove(t *testing.T) {
 		`SELECT count(*) FROM pqr.endpoint WHERE supplier_id = '` + mS2 + `'`: 1, `SELECT count(*) FROM pqr.app_user`: 1,
 		`SELECT count(*) FROM pqr.audit_log WHERE tenant_id = $1`: 0, `SELECT count(*) FROM pqr.audit_log WHERE redacted_at IS NOT NULL`: 2,
 		`SELECT count(*) FROM pqr.audit_log WHERE tenant_id = '` + mU + `'`: 2, `SELECT count(*) FROM pqr.tenant_flag`: 1,
+		`SELECT count(*) FROM audit.log WHERE tenant_id = $1`: 0, `SELECT count(*) FROM audit.checkpoint WHERE tenant_id = $1`: 0,
+		`SELECT count(*) FROM audit.head WHERE tenant_id = $1`: 1, `SELECT count(*) FROM audit.log WHERE tenant_id = '` + mU + `'`: 2,
 	} {
 		args := []any{}
 		if strings.Contains(q, "$1") {
@@ -180,6 +201,7 @@ func TestMove(t *testing.T) {
 var notMoved = map[string]string{
 	"webhook_delivery": "deliveries in flight end at the switch; the new region's are its own",
 	"tenant_move":      "the move's own record, kept in the source",
+	"audit_log":        "Stage 3's closed log: the tenant's entries go to audit.legacy_moved there, and are redacted here at the purge",
 }
 
 // TestMoveCoversEveryTable: every table with a tenant's rows is either copied

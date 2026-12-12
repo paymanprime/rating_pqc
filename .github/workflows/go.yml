@@ -149,6 +149,7 @@ jobs:
           ./probe/mtc FuzzClassify
           ./probe/samlmeta FuzzParse
           ./probe/idpfind FuzzFromHTML
+          ./auditlog FuzzParse
           LIST
 
       - name: probing.txt expires at least 90 days ahead

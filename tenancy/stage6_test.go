@@ -9,7 +9,7 @@ import (
 	"github.com/paymanprime/rating_pqc/tenancy"
 )
 
-var tablesStage6 = []string{"custom_profile"}
+var tablesStage6 = []string{"custom_profile", "audit_destination"}
 
 func seedStage6(t *testing.T, e *env, x func(string, ...any), id func(string) string) {
 	t.Helper()
@@ -24,6 +24,7 @@ func seedStage6(t *testing.T, e *env, x func(string, ...any), id func(string) st
 			  CASE WHEN $4 = 'active' THEN '{"tau":1}'::jsonb END, CASE WHEN $4 = 'active' THEN now() END)`,
 			id(p.name), p.ten, p.short, p.state, p.author)
 	}
+	x(`INSERT INTO pqr.audit_destination (tenant_id, bucket, created_by) VALUES ($1, 'alpha-siem-bucket', $2)`, A, UA)
 }
 
 func (e *env) allowedStage6(pr principal, table string, r row, onList func(string) bool) bool {
@@ -32,6 +33,8 @@ func (e *env) allowedStage6(pr principal, table string, r row, onList func(strin
 	switch table {
 	case "custom_profile":
 		return buyer && r["tenant_id"] == p.Tenant
+	case "audit_destination":
+		return buyer && r["tenant_id"] == p.Tenant && (p.Role == tenancy.Owner || p.Role == tenancy.System)
 	}
 	return false
 }
@@ -39,6 +42,8 @@ func (e *env) allowedStage6(pr principal, table string, r row, onList func(strin
 var wantStage6 = map[string]int{
 	"A-owner/custom_profile": 2, "A-viewer/custom_profile": 2, "worker-A/custom_profile": 2, "B-owner/custom_profile": 1,
 	"S1-contact/custom_profile": 0, "service/custom_profile": 0, "signer/custom_profile": -1,
+	"A-owner/audit_destination": 1, "A-viewer/audit_destination": 0, "worker-A/audit_destination": 1, "B-owner/audit_destination": 0,
+	"service/audit_destination": 0, "S1-contact/audit_destination": 0, "signer/audit_destination": -1,
 	"A-owner/app_user": 4, "A-viewer/app_user": 4, // the second owner who approved A's profile
 }
 
@@ -81,5 +86,14 @@ func (e *env) checkWritesStage6(t *testing.T, c *checker) {
 	got = e.try(t, ownerB, `UPDATE pqr.tenant SET profile = 'custom/' || $1::text || '/strict' WHERE id = $1::uuid`, B)
 	c.ok(got != "1", "B used a profile that is only a draft: %s", got)
 	c.ok(is1(e.try(t, ownerA, `UPDATE pqr.tenant SET profile = 'custom/' || $1::text || '/strict' WHERE id = $1::uuid`, A)), "A could not use its active profile")
-	_ = tenancy.Owner
+	// The audit destination: an owner's, for its own tenant; the worker
+	// records deliveries; nobody else.
+	c.ok(e.try(t, ownerB, `INSERT INTO pqr.audit_destination (tenant_id, bucket, created_by) VALUES ($1, 'b-bucket', $2)`, B, UB) == "1",
+		"B's owner could not set its destination")
+	c.ok(e.try(t, ownerA, `INSERT INTO pqr.audit_destination (tenant_id, bucket, created_by) VALUES ($1, 'x-bucket', $2)`, B, UA) == "denied",
+		"A's owner set B's destination")
+	c.ok(e.try(t, analystA, `UPDATE pqr.audit_destination SET bucket = 'evil-bucket'`) == "0", "A's analyst changed the destination")
+	c.ok(e.try(t, ownerB, `UPDATE pqr.audit_destination SET bucket = 'evil-bucket' WHERE tenant_id = $1`, A) == "0", "B changed A's destination")
+	c.ok(e.try(t, worker, `UPDATE pqr.audit_destination SET last_seq = 9 WHERE tenant_id = $1`, A) == "1", "worker-A could not record a delivery")
+	c.ok(e.try(t, ownerA, `UPDATE pqr.audit_destination SET prefix = 'elsewhere/' WHERE tenant_id = $1`, A) != "1", "a destination outside pqr-audit/")
 }

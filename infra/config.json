@@ -138,5 +138,11 @@
     "defer_to_eu": false,
     "mtc": "",
     "mtc_plan": false
+  },
+  "_comment_stage6": "Stage 6 (docs/stage6/manual-steps.md). audit_key_label and eu_audit_key_label name the Ed25519 keys that sign audit checkpoints beside ML-DSA-65 (the US and EU stacks); retired_audit_keys lists earlier ones ({label, key ARN}) so older checkpoints still verify.",
+  "stage6": {
+    "audit_key_label": "pqr-audit-ed25519-2027",
+    "eu_audit_key_label": "pqr-audit-ed25519-eu-2027",
+    "retired_audit_keys": []
   }
 }

@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"mime/multipart"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/paymanprime/rating_pqc/auditlog"
 	"github.com/paymanprime/rating_pqc/evidence"
 	"github.com/paymanprime/rating_pqc/internal/jobq"
 )
@@ -291,16 +293,28 @@ func TestEndToEnd(t *testing.T) {
 		}
 	}
 
-	// 12. The audit trail holds every step, and its chain verifies.
-	csv := alphaOwner.get("/app/audit.csv")
-	must(t, csv, http.StatusOK, "suppliers.import", "campaign.create", "campaign.send")
-	mustNot(t, csv, "Beta", TB)
-	// audit_verify is the owner's; the superuser stands in for the staff tool.
-	var bad *int64
-	if err := w.su.QueryRow(`SELECT pqr.audit_verify()`).Scan(&bad); err != nil {
+	// 12. The audit trail holds every step, and its chain verifies: in the
+	// database, and with the published verifier from the owner's download.
+	jl := alphaOwner.get("/app/audit/export.jsonl")
+	must(t, jl, http.StatusOK, "suppliers.import", "campaign.create", "campaign.send")
+	mustNot(t, jl, "Beta", TB)
+	rep, err := auditlog.Verify(strings.NewReader(jl.body), TA, auditlog.Anchor{Hash: auditlog.Genesis}, nil, nil)
+	if err != nil || rep.Records == 0 {
+		t.Fatalf("the owner's download does not verify: %+v %v", rep, err)
+	}
+	var bad sql.NullInt64
+	if err := w.su.QueryRow(`SELECT first_bad FROM audit.verify($1)`, TA).Scan(&bad); err != nil {
 		t.Fatal(err)
 	}
-	if bad != nil {
-		t.Fatalf("the audit chain breaks at row %d", *bad)
+	if bad.Valid {
+		t.Fatalf("the audit chain breaks at row %d", bad.Int64)
 	}
+	// Delivery (Enterprise, on for the seeded tenants): the screen gives the
+	// bucket policy that admits our worker under this organisation's prefix
+	// only.
+	w.s.AuditRole = "arn:aws:iam::111122223333:role/worker-task"
+	must(t, alphaOwner.get("/app/audit"), http.StatusOK, "arn:aws:iam::111122223333:role/worker-task",
+		"arn:aws:s3:::YOUR-BUCKET/pqr-audit/"+TA+"/*")
+	alphaOwner.post("/app/audit/destination", url.Values{"bucket": {"alpha-siem"}})
+	must(t, alphaOwner.get("/app/audit"), http.StatusOK, "s3://alpha-siem/pqr-audit/", "arn:aws:s3:::alpha-siem/pqr-audit/"+TA+"/*")
 }
