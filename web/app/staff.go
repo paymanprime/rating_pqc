@@ -527,6 +527,17 @@ type gradeItem struct {
 	Sample, Reviewed           bool
 	Verification               *verificationView
 	Assessment                 *pqcmm.Result
+	// The extraction agent's proposals for this question and document,
+	// and the one the signer started from.
+	Proposals []proposalView
+	From      string
+}
+
+type proposalView struct {
+	ID, Grade, Reason, State string
+	Rubric                   float64
+	Quotes                   []string
+	Model, Prompt            string
 }
 
 type verificationView struct {
@@ -578,13 +589,49 @@ func (s *Server) loadGradeItem(c *Call, id string) (*gradeItem, error) {
 		g.Pages = append(g.Pages, i)
 	}
 	g.Contradictions, err = s.contradictions(c, `AND x.answer_id = (SELECT answer_id FROM pqr.grade_queue WHERE id = $1)`, id)
-	return g, err
+	if err != nil || g.ArtefactID == "" {
+		return g, err
+	}
+	rs, err := s.Grader.QueryContext(c.R.Context(), `SELECT p.id::text, p.rubric::float8, p.grade, p.quotes, p.reason, p.state, r.model, r.prompt
+		FROM pqr.agent_proposal p JOIN pqr.agent_run r ON r.id = p.run_id
+		WHERE p.artefact_id = $1 AND p.question_id = $2 ORDER BY p.created_at DESC LIMIT 5`, g.ArtefactID, qid)
+	if err != nil {
+		return nil, err
+	}
+	defer rs.Close()
+	for rs.Next() {
+		var p proposalView
+		var grade int
+		var quotes []byte
+		if err := rs.Scan(&p.ID, &p.Rubric, &grade, &quotes, &p.Reason, &p.State, &p.Model, &p.Prompt); err != nil {
+			return nil, err
+		}
+		p.Grade = fmt.Sprintf("E%d", grade)
+		_ = json.Unmarshal(quotes, &p.Quotes)
+		g.Proposals = append(g.Proposals, p)
+	}
+	return g, rs.Err()
+}
+
+// proposal finds one of the item's open proposals.
+func (g *gradeItem) proposal(id string) *proposalView {
+	for i := range g.Proposals {
+		if g.Proposals[i].ID == id && g.Proposals[i].State == "proposed" {
+			return &g.Proposals[i]
+		}
+	}
+	return nil
 }
 
 func (s *Server) staffItem(c *Call) error {
 	g, err := s.loadGradeItem(c, c.R.PathValue("id"))
 	if err != nil {
 		return err
+	}
+	// Starting from an agent's proposal fills the form in; the signer still
+	// reads the pages, and decides.
+	if p := g.proposal(c.R.URL.Query().Get("proposal")); p != nil {
+		g.From, g.Rubric, g.Grade, g.Reason = p.ID, strconv.FormatFloat(p.Rubric, 'g', -1, 64), p.Grade[1:], truncateText(p.Reason, 300)
 	}
 	return c.staffRender("staff_item", g.Q.ID+": "+g.Q.Topic, g)
 }
@@ -608,6 +655,16 @@ func (s *Server) staffGrade(c *Call) error {
 		return s.staffDecide(c, g, f("action"))
 	case "assess":
 		return s.staffAssess(c, g)
+	case "reject_proposal":
+		p := g.proposal(f("proposal"))
+		if p == nil {
+			return Bad("That proposal has been decided already.")
+		}
+		if _, err := s.Grader.ExecContext(c.R.Context(), `UPDATE pqr.agent_proposal SET state = 'rejected', decided_by = $2, decided_at = now()
+			WHERE id = $1 AND state = 'proposed'`, p.ID, c.staff.Email); err != nil {
+			return err
+		}
+		return c.redirect("/staff/items/"+g.ID, "Proposal rejected.")
 	}
 	if g.State != "queued" {
 		return Bad("This item has been graded already.")
@@ -631,15 +688,33 @@ func (s *Server) staffGrade(c *Call) error {
 		}
 		if len(changes) > 0 {
 			g.Changes = changes
+			if g.proposal(f("proposal")) != nil {
+				g.From = f("proposal")
+			}
 			return c.staffRender("staff_confirm", "Confirm a band change", g)
 		}
 	}
 	confirmed := f("confirm") == "1"
+	from := g.proposal(f("proposal"))
 	tx, err := s.Grader.BeginTx(c.R.Context(), nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback() //nolint:errcheck
+	if from != nil {
+		// The proposal the signer started from: accepted as proposed, or edited.
+		state := "edited"
+		if from.Rubric == rubric && from.Grade == fmt.Sprintf("E%d", grade) {
+			state = "accepted"
+		}
+		if _, err := tx.ExecContext(c.R.Context(), `UPDATE pqr.agent_proposal SET state = $2, decided_by = $3, decided_at = now()
+			WHERE id = $1 AND state = 'proposed'`, from.ID, state, c.staff.Email); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(c.R.Context(), `UPDATE pqr.grade_queue SET proposal_id = $2 WHERE id = $1`, id, from.ID); err != nil {
+			return err
+		}
+	}
 	res, err := tx.ExecContext(c.R.Context(), `UPDATE pqr.grade_queue SET rubric = $2, grade = $3, passage = $4, reason = $5, graded_by = $6,
 		graded_at = now(), state = 'graded', band_change_confirmed = $7 WHERE id = $1 AND state = 'queued'`,
 		id, rubric, grade, g.Passage, g.Reason, c.staff.Email, confirmed)

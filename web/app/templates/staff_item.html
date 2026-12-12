@@ -40,15 +40,23 @@
 <label>PKI Consortium certificate, if any <input name="certificate" maxlength="100"></label>
 <button name="action" value="assess">Record the assessment</button>
 </form>{{end}}
+{{with $d.Proposals}}<h2>The agent's proposals</h2>
+<p>Machine proposals, checked by the guard: every quote is in the document, and no proposal is above E2. They are not grades; read the pages.</p>
+{{range .}}<div class="proposal"><p><strong>Rubric {{.Rubric}}, {{.Grade}}</strong> ({{.State}}; {{.Model}}, prompt {{.Prompt}}): {{.Reason}}</p>
+<ul>{{range .Quotes}}<li><q>{{.}}</q></li>{{end}}</ul>
+{{if eq .State "proposed"}}<p><a href="/staff/items/{{$d.ID}}?proposal={{.ID}}">Start from this proposal</a></p>
+<form method="post" action="/staff/items/{{$d.ID}}"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="proposal" value="{{.ID}}"><button name="action" value="reject_proposal">Reject the proposal</button></form>{{end}}</div>
+{{end}}{{end}}
 <h2>Grade</h2>
 <form method="post" action="/staff/items/{{$d.ID}}">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
+{{if $d.From}}<input type="hidden" name="proposal" value="{{$d.From}}"><p class="notice">Filled in from the agent's proposal: check it against the pages.</p>{{end}}
 <fieldset><legend>Rubric level</legend>
-<label><input type="radio" name="rubric" value="1" required> 1, meets</label><label><input type="radio" name="rubric" value="0.5"> 0.5, partly</label><label><input type="radio" name="rubric" value="0"> 0, does not</label></fieldset>
+<label><input type="radio" name="rubric" value="1" required {{if eq $d.Rubric "1"}}checked{{end}}> 1, meets</label><label><input type="radio" name="rubric" value="0.5" {{if eq $d.Rubric "0.5"}}checked{{end}}> 0.5, partly</label><label><input type="radio" name="rubric" value="0" {{if eq $d.Rubric "0"}}checked{{end}}> 0, does not</label></fieldset>
 <fieldset><legend>Evidence grade</legend>
-<label><input type="radio" name="grade" value="2" required> E2, dated and signed document</label><label><input type="radio" name="grade" value="1"> E1, document or specific statement</label><label><input type="radio" name="grade" value="0"> E0, unsupported</label></fieldset>
-<label>Passage relied on (page and line) <input name="passage" maxlength="200"></label>
-<label>Reason, one line <input name="reason" required maxlength="300"></label>
+<label><input type="radio" name="grade" value="2" required {{if eq $d.Grade "2"}}checked{{end}}> E2, dated and signed document</label><label><input type="radio" name="grade" value="1" {{if eq $d.Grade "1"}}checked{{end}}> E1, document or specific statement</label><label><input type="radio" name="grade" value="0" {{if eq $d.Grade "0"}}checked{{end}}> E0, unsupported</label></fieldset>
+<label>Passage relied on (page and line) <input name="passage" maxlength="200" value="{{$d.Passage}}"></label>
+<label>Reason, one line <input name="reason" required maxlength="300" value="{{$d.Reason}}"></label>
 <button>Record grade</button>
 </form>
 {{end}}

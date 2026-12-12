@@ -102,3 +102,39 @@ func TestSignerAndVerifiedGrades(t *testing.T) {
 		t.Errorf("%d PQCMM verifications", n)
 	}
 }
+
+// The agent's proposals sit beside the pages; the signer starts from one,
+// or rejects it, and only the signer's decision becomes a grade.
+func TestSignerAndAgentProposals(t *testing.T) {
+	w := newWorld(t)
+	SA := w.sup[gSA]
+	var run, p1, p2 string
+	if err := w.su.QueryRow(`INSERT INTO pqr.agent_run (supplier_id, artefact_id, model, prompt, input_sha256) VALUES ($1, $2, 'test-model', 'extract/1', 'h')
+		RETURNING id::text`, SA, w.ids["fSA"]).Scan(&run); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []*string{&p1, &p2} {
+		if err := w.su.QueryRow(`INSERT INTO pqr.agent_proposal (run_id, supplier_id, artefact_id, question_id, rubric, grade, quotes, reason)
+			VALUES ($1, $2, $3, 'L1', 0.5, 1, '["AGENT-QUOTE: an inventory exists for some components"]', 'AGENT-REASON partial inventory') RETURNING id::text`,
+			run, SA, w.ids["fSA"]).Scan(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	signer := w.as(w.person("signer"))
+	q := w.ids["qSA"]
+	must(t, signer.get("/staff/items/"+q), http.StatusOK, "The agent's proposals", "AGENT-QUOTE", "test-model", "Start from this proposal")
+	page := signer.get("/staff/items/" + q + "?proposal=" + p1)
+	must(t, page, http.StatusOK, "Filled in from the agent", `value="`+p1+`"`, "AGENT-REASON partial inventory")
+	must(t, signer.post("/staff/items/"+q, url.Values{"action": {"reject_proposal"}, "proposal": {p2}}), http.StatusSeeOther, "Proposal+rejected")
+	// The signer edits the level: the proposal is recorded as edited, and the grade is the signer's.
+	must(t, signer.post("/staff/items/"+q, url.Values{"proposal": {p1}, "rubric": {"1"}, "grade": {"1"}, "passage": {"p.1 l.3"}, "reason": {"inventory covers all components"}, "confirm": {"1"}}),
+		http.StatusSeeOther, "Graded")
+	var s1, s2, from string
+	var grade int
+	w.su.QueryRow(`SELECT state FROM pqr.agent_proposal WHERE id = $1`, p1).Scan(&s1)                                        //nolint:errcheck
+	w.su.QueryRow(`SELECT state FROM pqr.agent_proposal WHERE id = $1`, p2).Scan(&s2)                                        //nolint:errcheck
+	w.su.QueryRow(`SELECT coalesce(proposal_id::text, ''), grade FROM pqr.grade_queue WHERE id = $1`, q).Scan(&from, &grade) //nolint:errcheck
+	if s1 != "edited" || s2 != "rejected" || from != p1 || grade != 1 {
+		t.Errorf("proposal %s, other %s, queue from %q grade %d", s1, s2, from, grade)
+	}
+}

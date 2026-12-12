@@ -24,5 +24,7 @@ func stage4(app *appenv.App, q *jobq.Queue, mail e4.Mailer, log *slog.Logger) []
 	rc.Register(q)
 	vj := &e3.Jobs{S: app.Verifiers(), On: flag("verifiers")}
 	vj.Register(q)
+	// The extraction agent's jobs are not registered here: cmd/agent runs
+	// them in its own task, whose only route out is to the model API.
 	return []func(context.Context) error{rc.Schedule, vj.Schedule}
 }

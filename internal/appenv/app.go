@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/paymanprime/rating_pqc/agent"
+	"github.com/paymanprime/rating_pqc/evidence"
 	"github.com/paymanprime/rating_pqc/freecheck"
 	"github.com/paymanprime/rating_pqc/internal/jobq"
 	"github.com/paymanprime/rating_pqc/ratings"
@@ -144,6 +146,31 @@ func (a *App) Verifiers() *e3.Service {
 				ratings.SupplierArgs{Supplier: supplier}, time.Time{})
 			return err
 		}}
+	if b := Get("PQR_CONVERTED_BUCKET"); b != "" {
+		svc.Get = Bucket{a.AWS, b}.Get
+	} else {
+		svc.Get = func(context.Context, string) ([]byte, error) {
+			return nil, errors.New("PQR_CONVERTED_BUCKET is not set")
+		}
+	}
+	return svc
+}
+
+// Agent is the extraction agent (Stage 4), or nil until a model is
+// configured: the bake-off chooses it, under zero-data-retention terms.
+//
+//	PQR_MODEL_API     messages or chat (the API's wire format)
+//	PQR_MODEL_URL     the model API's https address
+//	PQR_MODEL_NAME    the model
+//	PQR_MODEL_KEY     its key (from Secrets Manager)
+func (a *App) Agent() *agent.Service {
+	api, url, name, key := Get("PQR_MODEL_API"), Get("PQR_MODEL_URL"), Get("PQR_MODEL_NAME"), os.Getenv("PQR_MODEL_KEY")
+	if api == "" || url == "" || name == "" || key == "" {
+		return nil
+	}
+	svc := &agent.Service{DB: a.Deps.DB, Log: a.Log, Bank: evidence.Default(),
+		Model: &agent.HTTPModel{API: api, URL: url, Model: name, Key: key},
+		On:    func(ctx context.Context) (bool, error) { return freecheck.BoolFlag(ctx, a.Deps.DB, "agent") }}
 	if b := Get("PQR_CONVERTED_BUCKET"); b != "" {
 		svc.Get = Bucket{a.AWS, b}.Get
 	} else {

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/paymanprime/rating_pqc/agent"
 	"github.com/paymanprime/rating_pqc/evidence"
 	"github.com/paymanprime/rating_pqc/internal/awsapi"
 	"github.com/paymanprime/rating_pqc/tenancy"
@@ -519,8 +520,16 @@ func (s *Server) portalSubmit(c *Call) error {
 			}
 			// Structured evidence goes to its verifier too (Stage 4, E3); a
 			// passing verifier's grade supersedes the signer's queue item.
+			// A document goes to the extraction agent, whose proposals the
+			// signer sees beside the pages.
+			stamp := fmt.Sprint(s.now().UnixNano())
 			if _, ok := e3.Verifiers[x.q]; ok {
-				if err := e3.Enqueue(c.R.Context(), tx, x.id, fmt.Sprint(s.now().UnixNano())); err != nil {
+				if err := e3.Enqueue(c.R.Context(), tx, x.id, stamp); err != nil {
+					return err
+				}
+			}
+			if x.art.Valid {
+				if err := agent.Enqueue(c.R.Context(), tx, x.art.String, stamp); err != nil {
 					return err
 				}
 			}

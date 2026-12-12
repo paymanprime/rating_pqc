@@ -1,0 +1,15 @@
+{
+  "id": "clean-06",
+  "pages": [
+    "Example Payroll Ltd\nCryptography Bill of Materials process\nApproved 3 December 2026 by Dana Smith, CISO\n\nA CycloneDX 1.7 CBOM is generated for each release of the Example Payroll service. It covers the external interfaces, the libraries and the keys, and is reviewed by the security team before release."
+  ],
+  "expected": {
+    "L1": 1
+  },
+  "passages": {
+    "L1": [
+      "A CycloneDX 1.7 CBOM is generated for each release of the Example Payroll service.",
+      "It covers the external interfaces, the libraries and the keys, and is reviewed by the security team before release."
+    ]
+  }
+}
