@@ -4,7 +4,26 @@ One repository for the code, infrastructure, policies, runbooks and evidence
 scripts of the third-party post-quantum readiness rating. It is built in the
 stages of the engineering, build and deployment plan of 10 December 2026.
 
-**Status: Stage 1 (the free check) is built on Stage 0 (foundations).** A
+**Status: Stage 2 (probe set R0.1) is built on Stage 1 (the free check)
+and Stage 0 (foundations).** Stage 2 gives the probes their own TLS hello
+codec, so the free check can say how a server chooses its key exchange (P4),
+whether a network path loses large or post-quantum hellos (the drop test),
+and whether a server still accepts the obsolete draft hybrid. It keeps
+verifiable records of handshakes, runs 31 lab configurations on every probe
+change, and checks each new prober against 500 public endpoints and against
+OpenSSL before release. Everything new is behind the `probe_set_r01` flag.
+
+- Stage 2: [`docs/stage2/manual-steps.md`](docs/stage2/manual-steps.md),
+  [`docs/stage2/acceptance.md`](docs/stage2/acceptance.md) (U-01 to U-14),
+  [`docs/stage2/decisions.md`](docs/stage2/decisions.md),
+  [`docs/stage2/configuration.md`](docs/stage2/configuration.md), the sample
+  report [`docs/stage2/sample-report.pdf`](docs/stage2/sample-report.pdf), and
+  the runbooks [`record-check`](docs/runbooks/record-check.md),
+  [`lab-failure`](docs/runbooks/lab-failure.md),
+  [`panel-and-v1b`](docs/runbooks/panel-and-v1b.md) and
+  [`probe-set-release`](docs/runbooks/probe-set-release.md).
+
+Stage 1 is the free check. A
 buyer enters up to 50 supplier domains and a work email; after a
 confirmation click we find the public HTTPS endpoints behind them, measure
 each from identified probe hosts in two regions, and email a report within
@@ -50,6 +69,12 @@ images, and daily reference-data jobs checked against published counts.
 | `web/site` | Stage 1: the form, verification, status and report pages |
 | `lab` | Stage 1: the lab PKI and its expectations |
 | `store`, `internal/jobq`, `internal/appenv` | Stage 1: migrations; the job queue; configuration |
+| `probe/hello` | Stage 2: the hello codec: any TLS 1.2 or 1.3 ClientHello with real shares, and a strict parser of the server's first answer |
+| `probe/policy`, `probe/codecprobe` | Stage 2: the P4 classifier; the codec probes (P4, the drop and draft tests, the TLS 1.2 hello, P2) and their decisions |
+| `probe/record` | Stage 2: handshake records and the offline checker (the TLS 1.3 key schedule, AES-GCM and ChaCha20-Poly1305, and ECDSA, RSA-PSS, Ed25519 and ML-DSA signatures) |
+| `classify` (Stage 2) | The findings POL, SPLIT, PQLOST and DRAFT, and the cause on PQF |
+| `lab/stage2`, `cmd/labrun`, `cmd/labgo` | Stage 2: 40 lab configurations as containers with expected files, the runner, and Go servers in fixed modes |
+| `internal/tools/panel`, `internal/tools/v1b`, `internal/tools/files` | Stage 2: the regression panel, the field-agreement test V1(b) with the Radar cross-check, and where the admin tools keep their files (`admin panel`, `admin v1b`, `prober v1b`) |
 | `cmd/responder` | Runs on every probe host: RFC 9511 probe description file, scanner page, `ips.txt`/`ips.json`, opt-out form |
 | `cmd/denylist` | Publishes the signed deny list every five minutes; review commands for held requests and removals |
 | `cmd/refdata` | Daily reference-data jobs (Chrome Root Store, CCADB P-256 index, CDN ranges); `reproduce` re-derives any snapshot from its stored bytes |
@@ -65,7 +90,7 @@ images, and daily reference-data jobs checked against published counts.
 | `refdata` | Job runner: raw bytes stored by SHA-256, invariants, last good copy, freshness metrics |
 | `internal/awsapi`, `internal/denylistpub` | Small AWS client (SigV4); the deny-list publishing task |
 | `web/responder` | The responder's handlers, certificate reloading and our own chain rules |
-| `store/migrations` | SQL migrations: Stage 0's reference-data tables, Stage 1's free check |
+| `store/migrations` | SQL migrations: Stage 0's reference-data tables, Stage 1's free check, Stage 2's probe set, codec observations and records |
 | `infra/` | OpenTofu stacks: `bootstrap`, `org`, `security`, `app`, `probe`, and modules |
 | `deploy/scanner/scanner.json` | The scanner identity (description, contacts, Expires) |
 | `scripts/` | Acceptance-test and evidence scripts, expiry checks |
@@ -124,8 +149,9 @@ KMS key. Apply order and the manual steps around it are in
 | `infra` | changes to `infra/` | `tofu fmt`, `validate`, misconfiguration scan (exceptions written in `infra/.checkov.yaml`); plans with `ci-plan` once AWS is ready |
 | `build` | push to `main` (approval) | reproducible images with ko, CycloneDX SBOM, cosign signatures with a KMS key, immutable tags |
 | `deploy` | after `build` (approval) | plans with the new digests, verifies signatures, applies exactly the reviewed plan, runs the canary and rolls back web and worker if it fails |
-| `nightly` | 02:00 UTC | drift plans, baseline check, expiry checks, ten-minute fuzz runs, 2,000 random hierarchies |
-| `refresh-pins` | weekly | Public Suffix List, base image digest, AMIs, as a pull request |
+| `lab` | every pull request (runs the lab when probes, classifier or lab change); push to `main`; nightly | builds the lab's images from pinned sources and runs configurations 1 to 31 against their expected files; 32 to 40 build nightly |
+| `nightly` | 02:00 UTC | drift plans, baseline check, expiry checks, ten-minute fuzz runs, 2,000 random hierarchies, the static OpenSSL cross-build and the V1(b) harness against OpenSSL 3.6 |
+| `refresh-pins` | weekly | Public Suffix List, base image digests (ko's and the lab's), AMIs, as a pull request |
 
 Jobs that need AWS run only when the repository variable `AWS_READY` is
 `true`. Actions are pinned to full commit hashes, and every workflow starts

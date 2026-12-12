@@ -38,13 +38,19 @@ an `https://` URL to download, or `data:...` with the content inline
    Check after the deploy: `scripts/run-task.sh admin flag list` shows
    `probe_set_r01 false`, and the next canary passes.
 
+3. **Required check.** An owner of the repository adds
+   `lab, configurations 1 to 31` to the required checks for `main` (it runs
+   on every pull request, and builds the lab only when the change touches
+   what the lab tests).
+
 ## Characterisation sign-off (C; by Gate 1, Wed 6 Jan 17:00)
 
 Configurations whose answer comes from observation are `kind: C`. Their
 files say `status: awaiting` until C signs them off; `characterise` lists the
 fields still to fill. For each (2, 5, 6, 8, 10, 12's P2 groups, 16, 17):
 
-1. Take the observed values from the lab run's `lab-observed` artifact
+1. Take the observed values from the lab job's log (the `observed` lines under
+   each awaiting configuration) or its `lab-observed` artifact
    (`observed.json`, one entry per configuration and target).
 2. Check them with an independent client, OpenSSL 3.6 `s_client`, from the
    lab runner (`docker compose -f lab/stage2/compose.yaml run --rm runner sh`
