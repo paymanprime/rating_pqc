@@ -60,3 +60,49 @@ func New(t testing.TB) *sql.DB {
 	})
 	return db
 }
+
+// Test passwords for the Stage 3 roles. Roles are cluster-wide, so every test
+// database shares them; the passwords only ever exist on test servers.
+const (
+	AppPassword    = "pqr-test-app"
+	GraderPassword = "pqr-test-grader"
+)
+
+var userRE = regexp.MustCompile(`user=\S+`)
+var passwordRE = regexp.MustCompile(`password=\S+`)
+
+// Roles returns connections to db's database as pqr_app and pqr_grader, the
+// roles the application and the signer's tools use: not superusers, and
+// unable to bypass row security, so tests see what production sees.
+func Roles(t testing.TB, db *sql.DB) (app, grader *sql.DB) {
+	t.Helper()
+	ctx := context.Background()
+	var name string
+	if err := db.QueryRowContext(ctx, `SELECT current_database()`).Scan(&name); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range [][2]string{{"pqr_app", AppPassword}, {"pqr_grader", GraderPassword}} {
+		if _, err := db.ExecContext(ctx, fmt.Sprintf("ALTER ROLE %s LOGIN PASSWORD '%s'", r[0], r[1])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	open := func(user, pw string) *sql.DB {
+		dsn := dbnameRE.ReplaceAllString(os.Getenv("PQR_TEST_DATABASE_URL"), "dbname="+name)
+		if !dbnameRE.MatchString(dsn) {
+			dsn += " dbname=" + name
+		}
+		dsn = userRE.ReplaceAllString(dsn, "user="+user)
+		if passwordRE.MatchString(dsn) {
+			dsn = passwordRE.ReplaceAllString(dsn, "password="+pw)
+		} else {
+			dsn += " password=" + pw
+		}
+		c, err := store.Open(ctx, dsn)
+		if err != nil {
+			t.Fatalf("connecting as %s: %v", user, err)
+		}
+		t.Cleanup(func() { c.Close() })
+		return c
+	}
+	return open("pqr_app", AppPassword), open("pqr_grader", GraderPassword)
+}
