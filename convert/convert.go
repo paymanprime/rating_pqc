@@ -6,8 +6,10 @@
 // strips metadata and anything appended. Plain text and JSON, such as a CBOM
 // or a configuration export (Stage 4), are checked to be UTF-8 without
 // control characters and passed on unchanged for the verifiers, which parse
-// them with bounded, memory-safe readers. Word and Excel files, and anything
-// else, are not opened: they wait in quarantine (needs-pdf) or are refused.
+// them with bounded, memory-safe readers. Word, Excel and PowerPoint files
+// are converted to PDF by LibreOffice, with macros off (office.go), where the
+// sandbox has it; elsewhere they wait in quarantine (needs-pdf). Anything
+// else is refused.
 package convert
 
 import (
@@ -107,6 +109,8 @@ func officeZip(b []byte) bool {
 // Options bound one conversion.
 type Options struct {
 	PDFToPPM, PDFToText, PDFInfo string   // tool paths; default from PATH
+	Soffice                      string   // LibreOffice; empty leaves Office files waiting for a PDF (needs-pdf)
+	OfficeMemoryBytes            uint64   // LibreOffice's address-space limit; default 3 GiB
 	Limiter                      []string // argv prefix that runs a tool under limits; default: this binary's "limit" mode
 	MaxBytes                     int64
 	MaxPages                     int
@@ -148,6 +152,9 @@ func (o Options) with() Options {
 	}
 	if o.TextBytes == 0 {
 		o.TextBytes = d.TextBytes
+	}
+	if o.OfficeMemoryBytes == 0 {
+		o.OfficeMemoryBytes = 3 << 30
 	}
 	for _, t := range []*string{&o.PDFToPPM, &o.PDFToText, &o.PDFInfo} {
 		if *t == "" {
@@ -218,7 +225,26 @@ func Convert(ctx context.Context, data []byte, o Options) (Result, error) {
 		}
 		r.State, r.Structured = Converted, data
 	case Office:
-		r.State, r.Error = NeedsPDF, "Word, Excel and PowerPoint files are converted from February; upload a PDF"
+		if o.Soffice == "" {
+			r.State, r.Error = NeedsPDF, "Word, Excel and PowerPoint files are not converted yet; upload a PDF"
+			return r, nil
+		}
+		b, msg, err := office(ctx, data, o)
+		if err != nil {
+			return r, err
+		}
+		if msg == "" {
+			var pages []Page
+			if pages, msg, err = pdf(ctx, b, o); err != nil {
+				return r, err
+			}
+			r.Pages = pages
+		}
+		if msg != "" {
+			r.State, r.Error, r.Pages = Rejected, msg, nil
+			return r, nil
+		}
+		r.State = Converted
 	default:
 		r.State, r.Error = Rejected, "not a PDF, PNG, JPEG, GIF, text or JSON file"
 	}

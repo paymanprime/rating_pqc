@@ -43,6 +43,7 @@ jobs:
       PQR_REQUIRE_DATABASE: "1"
       PQR_REQUIRE_TYPST: "1"
       PQR_REQUIRE_POPPLER: "1"
+      PQR_REQUIRE_CHROME: "1"  # the V6 harness test; the runner image has Google Chrome
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -58,11 +59,12 @@ jobs:
           test "$(go env GOVERSION)" = "go${GO_VERSION}" || { echo "toolchain $(go env GOVERSION), want go${GO_VERSION}"; exit 1; }
           grep -q "^toolchain go${GO_VERSION}$" go.mod || { echo "go.mod toolchain line does not match ${GO_VERSION}"; exit 1; }
 
-      - name: Typst (pinned, checksum-verified), and Poppler for the PDF and conversion tests
+      - name: Typst (pinned, checksum-verified), Poppler and LibreOffice for the PDF and conversion tests
         run: |
           scripts/fetch-typst.sh x86_64 "$RUNNER_TEMP/bin/typst"
           echo "PQR_TYPST=$RUNNER_TEMP/bin/typst" >> "$GITHUB_ENV"
-          sudo apt-get update -q && sudo apt-get install -y -q poppler-utils
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends poppler-utils libreoffice-writer-nogui libreoffice-calc-nogui
+          echo "PQR_REQUIRE_SOFFICE=1" >> "$GITHUB_ENV"
 
       - name: Python's cryptography with ML-DSA, for the pack verifier (W-09)
         run: |

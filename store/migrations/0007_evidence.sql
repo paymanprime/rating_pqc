@@ -548,6 +548,8 @@ CREATE POLICY v3p_service ON v3_pair FOR ALL TO pqr_app USING (is_service()) WIT
 CREATE POLICY v3g_grader ON v3_grade FOR SELECT TO pqr_grader USING (grader = cur_actor());
 CREATE POLICY v3g_grader_ins ON v3_grade FOR INSERT TO pqr_grader WITH CHECK (grader = cur_actor());
 CREATE POLICY v3g_service ON v3_grade FOR SELECT TO pqr_app USING (is_service());
+-- The draw copies each item's original queue grade in, as grader 'queue'.
+CREATE POLICY v3g_queue ON v3_grade FOR INSERT TO pqr_app WITH CHECK (is_service() AND grader = 'queue');
 
 -- ---------------------------------------------------------------- privileges
 
@@ -558,7 +560,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON endpoint_role, passkey TO pqr_app;
 GRANT SELECT, INSERT, UPDATE (name, revoked_at, last_used_at, expires_at) ON api_key TO pqr_app;
 GRANT SELECT (id, tenant_id, url, events, rotated_at, created_by, created_at, disabled_at), INSERT,
   UPDATE (url, events, secret, old_secret, rotated_at, disabled_at) ON webhook TO pqr_app;
-GRANT SELECT ON v3_grade TO pqr_app;
+GRANT SELECT, INSERT ON v3_grade TO pqr_app;
 GRANT SELECT ON handshake_evidence, verification, cmvp_certificate, agent_run, v3_pair TO pqr_grader;
 GRANT SELECT, UPDATE (state, decided_by, decided_at) ON agent_proposal TO pqr_grader;
 GRANT SELECT, UPDATE (state, acked_at, acked_by, remeasure_due, decided_at, decided_by, outcome, decision,
@@ -648,6 +650,13 @@ CREATE FUNCTION webhook_secrets(p_id uuid) RETURNS TABLE (url text, secret bytea
   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pqr, pg_catalog AS $$
   SELECT w.url, w.secret, CASE WHEN w.rotated_at > now() - interval '24 hours' THEN w.old_secret END
     FROM webhook w WHERE is_service() AND w.id = p_id AND w.disabled_at IS NULL $$;
+
+-- V3's draw: the signer's graded items, without their content (the
+-- validation tool, as the service).
+CREATE FUNCTION v3_candidates() RETURNS TABLE (id uuid, question_id text, has_artefact boolean, rubric numeric, grade int)
+  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pqr, pg_catalog AS $$
+  SELECT q.id, q.question_id, q.artefact_id IS NOT NULL, q.rubric, q.grade FROM grade_queue q
+   WHERE is_service() AND q.state = 'graded' AND q.source = 'signer' AND q.rubric IS NOT NULL AND q.grade IS NOT NULL $$;
 
 -- An owner rotates a webhook's secret: the old one keeps signing for 24
 -- hours (webhook_secrets), so receivers can move over. The application may
@@ -756,7 +765,7 @@ CREATE FUNCTION supplier_contact_emails(p_supplier uuid) RETURNS TABLE (email te
 DO $$ DECLARE f text; BEGIN
   FOREACH f IN ARRAY ARRAY['supplier_contact_emails(uuid)', 'challenge_issue(bytea, uuid, text, text, interval)', 'challenge_spend(bytea, text)',
       'grade_verified(uuid, boolean, boolean)', 'api_key_lookup(text)', 'api_key_used(text)', 'webhook_secrets(uuid)',
-      'webhook_targets(uuid, text)', 'webhook_targets_all(text)', 'webhook_rotate(uuid, bytea)',
+      'webhook_targets(uuid, text)', 'webhook_targets_all(text)', 'webhook_rotate(uuid, bytea)', 'v3_candidates()',
       'passkey_for(bytea)', 'passkeys_of(text)', 'passkey_used(bytea, bigint, bytea)', 'webauthn_challenge_put(bytea, text, text, bytea)',
       'webauthn_challenge_take(bytea, text, bytea)', 'sso_provision(text, text, text, text, text[], bytea)',
       'sso_for_domain(text)', 'session_passkey(bytea)',

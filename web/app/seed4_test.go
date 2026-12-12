@@ -107,6 +107,16 @@ func seedStage4(w *world, x func(string, ...any), id func(string) string, see fu
 		see(m, gB)
 	}
 
+	// V3: a drawn pair, with the queue's grade and another grader's, which
+	// the signer's blind view never shows.
+	x(`INSERT INTO pqr.v3_pair (id, run, queue_id, stratum, position) VALUES ($1, 'V3-RUN', $2, 'core5/document', 1)`, id("v3A"), w.ids["qSA"])
+	x(`INSERT INTO pqr.v3_grade (pair_id, grader, rubric, grade, note) VALUES ($1, 'queue', 1, 2, 'V3-QUEUE-NOTE'),
+		($1, 'signer:consultant@rating.example', 0.5, 1, 'V3-OTHER-NOTE')`, w.ids["v3A"])
+	see(w.ids["v3A"], gSt)
+	see("V3-RUN", gSt)
+	see("V3-QUEUE-NOTE")
+	see("V3-OTHER-NOTE")
+
 	// Single sign-on: each buyer's connection and domains.
 	x(`INSERT INTO pqr.sso_connection (id, tenant_id, organization_id, role_groups) VALUES
 		('conn_ALPHA-SSO', $1, 'org_ALPHA-ORG', '{"PQR Owners": "owner"}'), ('conn_BETA-SSO', $2, 'org_BETA-ORG', '{}')`, TA, TB)

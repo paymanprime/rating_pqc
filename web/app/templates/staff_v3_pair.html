@@ -1,0 +1,23 @@
+{{template "head" .}}
+{{$d := .Data}}
+<h1>Pair {{$d.Position}} of {{$d.Of}} <small>{{$d.Run}} · {{$d.Stratum}}</small></h1>
+<h2>{{$d.Q.ID}}: {{$d.Q.Topic}}</h2>
+<p>{{$d.Q.Question}}</p>
+<dl class="rubric"><dt>1 (meets)</dt><dd>{{$d.Q.Rubric.Meets}}</dd><dt>0.5 (partly)</dt><dd>{{$d.Q.Rubric.Partly}}</dd><dt>0 (does not)</dt><dd>{{$d.Q.Rubric.DoesNot}}</dd></dl>
+<p class="muted">Evidence expected: {{$d.Q.Evidence}}</p>
+<h3>The supplier's answer</h3>
+{{if $d.NA}}<p>Not applicable: {{$d.NAReason}}</p>{{else}}<pre class="answer">{{$d.Body}}</pre>{{end}}
+<p class="muted">{{if $d.SignedBy}}Signed by {{$d.SignedBy}}. {{end}}{{if $d.Dated.Valid}}Dated {{date $d.Dated}}.{{end}}</p>
+{{if $d.Pages}}<h3>{{$d.Filename}}</h3><div class="pages">{{range $d.Pages}}<img src="/staff/v3/pairs/{{$d.ID}}/pages/{{.}}" alt="page {{.}}">{{end}}</div>{{end}}
+{{if $d.Done}}<p class="notice">You graded this pair: rubric {{$d.Rubric}}, E{{$d.Grade}}. {{$d.Note}}</p>
+{{else}}<form method="post" action="/staff/v3/pairs/{{$d.ID}}">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<fieldset><legend>Rubric level</legend>
+<label><input type="radio" name="rubric" value="1" required> 1</label> <label><input type="radio" name="rubric" value="0.5"> 0.5</label> <label><input type="radio" name="rubric" value="0"> 0</label></fieldset>
+<fieldset><legend>Grade</legend>
+<label><input type="radio" name="grade" value="2" required> E2</label> <label><input type="radio" name="grade" value="1"> E1</label> <label><input type="radio" name="grade" value="0"> E0</label></fieldset>
+<label>Note (optional) <input name="note" maxlength="1000" size="60"></label>
+<button>Save, and go to the next pair</button>
+</form>{{end}}
+<p><a href="/staff/v3">All runs</a></p>
+{{template "foot" .}}

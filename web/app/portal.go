@@ -12,6 +12,7 @@ import (
 
 	"github.com/paymanprime/rating_pqc/agent"
 	"github.com/paymanprime/rating_pqc/evidence"
+	"github.com/paymanprime/rating_pqc/freecheck"
 	"github.com/paymanprime/rating_pqc/internal/awsapi"
 	"github.com/paymanprime/rating_pqc/tenancy"
 	"github.com/paymanprime/rating_pqc/verify/e3"
@@ -336,7 +337,11 @@ func (s *Server) portalUploads(c *Call) error {
 	if err != nil {
 		return err
 	}
-	return c.render("portal_uploads", "Uploads", map[string]any{"Artefacts": as, "Max": s.Cfg.MaxUpload >> 20})
+	office, err := freecheck.BoolFlag(c.R.Context(), s.DB, "office_conversion")
+	if err != nil {
+		return err
+	}
+	return c.render("portal_uploads", "Uploads", map[string]any{"Artefacts": as, "Max": s.Cfg.MaxUpload >> 20, "Office": office})
 }
 
 // portalUploadNew records an upload and gives the browser a form that posts
@@ -399,7 +404,7 @@ func (s *Server) portalUploadDone(c *Call) error {
 	if err != nil {
 		return err
 	}
-	return c.redirect("/portal/uploads", "Uploaded. It is being converted; PDFs and images take a minute. Word and Excel files wait until you upload a PDF.")
+	return c.redirect("/portal/uploads", "Uploaded. It is being converted; most files take a minute.")
 }
 
 func (s *Server) portalPage(c *Call) error {

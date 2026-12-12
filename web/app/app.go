@@ -88,9 +88,12 @@ type Server struct {
 	SSO       *SSO       // single sign-on through the broker; nil turns it off
 	// RequirePasskeys makes owners prove a passkey before owner-only routes.
 	RequirePasskeys bool
-	Bank            *evidence.Bank
-	Now             func() time.Time
-	Log             *slog.Logger
+	// V3Graders are staff who may use only the blind-grading view (V3's
+	// outside grader).
+	V3Graders map[string]bool
+	Bank      *evidence.Bank
+	Now       func() time.Time
+	Log       *slog.Logger
 
 	tmpl    *template.Template
 	limiter *limiter
@@ -199,7 +202,7 @@ func Bad(format string, a ...any) error {
 func (s *Server) Routes() []Route {
 	var rs []Route
 	for _, g := range [][]Route{s.signinRoutes(), s.buyerRoutes(), s.triageRoutes(), s.portalRoutes(), s.staffRoutes(),
-		s.evidenceRoutes(), s.disputeRoutes(), s.exportRoutes(), s.apiRoutes(), s.passkeyRoutes(), s.ssoRoutes()} {
+		s.evidenceRoutes(), s.disputeRoutes(), s.exportRoutes(), s.apiRoutes(), s.passkeyRoutes(), s.ssoRoutes(), s.v3Routes()} {
 		rs = append(rs, g...)
 	}
 	return rs
@@ -267,6 +270,10 @@ func (s *Server) serve(rt Route, w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		c.staff = ss
+		if s.v3Only(c, rt) {
+			s.v3Refuse(w, r, c)
+			return
+		}
 	} else if rt.Who != Public {
 		if !s.loadSession(c) {
 			if r.Method == http.MethodGet {
