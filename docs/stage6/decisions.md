@@ -57,6 +57,10 @@ still hold.
   linked, invites and role changes are refused, and single sign-on
   provisions nobody: it signs in the users the directory (or the tenant)
   already has, with their role.
+- **After a directory is unlinked, or deleted at the broker**, single
+  sign-on provisions from claims again, as before linking: the identity
+  provider still decides who may sign in, and the tenant's owners manage
+  roles on the users page.
 - **A role downgrade does not revoke keys**: a key's scope was granted
   when it was made, and the owner sees each key's maker on the API page.
 - **The nightly comparison is the drift check**: it lists the directory's

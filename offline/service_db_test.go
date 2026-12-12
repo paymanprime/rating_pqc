@@ -195,12 +195,12 @@ func TestService(t *testing.T) {
 	}
 
 	// The supplier's own run: E3, never counted in ratings, no rescore.
-	sid, err := s.Issue(ctx, supplier, sPay, targets[:1], 1, 7)
-	if err == nil {
+	if _, err := s.Issue(ctx, supplier, sPay, targets[:1], 1, 7); err == nil {
 		t.Fatal("the supplier issued a batch for an endpoint the buyer declared")
 	}
 	x(`INSERT INTO pqr.endpoint (supplier_id, host, port, protocol, source, attribution) VALUES ($1, 'erp.internal.test', 443, 'tls', 'supplier', 'own')`, sPay)
-	if sid, err = s.Issue(ctx, supplier, sPay, targets[:1], 1, 7); err != nil {
+	sid, err := s.Issue(ctx, supplier, sPay, targets[:1], 1, 7)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.SignPending(ctx); err != nil {

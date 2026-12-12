@@ -4,19 +4,42 @@ One repository for the code, infrastructure, policies, runbooks and evidence
 scripts of the third-party post-quantum readiness rating. It is built in the
 stages of the engineering, build and deployment plan of 10 December 2026.
 
-**Status: Stage 5 (assurance and Europe) is built on Stage 4 (verified
-evidence, R2), Stage 3 (monitoring and scoring, R1), Stage 2 (probe set
-R0.1), Stage 1 (the free check) and Stage 0 (foundations).** Stage 5 adds
-method 1.1, which scores the keys that sign a supplier's identity tokens and
-its DNS zone, detects Merkle Tree Certificates and brings the NIST IR 8547
-profile, announced with a back-test and individual notices. It adds a
-European stack in eu-central-1 that keeps European tenants' data there and
-shares only public observations and the region directory with the US,
-guarded on every migration; requests reaching the wrong stack are redirected
-or answered 421. Buyers can push grades and actions into ServiceNow. An
-evidence analyst grades the queue, a signer re-grades a 10% blind sample
-weekly, and SOC 2's control matrix, restore drills, a disclosure policy and
-standing tests in stable Chrome round out the operations.
+**Status: Stage 6 (the Enterprise tier, the data API, the on-premises
+verifier, SOC 2 Type II; R4) is built on Stage 5 (assurance and Europe),
+Stage 4 (verified evidence, R2), Stage 3 (monitoring and scoring, R1),
+Stage 2 (probe set R0.1), Stage 1 (the free check) and Stage 0
+(foundations).** Stage 6 gives Enterprise buyers custom profiles (checked,
+previewed and approved by a second owner), users and roles that follow
+their directory through the broker within five minutes, and an audit log
+in a chain of their own with hourly signed checkpoints, exported to their
+SIEM and checked with a published verifier. Rating and risk platforms read
+suppliers' graded evidence through a licensed, metered data API, only
+under each supplier's grant. Buyers and suppliers prove endpoints we
+cannot reach with a signed batch run inside their network. The SOC 2
+Type II window is checked for holes weekly, and availability and freshness
+are measured and alarmed.
+
+- Stage 6: [`docs/stage6/manual-steps.md`](docs/stage6/manual-steps.md),
+  [`docs/stage6/acceptance.md`](docs/stage6/acceptance.md) (X-01 to X-11),
+  [`docs/stage6/decisions.md`](docs/stage6/decisions.md),
+  [`docs/stage6/configuration.md`](docs/stage6/configuration.md), and the
+  runbooks [`audit`](docs/runbooks/audit.md),
+  [`directory-sync`](docs/runbooks/directory-sync.md),
+  [`data-api`](docs/runbooks/data-api.md),
+  [`onprem`](docs/runbooks/onprem.md) and
+  [`availability`](docs/runbooks/availability.md).
+
+Stage 5 added method 1.1, which scores the keys that sign a supplier's
+identity tokens and its DNS zone, detects Merkle Tree Certificates and
+brings the NIST IR 8547 profile, announced with a back-test and individual
+notices. It added a European stack in eu-central-1 that keeps European
+tenants' data there and shares only public observations and the region
+directory with the US, guarded on every migration; requests reaching the
+wrong stack are redirected or answered 421. Buyers can push grades and
+actions into ServiceNow. An evidence analyst grades the queue, a signer
+re-grades a 10% blind sample weekly, and SOC 2's control matrix, restore
+drills, a disclosure policy and standing tests in stable Chrome round out
+the operations.
 
 - Stage 5: [`docs/stage5/manual-steps.md`](docs/stage5/manual-steps.md),
   [`docs/stage5/acceptance.md`](docs/stage5/acceptance.md) (X-01 to X-11),
@@ -151,7 +174,7 @@ images, and daily reference-data jobs checked against published counts.
 | `refdata` | Job runner: raw bytes stored by SHA-256, invariants, last good copy, freshness metrics |
 | `internal/awsapi`, `internal/denylistpub` | Small AWS client (SigV4); the deny-list publishing task |
 | `web/responder` | The responder's handlers, certificate reloading and our own chain rules |
-| `store/migrations` | SQL migrations: Stage 0's reference-data tables, Stage 1's free check, Stage 2's probe set, codec observations and records, Stage 3's tenancy schema and policies (0004), monitoring (0005) and ratings (0006), Stage 4's evidence, disputes, exports, API and sign-in (0007), Stage 5's method 1.1 and residency (0008), connector (0009) and double grading (0010) |
+| `store/migrations` | SQL migrations: Stage 0's reference-data tables, Stage 1's free check, Stage 2's probe set, codec observations and records, Stage 3's tenancy schema and policies (0004), monitoring (0005) and ratings (0006), Stage 4's evidence, disputes, exports, API and sign-in (0007), Stage 5's method 1.1 and residency (0008), connector (0009) and double grading (0010), Stage 6's custom profiles (0011), audit chain (0012), directory sync (0013), data API (0014), on-premises verifier (0015) and freshness (0016) |
 | `tenancy` | Stage 3: principals, the per-transaction context, the audit chain, and the database isolation matrix (U-01) |
 | `web/app` | Stage 3: the buyer app (`/app/`), the supplier portal (`/portal/`), the signer's grading queue (`/staff/`), sign-in by email link, the triage list |
 | `evidence` | Stage 3: the question bank, supplier import and attribution, campaigns and reminders, upload and mail events |
@@ -175,6 +198,12 @@ images, and daily reference-data jobs checked against published counts.
 | `connector` | Stage 5: the ServiceNow connector |
 | `grading` | Stage 5: double grading's sample and weekly agreement |
 | `internal/tools/drill`, `compliance/controls` | Stage 5: the restore drill and its rehearsal; the SOC 2 control matrix and evidence freshness |
+| `profileadmin`, `score` (custom profiles) | Stage 6: custom profiles: the rules, the upgrade check, versions, the preview and approval |
+| `auditlog`, `auditchain`, `cmd/pqr-audit-verify` | Stage 6: the audit chain's published verifier and OCSF export; checkpoints, delivery and the nightly check; the verifier's command |
+| `dirsync` | Stage 6: directory sync: the reconciler, the broker's Events API and listings, the mirror and its effect, mass-removal holds, the nightly comparison |
+| `platform`, `web/data` | Stage 6: the data API: platform keys and transactions, metering and Stripe, and `/data/v1` with its specification |
+| `offline`, `cmd/pqr-onprem` | Stage 6: the on-premises verifier: batches, run logs and their check; the bundle operators run |
+| `compliance/controls` (period) | Stage 6: SOC 2 Type II populations and the holes in them |
 | `infra/` | OpenTofu stacks: `bootstrap`, `org`, `security`, `app` (production, and staging as a workspace), `eu` (Stage 5's European stack, likewise), `probe`, `sandbox` (with an `eu` workspace), and modules |
 | `deploy/scanner/scanner.json` | The scanner identity (description, contacts, Expires) |
 | `scripts/` | Acceptance-test and evidence scripts, expiry checks |
