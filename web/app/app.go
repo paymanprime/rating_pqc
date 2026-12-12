@@ -36,7 +36,7 @@ import (
 	"github.com/paymanprime/rating_pqc/tenancy"
 )
 
-//go:embed templates/*.html assets/app.css
+//go:embed templates/*.html assets/app.css assets/passkey.js
 var files embed.FS
 
 // Mailer sends one email and returns the provider's message id.
@@ -85,9 +85,12 @@ type Server struct {
 	Impact    Impact     // how a grade would move buyers' bands; nil skips the check
 	Evidence  *Evidence  // signed-handshake evidence; nil turns it off
 	Exports   *Exports   // regulator packs; nil leaves packs undownloadable
-	Bank      *evidence.Bank
-	Now       func() time.Time
-	Log       *slog.Logger
+	SSO       *SSO       // single sign-on through the broker; nil turns it off
+	// RequirePasskeys makes owners prove a passkey before owner-only routes.
+	RequirePasskeys bool
+	Bank            *evidence.Bank
+	Now             func() time.Time
+	Log             *slog.Logger
 
 	tmpl    *template.Template
 	limiter *limiter
@@ -196,7 +199,7 @@ func Bad(format string, a ...any) error {
 func (s *Server) Routes() []Route {
 	var rs []Route
 	for _, g := range [][]Route{s.signinRoutes(), s.buyerRoutes(), s.triageRoutes(), s.portalRoutes(), s.staffRoutes(),
-		s.evidenceRoutes(), s.disputeRoutes(), s.exportRoutes(), s.apiRoutes()} {
+		s.evidenceRoutes(), s.disputeRoutes(), s.exportRoutes(), s.apiRoutes(), s.passkeyRoutes(), s.ssoRoutes()} {
 		rs = append(rs, g...)
 	}
 	return rs
@@ -212,6 +215,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /app/static/app.css", func(w http.ResponseWriter, r *http.Request) {
 		b, _ := fs.ReadFile(files, "assets/app.css")
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+		_, _ = w.Write(b)
+	})
+	mux.HandleFunc("GET /app/static/passkey.js", func(w http.ResponseWriter, r *http.Request) {
+		b, _ := fs.ReadFile(files, "assets/passkey.js")
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		w.Header().Set("Cache-Control", "public, max-age=3600")
 		_, _ = w.Write(b)
 	})
@@ -269,6 +278,9 @@ func (s *Server) serve(rt Route, w http.ResponseWriter, r *http.Request) {
 		}
 		if !rt.Who.allows(c.P.Role) {
 			s.page(w, http.StatusForbidden, "error", c.view("Not allowed", "Your role does not allow this."))
+			return
+		}
+		if !s.requirePasskey(c, rt) {
 			return
 		}
 	}
@@ -509,8 +521,9 @@ var funcs = template.FuncMap{
 		}
 		return fmt.Sprintf("E%d", g)
 	},
-	"join":    strings.Join,
-	"replace": strings.ReplaceAll,
+	"join":       strings.Join,
+	"replace":    strings.ReplaceAll,
+	"verifyname": VerifyName,
 	"kib": func(n int64) string {
 		if n < 1<<20 {
 			return fmt.Sprintf("%d KiB", (n+1023)>>10)

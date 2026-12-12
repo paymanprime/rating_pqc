@@ -1,0 +1,17 @@
+{{template "head" .}}
+{{$d := .Data}}
+<h1>Passkeys</h1>
+<p>A passkey signs you in with your device's lock (a fingerprint, face or PIN) and cannot be phished. {{if $d.Required}}As an owner, you prove one before changing settings, users, keys or webhooks.{{end}}</p>
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+{{if $d.Proved}}<p class="notice">This session has proved a passkey.</p>
+{{else if $d.Keys}}<p><button id="passkey-verify" data-next="{{$d.Next}}">Verify with a passkey</button></p>
+{{else if $d.Required}}<p class="warn">Add a passkey to continue: owners need one.</p>{{end}}
+<p><label>Name <input id="passkey-name" maxlength="60" placeholder="work laptop"></label> <button id="passkey-add">Add a passkey</button></p>
+<p id="passkey-status" class="muted" role="status"></p>
+<table class="list"><tr><th>Name</th><th>Added</th><th>Last used</th><th></th></tr>
+{{range $d.Keys}}<tr><td>{{.Name}}</td><td>{{date .Created}}</td><td>{{date .Used}}</td>
+<td><form method="post" action="/app/passkeys/remove" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button class="link">Remove</button></form></td></tr>
+{{else}}<tr><td colspan="4">No passkeys yet.</td></tr>{{end}}
+</table>
+<script src="/app/static/passkey.js"></script>
+{{template "foot" .}}

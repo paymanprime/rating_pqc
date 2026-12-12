@@ -689,7 +689,7 @@ BEGIN
    WHERE id = p_id AND (p_count = 0 AND sign_count = 0 OR p_count > sign_count) RETURNING email INTO e;
   IF e IS NULL THEN RETURN false; END IF;
   UPDATE session SET passkey_at = now() WHERE hash = p_session AND email = e AND revoked_at IS NULL;
-  RETURN FOUND;
+  RETURN true;
 END $$;
 CREATE FUNCTION webauthn_challenge_put(p_challenge bytea, p_email text, p_purpose text, p_session bytea) RETURNS void
   LANGUAGE sql SECURITY DEFINER SET search_path = pqr, pg_catalog AS $$
@@ -703,13 +703,14 @@ CREATE FUNCTION webauthn_challenge_take(p_challenge bytea, p_purpose text, p_ses
 
 -- Single sign-on: the connection's tenant and roles, and just-in-time
 -- provisioning from a verified domain (the web service, as the service).
-CREATE FUNCTION sso_provision(p_connection text, p_email text, p_name text, p_groups text[])
+CREATE FUNCTION sso_provision(p_connection text, p_organization text, p_email text, p_name text, p_groups text[], p_session bytea)
 RETURNS TABLE (user_id uuid, tenant_id uuid, role text) LANGUAGE plpgsql SECURITY DEFINER SET search_path = pqr, pg_catalog AS $$
-DECLARE c sso_connection; r text; u uuid; dom text := lower(split_part(p_email, '@', 2));
+#variable_conflict use_column
+DECLARE c sso_connection; r text; u uuid; e text := lower(p_email); dom text := lower(split_part(p_email, '@', 2));
 BEGIN
   IF NOT is_service() THEN RAISE EXCEPTION 'not allowed'; END IF;
   SELECT * INTO c FROM sso_connection WHERE id = p_connection AND disabled_at IS NULL;
-  IF c.id IS NULL THEN RETURN; END IF;
+  IF c.id IS NULL OR c.organization_id <> p_organization THEN RETURN; END IF;
   IF NOT EXISTS (SELECT 1 FROM tenant_domain d WHERE d.tenant_id = c.tenant_id AND d.domain = dom AND d.verified_at IS NOT NULL) THEN
     RETURN;  -- an email domain the tenant has not verified
   END IF;
@@ -718,12 +719,26 @@ BEGIN
    WHERE x.role IN ('owner', 'analyst', 'viewer')
    ORDER BY array_position(ARRAY['owner', 'analyst', 'viewer'], x.role) LIMIT 1;
   r := coalesce(r, c.default_role);
-  INSERT INTO app_user (email, name, tenant_id, role) VALUES (lower(p_email), p_name, c.tenant_id, r)
+  INSERT INTO app_user (email, name, tenant_id, role) VALUES (e, p_name, c.tenant_id, r)
     ON CONFLICT (tenant_id, email) WHERE tenant_id IS NOT NULL DO UPDATE SET role = EXCLUDED.role, removed_at = NULL,
       name = CASE WHEN app_user.name = '' THEN EXCLUDED.name ELSE app_user.name END
     RETURNING id INTO u;
+  UPDATE app_user SET last_signin = now() WHERE id = u;
+  INSERT INTO session (hash, email, user_id) VALUES (p_session, e, u);
   RETURN QUERY SELECT u, c.tenant_id, r;
 END $$;
+
+-- The connection that serves an email domain: a verified domain of a
+-- tenant with an active connection (the sign-in page, as the service).
+CREATE FUNCTION sso_for_domain(p_domain text) RETURNS TABLE (connection_id text, organization_id text)
+  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pqr, pg_catalog AS $$
+  SELECT c.id, c.organization_id FROM tenant_domain d JOIN sso_connection c ON c.tenant_id = d.tenant_id AND c.disabled_at IS NULL
+   WHERE is_service() AND d.domain = lower(p_domain) AND d.verified_at IS NOT NULL ORDER BY c.created_at LIMIT 1 $$;
+
+-- When a session last proved a passkey (owners must have).
+CREATE FUNCTION session_passkey(p_session bytea) RETURNS timestamptz
+  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pqr, pg_catalog AS $$
+  SELECT passkey_at FROM session WHERE hash = p_session AND revoked_at IS NULL $$;
 
 -- Disputes: the open ones the clocks look at, and the buyers a correction
 -- is sent to (the worker, as the service).
@@ -743,7 +758,8 @@ DO $$ DECLARE f text; BEGIN
       'grade_verified(uuid, boolean, boolean)', 'api_key_lookup(text)', 'api_key_used(text)', 'webhook_secrets(uuid)',
       'webhook_targets(uuid, text)', 'webhook_targets_all(text)', 'webhook_rotate(uuid, bytea)',
       'passkey_for(bytea)', 'passkeys_of(text)', 'passkey_used(bytea, bigint, bytea)', 'webauthn_challenge_put(bytea, text, text, bytea)',
-      'webauthn_challenge_take(bytea, text, bytea)', 'sso_provision(text, text, text, text[])',
+      'webauthn_challenge_take(bytea, text, bytea)', 'sso_provision(text, text, text, text, text[], bytea)',
+      'sso_for_domain(text)', 'session_passkey(bytea)',
       'correction_recipients(uuid)', 'released_to_buyer(uuid)', 'on_list(uuid)', 'is_owner()', 'cur_email()'] LOOP
     EXECUTE 'REVOKE ALL ON FUNCTION ' || f || ' FROM PUBLIC';
     EXECUTE 'GRANT EXECUTE ON FUNCTION ' || f || ' TO pqr_app';

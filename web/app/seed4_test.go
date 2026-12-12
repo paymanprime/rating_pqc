@@ -106,6 +106,19 @@ func seedStage4(w *world, x func(string, ...any), id func(string) string, see fu
 	for _, m := range []string{"dlv_BETA-DELIVERY", "BETA-DELIVERY-ERROR"} {
 		see(m, gB)
 	}
+
+	// Single sign-on: each buyer's connection and domains.
+	x(`INSERT INTO pqr.sso_connection (id, tenant_id, organization_id, role_groups) VALUES
+		('conn_ALPHA-SSO', $1, 'org_ALPHA-ORG', '{"PQR Owners": "owner"}'), ('conn_BETA-SSO', $2, 'org_BETA-ORG', '{}')`, TA, TB)
+	x(`INSERT INTO pqr.tenant_domain (tenant_id, domain, token, added_by, verified_at) VALUES
+		($1, 'alpha-sso-pqr.com', 'pqr-verify=ALPHA-DOMAIN-TOKEN', $2, now()), ($3, 'beta-sso-pqr.com', 'pqr-verify=BETA-DOMAIN-TOKEN', $4, NULL)`,
+		TA, w.ids["uAo"], TB, w.ids["uBo"])
+	for _, m := range []string{"conn_ALPHA-SSO", "org_ALPHA-ORG", "alpha-sso-pqr.com", "ALPHA-DOMAIN-TOKEN"} {
+		see(m, gA)
+	}
+	for _, m := range []string{"conn_BETA-SSO", "org_BETA-ORG", "beta-sso-pqr.com", "BETA-DOMAIN-TOKEN"} {
+		see(m, gB)
+	}
 }
 
 // stage4Server gives the seeded server its Stage 4 parts.
@@ -114,6 +127,10 @@ func stage4Server(w *world, s *Server) {
 		Rescore: func(context.Context, *sql.Tx, string) error { return nil }},
 		Image: "registry.example/pqr-evidence@sha256:0000", Upload: baseURL + "/evidence/v1/records",
 		On: func(context.Context) (bool, error) { return true, nil }}
+	s.RequirePasskeys = true
+	s.SSO = &SSO{ClientID: "client_test", Secret: "sk_test", API: "http://sso.invalid", LookupTXT: func(context.Context, string) ([]string, error) {
+		return nil, errors.New("no DNS in the route suite")
+	}}
 	s.Exports = &Exports{Get: func(_ context.Context, key string) ([]byte, error) {
 		for g, m := range map[string]string{gA: "ALPHA-PACK-BYTES", gB: "BETA-PACK-BYTES"} {
 			if strings.Contains(key, "/"+w.tenant[g]+"/") {

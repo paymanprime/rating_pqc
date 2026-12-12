@@ -45,7 +45,7 @@ func (s *Server) home(c *Call) error {
 
 func (s *Server) signinForm(c *Call) error {
 	s.browser(c)
-	return c.render("signin", "Sign in", map[string]string{"Next": safeNext(c.R.URL.Query().Get("next"))})
+	return c.render("signin", "Sign in", map[string]any{"Next": safeNext(c.R.URL.Query().Get("next")), "SSO": s.SSO != nil})
 }
 
 func safeNext(n string) string {

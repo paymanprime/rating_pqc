@@ -15,7 +15,7 @@
   {{if .Staff}}<a href="/staff/">Queue</a><a href="/staff/contradictions">Contradictions</a><a href="/staff/disputes">Disputes</a><span class="who">{{.Staff}}</span>
     <form method="post" action="/staff/signout" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="link">Sign out</button></form>
   {{else if .Supplier}}<a href="/portal/">Requests</a><a href="/portal/uploads">Uploads</a><a href="/portal/submit">Submit</a><a href="/portal/grants">Who sees what</a><a href="/portal/ratings">Ratings</a><a href="/portal/file">Your file</a><a href="/portal/evidence">Evidence</a><a href="/portal/disputes">Disputes</a>
-  {{else if .Role}}<a href="/app/triage">Triage</a><a href="/app/suppliers">Suppliers</a><a href="/app/campaigns">Campaigns</a><a href="/app/exports">Packs</a><a href="/app/users">Users</a><a href="/app/settings">Settings</a>{{end}}
+  {{else if .Role}}<a href="/app/triage">Triage</a><a href="/app/suppliers">Suppliers</a><a href="/app/campaigns">Campaigns</a><a href="/app/exports">Packs</a><a href="/app/users">Users</a><a href="/app/settings">Settings</a><a href="/app/passkeys">Passkeys</a>{{end}}
   {{if and .Email (not .Staff)}}<span class="who">{{.Org}} · {{.Email}}</span><a href="/app/switch">Switch</a>
     <form method="post" action="/app/signout" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="link">Sign out</button></form>{{end}}
   </nav>

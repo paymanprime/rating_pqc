@@ -36,6 +36,19 @@ func TestTenantCommands(t *testing.T) {
 	if err := Run(ctx, db, []string{"owner", "-tenant", id, "-email", "cto@gamma.example", "-by", "M", "-reason", "second owner"}, &out); err != nil {
 		t.Fatal(err)
 	}
+	if err := Run(ctx, db, []string{"sso", "-tenant", id, "-connection", "conn_01GAMMA", "-organization", "org_01GAMMA", "-groups",
+		`{"Security": "owner", "Everyone": "viewer"}`, "-by", "M", "-reason", "SSO go-live"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if err := Run(ctx, db, []string{"sso", "-tenant", id, "-connection", "conn_01GAMMA", "-organization", "org_01GAMMA", "-groups",
+		`{"Security": "root"}`, "-by", "M", "-reason", "x"}, &out); err == nil {
+		t.Error("a group mapped to an unknown role")
+	}
+	var role string
+	_ = db.QueryRow(`SELECT role_groups->>'Security' FROM pqr.sso_connection WHERE id = 'conn_01GAMMA' AND tenant_id = $1`, id).Scan(&role)
+	if role != "owner" {
+		t.Errorf("connection: %q", role)
+	}
 	out.Reset()
 	if err := Run(ctx, db, []string{"list"}, &out); err != nil {
 		t.Fatal(err)
@@ -46,8 +59,8 @@ func TestTenantCommands(t *testing.T) {
 	var owners, audits int
 	_ = db.QueryRow(`SELECT count(*) FROM pqr.app_user WHERE tenant_id = $1 AND role = 'owner'`, id).Scan(&owners)
 	_ = db.QueryRow(`SELECT count(*) FROM pqr.audit_log WHERE tenant_id = $1 AND actor = 'admin:M'`, id).Scan(&audits)
-	if owners != 2 || audits != 3 {
-		t.Fatalf("%d owners and %d audit rows, want 2 and 3", owners, audits)
+	if owners != 2 || audits != 4 {
+		t.Fatalf("%d owners and %d audit rows, want 2 and 4", owners, audits)
 	}
 	var bad *int64
 	if err := db.QueryRow(`SELECT pqr.audit_verify()`).Scan(&bad); err != nil || bad != nil {

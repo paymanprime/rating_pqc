@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"strconv"
 	"strings"
@@ -35,6 +36,9 @@ import (
 //	PQR_MAX_UPLOAD_MB                               default 25
 //	PQR_STAFF_ISSUER, PQR_STAFF_CLIENT_ID, PQR_STAFF_CLIENT_SECRET, PQR_STAFF_EMAILS
 //	                                                the signer's single sign-on; unset turns the staff routes off
+//	PQR_WORKOS_CLIENT_ID                            buyers' single sign-on through WorkOS (the API key is the
+//	                                                secret's workos_api_key); unset turns it off
+//	PQR_REQUIRE_PASSKEYS                            "false" lets owners act without a passkey (development only)
 func (a *App) AppServer(ctx context.Context, insecure bool) (*app.Server, error) {
 	cfg := app.Config{
 		BaseURL:          a.Deps.BaseURL,
@@ -77,6 +81,13 @@ func (a *App) AppServer(ctx context.Context, insecure bool) (*app.Server, error)
 		return out, err
 	}
 	s.Evidence = a.Evidence()
+	s.RequirePasskeys = Get("PQR_REQUIRE_PASSKEYS") != "false"
+	if id := Get("PQR_WORKOS_CLIENT_ID"); id != "" {
+		if a.Secrets.WorkOS == "" {
+			return nil, errors.New("PQR_WORKOS_CLIENT_ID is set but the secret has no workos_api_key")
+		}
+		s.SSO = &app.SSO{ClientID: id, Secret: a.Secrets.WorkOS, LookupTXT: net.DefaultResolver.LookupTXT}
+	}
 	if s.Exports, err = a.Exports(); err != nil {
 		return nil, err
 	}

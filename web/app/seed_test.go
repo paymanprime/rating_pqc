@@ -368,7 +368,8 @@ func (w *world) as(p principal) *client {
 		raw := make([]byte, 32)
 		_, _ = rand.Read(raw)
 		h := sha256.Sum256(raw)
-		if _, err := w.su.Exec(`INSERT INTO pqr.session (hash, email, user_id) VALUES ($1, $2, $3)`, h[:], p.email, p.user); err != nil {
+		// Sessions in the seeded world have proved a passkey (TestPasskeys starts without).
+		if _, err := w.su.Exec(`INSERT INTO pqr.session (hash, email, user_id, passkey_at) VALUES ($1, $2, $3, now())`, h[:], p.email, p.user); err != nil {
 			w.t.Fatal(err)
 		}
 		c.cookies = append(c.cookies, &http.Cookie{Name: "pqr_session", Value: base64.RawURLEncoding.EncodeToString(raw)})

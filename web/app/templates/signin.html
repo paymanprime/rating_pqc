@@ -6,4 +6,11 @@
   <label>Work email <input type="email" name="email" required maxlength="254" autocomplete="email"></label>
   <button>Email me a link</button>
 </form>
+{{if .Data.SSO}}<h2>Single sign-on</h2>
+<p>If your organisation signs in through its identity provider, give your work email and we send you there.</p>
+<form method="post" action="/app/sso">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label>Work email <input type="email" name="email" required maxlength="254" autocomplete="email"></label>
+  <button>Sign in with single sign-on</button>
+</form>{{end}}
 {{template "foot" .}}

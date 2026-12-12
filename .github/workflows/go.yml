@@ -134,6 +134,7 @@ jobs:
           ./verify/cbom/schema FuzzValidate
           ./verify/config FuzzParseExport
           ./verify/cmvp FuzzParse
+          ./web/webauthn FuzzParse
           LIST
 
       - name: probing.txt expires at least 90 days ahead
