@@ -1,0 +1,17 @@
+{{template "head" .}}
+{{$d := .Data}}
+<h1>Dispute: {{$d.Finding}}</h1>
+{{template "dispute_detail" $d}}
+{{with $d.Remeasure}}<h2>Re-measurement</h2>
+<p>We probed {{.Endpoint}} again from every region, from {{.Requested.UTC.Format "2 Jan 15:04 UTC"}}.{{if .Note}} {{.Note}}.{{end}}</p>
+<table class="list"><tr><th>Region</th><th>When</th><th>What we saw</th><th>Recorded handshake</th></tr>
+{{range $i, $m := .Measurements}}<tr><td>{{$m.Region}}</td><td>{{$m.At.UTC.Format "2 Jan 15:04 UTC"}}</td><td>{{$m.Summary}}</td>
+<td>{{if $m.Body}}<a href="/portal/disputes/{{$d.ID}}/records/{{$i}}">download</a> (SHA-256 <code>{{printf "%.16s" $m.Record}}…</code>){{end}}</td></tr>{{end}}
+</table>
+<p>A record holds the bytes in both directions and the handshake secrets of a session that carried no application data. With it you can check, offline, that your server signed this handshake: <code>pqr-evidence verify-record FILE</code> prints what it proves.</p>{{end}}
+<h2>History</h2>
+<table class="list"><tr><th>When</th><th>Who</th><th>State</th><th>Note</th></tr>
+{{range $d.Log}}<tr><td>{{.At.UTC.Format "2 Jan 15:04 UTC"}}</td><td>{{.Actor}}</td><td>{{.State}}</td><td>{{.Note}}</td></tr>{{end}}
+</table>
+<p><a href="/portal/disputes">All disputes</a></p>
+{{template "foot" .}}

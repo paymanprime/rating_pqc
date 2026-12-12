@@ -195,7 +195,7 @@ func Bad(format string, a ...any) error {
 func (s *Server) Routes() []Route {
 	var rs []Route
 	for _, g := range [][]Route{s.signinRoutes(), s.buyerRoutes(), s.triageRoutes(), s.portalRoutes(), s.staffRoutes(),
-		s.evidenceRoutes()} {
+		s.evidenceRoutes(), s.disputeRoutes()} {
 		rs = append(rs, g...)
 	}
 	return rs

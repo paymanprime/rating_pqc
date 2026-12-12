@@ -2,12 +2,17 @@ package main
 
 import (
 	"context"
+	"database/sql"
+	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 
+	"github.com/paymanprime/rating_pqc/dispute"
 	"github.com/paymanprime/rating_pqc/freecheck"
 	"github.com/paymanprime/rating_pqc/internal/appenv"
 	"github.com/paymanprime/rating_pqc/internal/jobq"
+	"github.com/paymanprime/rating_pqc/ratings"
 	"github.com/paymanprime/rating_pqc/verify/e3"
 	"github.com/paymanprime/rating_pqc/verify/e4"
 )
@@ -24,7 +29,17 @@ func stage4(app *appenv.App, q *jobq.Queue, mail e4.Mailer, log *slog.Logger) []
 	rc.Register(q)
 	vj := &e3.Jobs{S: app.Verifiers(), On: flag("verifiers")}
 	vj.Register(q)
+	dj := &dispute.Jobs{DB: d.DB, Mail: mail, BaseURL: d.BaseURL, Alerts: appenv.Get("PQR_DISPUTE_ALERTS"), Log: log,
+		Rescore: func(ctx context.Context, tx *sql.Tx, supplier string) error {
+			_, err := jobq.Insert(ctx, tx, ratings.KindRescoreSupplier, "dispute:"+supplier+":"+fmt.Sprint(time.Now().Unix()/60),
+				ratings.SupplierArgs{Supplier: supplier}, time.Time{})
+			return err
+		}}
+	if b := appenv.Get("PQR_RESULTS_BUCKET"); b != "" {
+		dj.Records = appenv.Bucket{C: app.AWS, Name: b}.Get
+	}
+	dj.Register(q)
 	// The extraction agent's jobs are not registered here: cmd/agent runs
 	// them in its own task, whose only route out is to the model API.
-	return []func(context.Context) error{rc.Schedule, vj.Schedule}
+	return []func(context.Context) error{rc.Schedule, vj.Schedule, dj.Schedule}
 }

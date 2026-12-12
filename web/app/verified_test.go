@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/paymanprime/rating_pqc/tenancy"
@@ -137,4 +138,41 @@ func TestSignerAndAgentProposals(t *testing.T) {
 	if s1 != "edited" || s2 != "rejected" || from != p1 || grade != 1 {
 		t.Errorf("proposal %s, other %s, queue from %q grade %d", s1, s2, from, grade)
 	}
+}
+
+// Disputes through the pages: the supplier opens one, the signer moves it,
+// the buyers on the list see the decision and the correction, and the
+// supplier downloads the recorded handshake.
+func TestDisputePages(t *testing.T) {
+	w := newWorld(t)
+	sup := w.as(w.person("uSA"))
+	must(t, sup.post("/portal/disputes", url.Values{"subject": {"observation"}, "finding": {"f"}, "reason": {"r"}, "endpoint": {"nonsense"}}),
+		http.StatusBadRequest, "host:port/protocol")
+	r := sup.post("/portal/disputes", url.Values{"subject": {"grade"}, "finding": {"NEW-DISPUTE-FINDING L1 graded E1"},
+		"reason": {"The inventory is signed and dated."}})
+	must(t, r, http.StatusSeeOther, "/portal/disputes/")
+	id := strings.TrimPrefix(strings.SplitN(r.loc, "?", 2)[0], "/portal/disputes/")
+	must(t, sup.get("/portal/disputes/"+id), http.StatusOK, "NEW-DISPUTE-FINDING", "acknowledgement due")
+	signer := w.as(w.person("signer"))
+	must(t, signer.get("/staff/disputes"), http.StatusOK, "NEW-DISPUTE-FINDING", "acknowledge by")
+	must(t, signer.post("/staff/disputes/"+id, url.Values{"action": {"close"}}), http.StatusBadRequest, "Not allowed")
+	must(t, signer.post("/staff/disputes/"+id, url.Values{"action": {"acknowledge"}}), http.StatusSeeOther)
+	must(t, signer.post("/staff/disputes/"+id, url.Values{"action": {"decide"}, "outcome": {"upheld"}, "text": {"NEW-DECISION signed and dated"}}), http.StatusSeeOther)
+	must(t, signer.post("/staff/disputes/"+id, url.Values{"action": {"close"}}), http.StatusBadRequest, "corrected before it closes")
+	must(t, signer.post("/staff/disputes/"+id, url.Values{"action": {"correct"}, "text": {"NEW-CORRECTION L1 regraded E2"}}), http.StatusSeeOther)
+	must(t, signer.post("/staff/disputes/"+id, url.Values{"action": {"close"}}), http.StatusSeeOther)
+	var jobs int
+	w.su.QueryRow(`SELECT count(*) FROM job WHERE kind IN ('dispute_remeasure', 'dispute_notice') AND key = $1`, id).Scan(&jobs) //nolint:errcheck
+	if jobs != 2 {
+		t.Errorf("%d follow-up jobs", jobs)
+	}
+	alpha := w.as(w.person("uAv"))
+	must(t, alpha.get("/app/suppliers/"+w.sup[gSA]), http.StatusOK, "NEW-DISPUTE-FINDING", "NEW-DECISION", "NEW-CORRECTION")
+	mustNot(t, w.as(w.person("uBo")).get("/app/suppliers/"+w.sup[gSA]), "NEW-DISPUTE-FINDING")
+	// The seeded re-measurement's record, for Xmail only.
+	xm := w.as(w.person("uSX"))
+	must(t, xm.get("/portal/disputes/"+w.ids["dX"]), http.StatusOK, "XMAIL-REMEASURED-SUMMARY", "/records/0")
+	must(t, xm.get("/portal/disputes/"+w.ids["dX"]+"/records/0"), http.StatusOK, "XMAIL-RECORD-BYTES")
+	must(t, xm.get("/portal/disputes/"+w.ids["dX"]+"/records/1"), http.StatusNotFound)
+	must(t, sup.get("/portal/disputes/"+w.ids["dX"]+"/records/0"), http.StatusNotFound)
 }

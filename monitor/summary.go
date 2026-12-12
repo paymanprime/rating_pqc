@@ -123,6 +123,13 @@ func summarizeTLS(proto string, o probemsg.MonObs, certs map[string][]byte) Obs 
 		}
 		ob.Facts["chain_sha256"] = o.TLS.Chain
 	}
+	if o.TLS.RecordDigest != "" {
+		// A recorded handshake (a dispute's re-measurement): records/r1/<digest>.json.
+		if ob.Facts == nil {
+			ob.Facts = map[string]any{}
+		}
+		ob.Facts["record"] = o.TLS.RecordDigest
+	}
 	return ob
 }
 

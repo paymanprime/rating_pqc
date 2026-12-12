@@ -1,0 +1,24 @@
+{{template "head" .}}
+{{$d := .Data}}
+<h1>Your file</h1>
+<p>Everything we hold about you that counts in a rating: each buyer's latest rating and its findings, your answers with their grades and where each grade came from, verified evidence, and your open challenges and disputes. Each buyer sees only what you released to it.</p>
+<h2>Buyers that requested evidence</h2>
+{{range $d.Buyers}}<h3>{{.Name}}</h3>
+{{with .Rating}}<p>Band {{.Band}}, score {{f1 .Score}} ({{f1 .Lo}}–{{f1 .Hi}}), coverage {{pct .Coverage}}, {{date .At}}; method {{.Method}}, profile {{.Profile}}.</p>{{else}}<p>Not rated yet.</p>{{end}}
+{{with .Findings}}<ul>{{range .}}<li><b>{{.Code}}</b> {{.Ref}}{{if .Detail}}: {{.Detail}}{{end}}</li>{{end}}</ul>{{end}}
+{{else}}<p>No buyer has asked you for evidence yet.</p>{{end}}
+<h2>Answers and grades</h2>
+<table class="list"><tr><th>Item</th><th>Topic</th><th>State</th><th>Grade</th><th>Rubric</th><th>From</th><th>Graded</th></tr>
+{{range $d.Items}}<tr><td><a href="/portal/questions/{{.ID}}">{{.ID}}</a></td><td>{{.Topic}}</td><td>{{.Status}}</td>
+<td>{{if .Grade.Valid}}E{{.Grade.Int64}}{{end}}</td><td>{{if .Rubric.Valid}}{{.Rubric.Float64}}{{end}}</td>
+<td>{{if eq .Source "verifier"}}verified ({{.Verifier}}){{else if eq .Source "assessor"}}independent assessment{{else if eq .Source "signer"}}our signer{{end}}</td><td>{{if .Graded.Valid}}{{date .Graded.Time}}{{end}}</td></tr>
+{{else}}<tr><td colspan="7">No answers yet.</td></tr>{{end}}
+</table>
+<h2>Verified evidence</h2>
+{{with $d.Verifications}}<ul>{{range .}}<li>{{.Question}}, {{.Kind}}: {{if .Passed}}passed{{else}}not verified{{end}}: {{.Summary}} ({{date .At}})</li>{{end}}</ul>{{else}}<p>None yet. <a href="/portal/evidence">Evidence</a></p>{{end}}
+{{with $d.Evidence}}<ul>{{range .}}<li>{{.Endpoint}}/{{.Protocol}}: {{if .Passed}}signed handshake, {{.KEX}}{{else}}refused: {{.Reason}}{{end}} ({{date .At}})</li>{{end}}</ul>{{end}}
+<h2>Open challenges</h2>
+{{with $d.Challenges}}<ul>{{range .}}{{if and (not .Used) .Command}}<li>{{.Endpoint}}/{{.Protocol}}{{if .ByBuyer}}, asked by a buyer{{end}}: open until {{.Expires.UTC.Format "2 Jan 15:04 UTC"}}</li>{{end}}{{end}}</ul>{{else}}<p>None.</p>{{end}}
+<h2>Open disputes</h2>
+{{with $d.Disputes}}<ul>{{range .}}<li><a href="/portal/disputes/{{.ID}}">{{.Finding}}</a>: {{.State}}{{if .Outcome}}, {{.Outcome}}{{end}}</li>{{end}}</ul>{{else}}<p>None. <a href="/portal/disputes">Disputes</a></p>{{end}}
+{{template "foot" .}}

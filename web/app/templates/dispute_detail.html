@@ -1,0 +1,11 @@
+{{define "dispute_detail"}}
+<dl class="facts">
+<dt>About</dt><dd>{{.Subject}}{{if .Endpoint}}, {{.Endpoint}}{{end}}</dd>
+<dt>Finding</dt><dd>{{.Finding}}</dd>
+<dt>Reason</dt><dd><pre class="answer">{{.Reason}}</pre></dd>
+<dt>State</dt><dd>{{.State}}{{if .Outcome}}: {{.Outcome}}{{end}}{{with .Late}} <span class="flag">late: {{range .}}{{.}} {{end}}</span>{{end}}</dd>
+<dt>Clock</dt><dd>from {{.ClockStart.UTC.Format "Mon 2 Jan 2006 15:04 UTC"}}; acknowledgement due {{.AckDue.UTC.Format "Mon 2 Jan 15:04 UTC"}}{{if .RemeasureDue.Valid}}; re-measurement due {{.RemeasureDue.Time.UTC.Format "Mon 2 Jan 15:04 UTC"}}{{end}}; decision due {{.DecideDue.UTC.Format "Mon 2 Jan 15:04 UTC"}}</dd>
+{{if .Decision}}<dt>Decision</dt><dd>{{.Decision}}</dd>{{end}}
+{{if .Correction}}<dt>Correction</dt><dd>{{.Correction}}</dd>{{end}}
+</dl>
+{{end}}

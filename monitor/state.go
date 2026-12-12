@@ -272,6 +272,36 @@ func enrichTLS(ctx context.Context, tx *sql.Tx, target int64, now time.Time, maj
 	return rs.Err()
 }
 
+// Reprobe asks every region to probe a target again now, with the probe that
+// sets its state; TLS keeps the handshake record (Stage 4: a dispute's
+// re-measurement). It returns the target, or sql.ErrNoRows if nothing
+// monitors the endpoint. The table's key allows one such re-probe per
+// region and day.
+func Reprobe(ctx context.Context, tx *sql.Tx, host string, port int, protocol string, now time.Time) (int64, error) {
+	var target int64
+	if err := tx.QueryRowContext(ctx, `SELECT id FROM pqr.target WHERE host = $1 AND port = $2 AND protocol = $3`, host, port, protocol).Scan(&target); err != nil {
+		return 0, err
+	}
+	probe, ok := classProbe[protocol]
+	if !ok {
+		return 0, fmt.Errorf("monitor: no probe for %s", protocol)
+	}
+	arg := ""
+	if probe == "P1a" {
+		arg = probemsg.ArgRecord
+	}
+	for _, r := range sched.Regions {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO pqr.mon_job (target_id, day, probe, region, arg, at, conns, reprobe)
+			VALUES ($1, $2::date, $3, $4, $5, $6, 1, true) ON CONFLICT DO NOTHING`, target, now.UTC().Format("2006-01-02"), probe, r, arg, now); err != nil {
+			return 0, err
+		}
+	}
+	return target, nil
+}
+
+// ClassProbe names the probe whose observations set a protocol's state.
+func ClassProbe(protocol string) string { return classProbe[protocol] }
+
 // reprobe asks the two regions other than the one that saw the change to
 // probe again now. The table's key allows one re-probe per region, probe and
 // day, which keeps re-probes inside the daily reserve.

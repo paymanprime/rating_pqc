@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"strings"
 
 	"github.com/paymanprime/rating_pqc/verify/e4"
@@ -35,6 +36,36 @@ func seedStage4(w *world, x func(string, ...any), id func(string) string, see fu
 		id("vX"), SX, w.ids["fXa"], w.ids["aXL1"], id("vSA"), SA, w.ids["fSA"], w.ids["aSA"])
 	see("XMAIL-VERIFIED-CBOM", gA, gB, gSX, gSt)
 	see("ACMEPAY-VERIFIED-CBOM", gA, gSA, gSt)
+
+	// Disputes: Xmail's about an observation, re-measured with a record;
+	// Acmepay's about a grade, upheld and corrected. Buyers with the
+	// supplier on their list see the dispute and its correction, not its log.
+	rm := `{"endpoint": "mx.xmail.example:443/tls", "requested": "2026-12-01T10:00:00Z", "measurements": [{"region": "us-east-1",
+		"at": "2026-12-01T10:05:00Z", "outcome": "ok", "summary": "XMAIL-REMEASURED-SUMMARY", "record": "` + strings.Repeat("ab", 32) + `",
+		"body": "` + base64.StdEncoding.EncodeToString([]byte(`{"XMAIL-RECORD-BYTES": true}`)) + `"}]}`
+	x(`INSERT INTO pqr.dispute (id, supplier_id, opened_by, subject, finding, endpoint, reason, state, clock_start, ack_due, decide_due,
+		acked_at, acked_by, remeasure_due, remeasured_at, remeasure_result) VALUES ($1, $2, $3, 'observation', 'XMAIL-DISPUTE-FINDING',
+		'mx.xmail.example:443/tls', 'XMAIL-DISPUTE-REASON', 'remeasured', now(), now() + interval '2 days', now() + interval '14 days',
+		now(), 'signer@pqr.example', now() + interval '1 day', now(), $4)`, id("dX"), SX, w.ids["uSX"], rm)
+	x(`INSERT INTO pqr.dispute_log (dispute_id, supplier_id, actor, state, note) VALUES ($1, $2, 'signer:signer@pqr.example', 'acknowledged', 'XMAIL-DISPUTE-LOG')`,
+		w.ids["dX"], SX)
+	see(w.ids["dX"], gSX, gA, gB, gSt)
+	for _, m := range []string{"XMAIL-DISPUTE-FINDING", "XMAIL-DISPUTE-REASON", "XMAIL-REMEASURED-SUMMARY"} {
+		see(m, gSX, gA, gB, gSt)
+	}
+	see("XMAIL-DISPUTE-LOG", gSX, gSt)
+	see("mx.xmail.example", gA, gB, gSX, gSt) // as before, and the signer, who re-measures the disputed endpoint
+	see("XMAIL-RECORD-BYTES", gSX)
+	x(`INSERT INTO pqr.dispute (id, supplier_id, opened_by, subject, finding, reason, state, clock_start, ack_due, decide_due,
+		acked_at, acked_by, decided_at, decided_by, outcome, decision, corrected_at) VALUES ($1, $2, $3, 'grade', 'ACMEPAY-DISPUTE-FINDING',
+		'ACMEPAY-DISPUTE-REASON', 'corrected', now(), now() + interval '2 days', now() + interval '14 days', now(), 's', now(), 's', 'upheld',
+		'ACMEPAY-DECISION', now())`, id("dSA"), SA, w.ids["uSA"])
+	x(`INSERT INTO pqr.correction (dispute_id, supplier_id, finding, description) VALUES ($1, $2, 'ACMEPAY-DISPUTE-FINDING', 'ACMEPAY-CORRECTION')`,
+		w.ids["dSA"], SA)
+	see(w.ids["dSA"], gSA, gA, gSt)
+	for _, m := range []string{"ACMEPAY-DISPUTE-FINDING", "ACMEPAY-DISPUTE-REASON", "ACMEPAY-DECISION", "ACMEPAY-CORRECTION"} {
+		see(m, gSA, gA, gSt)
+	}
 }
 
 // stage4Server gives the seeded server its Stage 4 parts.

@@ -36,6 +36,26 @@
 </table>
 {{with $d.Artefacts}}<h2>Documents released to you</h2><ul>{{range .}}<li>{{.Filename}}: {{if eq .State "converted"}}<a href="/app/artefacts/{{.ID}}/pages/1">page images ({{.Pages}})</a>{{else}}{{.State}}{{end}}</li>{{end}}</ul>{{end}}
 
+{{if $d.Stage4}}<h2>Verified evidence</h2>
+<p>Checked by code before it counts: CBOMs, configuration exports and validated-module certificates against what our probes observe (E3); signed handshakes, labelled "{{$d.E4Label}}" (E4).</p>
+{{with $d.Verifications}}<table class="list"><tr><th>Item</th><th>Verifier</th><th>Result</th><th>Checked</th></tr>
+{{range .}}<tr><td>{{.Question}}</td><td>{{.Kind}}</td><td>{{if .Passed}}passed{{if .Grade.Valid}}, E{{.Grade.Int64}}{{end}}{{else}}not verified{{end}}: {{.Summary}}</td><td>{{date .At}}</td></tr>{{end}}
+</table>{{end}}
+{{with $d.Evidence}}<table class="list"><tr><th>Endpoint</th><th>Signed handshake</th><th>Outside probes</th><th>Checked</th></tr>
+{{range .}}<tr><td>{{.Endpoint}}/{{.Protocol}}</td><td>{{if .Passed}}{{.KEX}}{{if .HostKey}}, host key {{.HostKey}}{{end}}{{else}}refused: {{.Reason}}{{end}}</td>
+<td>{{if .Agrees.Valid}}{{if .Agrees.Bool}}agree{{else}}<span class="flag">disagree</span>{{end}}{{else}}cannot reach it{{end}}</td><td>{{date .At}}</td></tr>{{end}}
+</table>{{end}}
+{{if not (or $d.Verifications $d.Evidence)}}<p>No verified evidence yet.</p>{{end}}
+{{if and $d.Handshake $w}}<form method="post" action="/app/suppliers/{{$d.ID}}/challenges" class="row"><input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>Ask for a signed handshake from <select name="protocol"><option value="tls">TLS</option><option value="ssh">SSH</option></select></label>
+<label>host <input name="host" required maxlength="253" placeholder="sftp.example.com"></label><label>port <input name="port" size="5" placeholder="443"></label><button>Issue a challenge</button></form>
+{{with $d.Challenges}}<ul>{{range .}}<li>{{.Endpoint}}/{{.Protocol}}: {{if .Used}}used{{else if .Command}}open until {{.Expires.UTC.Format "2 Jan 15:04 UTC"}}{{else}}expired{{end}}</li>{{end}}</ul>{{end}}{{end}}
+<h2>Disputes</h2>
+{{with $d.Disputes}}<table class="list"><tr><th>Opened</th><th>About</th><th>Finding</th><th>State</th><th>Decision</th></tr>
+{{range .}}<tr><td>{{date .Opened}}</td><td>{{.Subject}}{{if .Endpoint}} ({{.Endpoint}}){{end}}</td><td>{{.Finding}}</td><td>{{.State}}{{if .Outcome}}: {{.Outcome}}{{end}}</td>
+<td>{{.Decision}}{{if .Correction}} <strong>Corrected:</strong> {{.Correction}}{{end}}</td></tr>{{end}}
+</table>{{else}}<p>The supplier has disputed nothing.</p>{{end}}{{end}}
+
 {{with $d.Ratings}}<h2>Rating history</h2><table class="list"><tr><th>Date</th><th>Band</th><th>Score</th><th>Interval</th><th>Coverage</th><th>Triage</th></tr>
 {{range .}}<tr><td>{{date .At}}</td><td>{{.Band}}</td><td>{{f1 .Score}}</td><td>{{f1 .Lo}}–{{f1 .Hi}}</td><td>{{pct .Coverage}}</td><td>{{.Class}}</td></tr>{{end}}</table>{{end}}
 {{if $w}}<form method="post" action="/app/suppliers/{{$d.ID}}/remove"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="link">Remove from my list</button></form>{{end}}

@@ -19,6 +19,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -32,6 +33,7 @@ import (
 	"time"
 
 	"github.com/paymanprime/rating_pqc/probe/e4tls"
+	"github.com/paymanprime/rating_pqc/probe/record"
 	"github.com/paymanprime/rating_pqc/probe/sshprobe"
 	"github.com/paymanprime/rating_pqc/verify/e4/wire"
 )
@@ -42,6 +44,7 @@ var Version = "dev"
 const usage = `usage:
   pqr-evidence tls HOST[:PORT] -challenge HEX [-name SERVERNAME] (-upload URL | -out FILE)
   pqr-evidence ssh HOST[:PORT] -challenge HEX (-upload URL | -out FILE)
+  pqr-evidence verify-record FILE     (a handshake record from a dispute's re-measurement)
   pqr-evidence version`
 
 func main() {
@@ -52,6 +55,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 1 && args[0] == "version" {
 		fmt.Fprintln(stdout, "pqr-evidence", Version)
 		return 0
+	}
+	if len(args) == 2 && args[0] == "verify-record" {
+		return verifyRecord(args[1], stdout, stderr)
 	}
 	if len(args) < 2 || (args[0] != "tls" && args[0] != "ssh") {
 		fmt.Fprintln(stderr, usage)
@@ -168,4 +174,40 @@ func send(target string, body []byte) (*wire.Result, error) {
 		return nil, fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(b)))
 	}
 	return &res, nil
+}
+
+// verifyRecord checks a handshake record from a dispute's re-measurement,
+// offline: the server's signature over the transcript, and that the record's
+// claim (group, version, chain) is what the handshake proves.
+func verifyRecord(path string, stdout, stderr io.Writer) int {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		fmt.Fprintln(stderr, "pqr-evidence:", err)
+		return 2
+	}
+	sum := sha256.Sum256(b)
+	rec, err := record.Decode(b, hex.EncodeToString(sum[:]))
+	if err != nil {
+		fmt.Fprintln(stderr, "pqr-evidence:", err)
+		return 1
+	}
+	res, err := record.Check(rec)
+	if res != nil {
+		fmt.Fprintf(stdout, "%s:%d (%s), observed %s from %s by prober %s\n", rec.Target.Host, rec.Target.Port, rec.Target.Addr,
+			rec.Target.ObservedAt.UTC().Format(time.RFC3339), rec.Target.Region, rec.Target.ProberVersion)
+		fmt.Fprintf(stdout, "group 0x%04X, suite 0x%04X, retried %v, signature scheme 0x%04X\n", res.Group, res.Suite, res.Retried, res.SigScheme)
+		if res.Leaf != nil {
+			fmt.Fprintf(stdout, "signed by the key of %q, issued by %q\n", res.Leaf.Subject.CommonName, res.Leaf.Issuer.CommonName)
+		}
+	}
+	if errors.Is(err, record.ErrUnsupported) {
+		fmt.Fprintln(stdout, "not checked:", err)
+		return 0
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, "pqr-evidence: the record does not verify:", err)
+		return 1
+	}
+	fmt.Fprintln(stdout, "verified: the server's key signed this handshake")
+	return 0
 }

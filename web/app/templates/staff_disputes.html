@@ -1,0 +1,10 @@
+{{template "head" .}}
+{{$d := .Data}}
+<h1>Disputes</h1>
+<table class="list"><tr><th>Opened</th><th>About</th><th>Finding</th><th>State</th><th>Next clock</th></tr>
+{{range $d}}<tr><td><a href="/staff/disputes/{{.ID}}">{{.Opened.UTC.Format "2 Jan 15:04"}}</a></td><td>{{.Subject}}</td><td>{{.Finding}}</td>
+<td>{{.State}}{{if .Outcome}}: {{.Outcome}}{{end}}{{with .Late}} <span class="flag">late: {{range .}}{{.}} {{end}}</span>{{end}}</td>
+<td>{{if eq .State "open"}}acknowledge by {{.AckDue.UTC.Format "Mon 2 Jan 15:04 UTC"}}{{else if eq .State "acknowledged"}}{{if .RemeasureDue.Valid}}re-measured by {{.RemeasureDue.Time.UTC.Format "Mon 2 Jan 15:04 UTC"}}{{else}}decide by {{.DecideDue.UTC.Format "Mon 2 Jan 15:04 UTC"}}{{end}}{{else if eq .State "remeasured"}}decide by {{.DecideDue.UTC.Format "Mon 2 Jan 15:04 UTC"}}{{else if eq .State "decided"}}{{if eq .Outcome "rejected"}}close{{else}}correct today{{end}}{{end}}</td></tr>
+{{else}}<tr><td colspan="5">No disputes.</td></tr>{{end}}
+</table>
+{{template "foot" .}}

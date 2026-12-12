@@ -1,0 +1,26 @@
+{{template "head" .}}
+{{$d := .Data}}
+<h1>Dispute {{printf "%.8s" $d.ID}}</h1>
+{{template "dispute_detail" $d}}
+{{with $d.Remeasure}}<h2>Re-measurement</h2>
+<p>{{.Endpoint}}, requested {{.Requested.UTC.Format "2 Jan 15:04 UTC"}}.{{if .Note}} {{.Note}}.{{end}}</p>
+<ul>{{range .Measurements}}<li>{{.Region}}, {{.At.UTC.Format "2 Jan 15:04 UTC"}}: {{.Summary}}{{if .Record}} (record {{printf "%.16s" .Record}}…){{end}}</li>{{end}}</ul>{{end}}
+<h2>Next step</h2>
+<form method="post" action="/staff/disputes/{{$d.ID}}">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+{{if eq $d.State "open"}}<p>Confirm receipt and scope.{{if eq $d.Subject "observation"}} The re-measurement starts at once.{{end}}</p><button name="action" value="acknowledge">Acknowledge</button>
+{{else if or (eq $d.State "remeasured") (and (eq $d.State "acknowledged") (ne $d.Subject "observation"))}}
+<label>Outcome <select name="outcome"><option value="upheld">Upheld</option><option value="partly upheld">Partly upheld</option><option value="rejected">Rejected</option></select></label>
+<label>Reasons <textarea name="text" rows="5" required maxlength="4000"></textarea></label>
+<button name="action" value="decide">Decide</button>
+{{else if eq $d.State "acknowledged"}}<p>Waiting for the re-measurement; it cannot be decided before.</p>
+{{else if and (eq $d.State "decided") (ne $d.Outcome "rejected")}}<label>What the correction changes <textarea name="text" rows="4" required maxlength="2000"></textarea></label>
+<button name="action" value="correct">Correct, re-score and notify the buyers</button>
+{{else if or (eq $d.State "corrected") (eq $d.State "decided")}}<button name="action" value="close">Close</button>
+{{else}}<p>Closed.</p>{{end}}
+</form>
+<h2>History</h2>
+<table class="list"><tr><th>When</th><th>Who</th><th>State</th><th>Note</th></tr>
+{{range $d.Log}}<tr><td>{{.At.UTC.Format "2 Jan 15:04 UTC"}}</td><td>{{.Actor}}</td><td>{{.State}}</td><td>{{.Note}}</td></tr>{{end}}
+</table>
+{{template "foot" .}}

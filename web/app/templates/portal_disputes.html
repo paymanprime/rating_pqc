@@ -1,0 +1,23 @@
+{{template "head" .}}
+{{$d := .Data}}
+<h1>Disputes</h1>
+<p>If a finding about you is wrong, dispute it here. A person acknowledges a dispute within two business days. For something we measured, our probes measure it again from two regions within 24 hours of that, and we send you the recorded handshake: your own server's signature over what we saw. The dispute is decided within ten business days of its opening, with reasons. If it is upheld, we correct the finding, re-score you, and tell every buyer that saw it.</p>
+<p>Business days are weekdays in US Eastern time, less US federal holidays. A dispute opened outside 09:00 to 17:00 on a business day starts its clocks at 09:00 on the next one.</p>
+<h2>Open a dispute</h2>
+<form method="post" action="/portal/disputes">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>About <select name="subject">{{range $k, $v := $d.Subjects}}<option value="{{$k}}">{{$v}}</option>{{end}}</select></label>
+<label>The finding you dispute <input name="finding" required maxlength="500" placeholder="api.example.com offers only X25519"></label>
+<label>Endpoint, for something we measured (host:port/protocol) <input name="endpoint" maxlength="300" list="eps" placeholder="api.example.com:443/tls"></label>
+<datalist id="eps">{{range $d.Endpoints}}<option value="{{.}}">{{end}}</datalist>
+<label>Your reason <textarea name="reason" rows="6" required maxlength="4000"></textarea></label>
+<label>Supporting upload <select name="artefact"><option value="">None</option>{{range $d.Artefacts}}<option value="{{.ID}}">{{.Filename}}</option>{{end}}</select></label>
+<button>Open the dispute</button>
+</form>
+<h2>Your disputes</h2>
+<table class="list"><tr><th>Opened</th><th>About</th><th>Finding</th><th>State</th><th>Decision due</th></tr>
+{{range $d.Disputes}}<tr><td><a href="/portal/disputes/{{.ID}}">{{.Opened.UTC.Format "2 Jan 2006"}}</a></td><td>{{.Subject}}</td><td>{{.Finding}}</td>
+<td>{{.State}}{{if .Outcome}}: {{.Outcome}}{{end}}{{with .Late}} <span class="flag">late: {{range .}}{{.}} {{end}}</span>{{end}}</td><td>{{.DecideDue.UTC.Format "2 Jan 15:04 UTC"}}</td></tr>
+{{else}}<tr><td colspan="5">No disputes.</td></tr>{{end}}
+</table>
+{{template "foot" .}}

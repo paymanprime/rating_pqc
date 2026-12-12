@@ -20,6 +20,7 @@ import (
 	"github.com/paymanprime/rating_pqc/report"
 	"github.com/paymanprime/rating_pqc/score"
 	"github.com/paymanprime/rating_pqc/tenancy"
+	"github.com/paymanprime/rating_pqc/verify/e4"
 )
 
 func (s *Server) buyerRoutes() []Route {
@@ -206,6 +207,15 @@ type supplierFile struct {
 	Artefacts                     []artefactRow
 	Findings                      []score.Finding
 	Released                      bool
+	// Stage 4 (R2a, the tenant's "evidence" flag): verified evidence,
+	// disputes and corrections, and the signed-handshake challenge form.
+	Stage4        bool
+	Handshake     bool
+	Verifications []verificationRow
+	Challenges    []challengeRow
+	Evidence      []evidenceRow
+	Disputes      []disputeRow
+	E4Label       string
 }
 
 func (s *Server) supplierFile(c *Call) error {
@@ -289,15 +299,33 @@ func (s *Server) supplierFile(c *Call) error {
 		if err != nil {
 			return err
 		}
-		defer rs.Close()
 		for rs.Next() {
 			var a artefactRow
 			if err := rs.Scan(&a.ID, &a.Filename, &a.State, &a.Pages); err != nil {
+				rs.Close()
 				return err
 			}
 			f.Artefacts = append(f.Artefacts, a)
 		}
-		return rs.Err()
+		rs.Close()
+		if err := rs.Err(); err != nil {
+			return err
+		}
+		if f.Stage4, err = s.flag(c, "evidence"); err != nil || !f.Stage4 {
+			return err
+		}
+		if f.Handshake, err = s.flag(c, "handshake"); err != nil {
+			return err
+		}
+		if f.Verifications, err = loadVerifications(tx, id); err != nil {
+			return err
+		}
+		if f.Challenges, f.Evidence, err = s.loadEvidence(tx, id, c.P.Tenant); err != nil {
+			return err
+		}
+		f.E4Label = e4.Label
+		f.Disputes, err = queryDisputes(tx, s.now(), `d.supplier_id = $1`, id)
+		return err
 	})
 	if err != nil {
 		return err
