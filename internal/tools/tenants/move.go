@@ -24,7 +24,7 @@ import (
 //     transaction, so this stack's workers stop acting for it.
 //  2. switch: the directory entry names the new region; it replicates, and
 //     from then on this stack redirects the tenant's requests and the other
-//     serves them. Webhooks and sessions here end.
+//     serves them. Webhooks, the connector and sessions here end.
 //  3. purge, seven days later: the rows are deleted here; the audit chain's
 //     entries for the tenant are redacted, not deleted, so the chain still
 //     verifies. Backups holding the rows expire on their 14-day schedule.
@@ -83,6 +83,11 @@ var moveSteps = []step{
 	{table: "rating_preview", filter: `x.tenant_id = $1`},
 	{table: "api_key", filter: `x.tenant_id = $1`},
 	{table: "webhook", filter: `x.tenant_id = $1`},
+	// Stage 5: the connector and its vendor decisions. Its client secret is
+	// sealed with this stack's key and does not open in the other: the
+	// owner enters it again there (the settings page says so).
+	{table: "connector", filter: `x.tenant_id = $1`},
+	{table: "connector_vendor", filter: `x.tenant_id = $1`},
 	{table: "sso_connection", filter: `x.tenant_id = $1`},
 	{table: "tenant_domain", filter: `x.tenant_id = $1`},
 	{table: "export", filter: `x.tenant_id = $1`},
@@ -297,6 +302,7 @@ func Switch(ctx context.Context, db *sql.DB, tenant string, now time.Time) error
 	for _, q := range []string{
 		`UPDATE directory.tenant_region SET region = $2 WHERE tenant_id = $1`,
 		`UPDATE pqr.webhook SET disabled_at = coalesce(disabled_at, now()) WHERE tenant_id = $1 AND $2 <> ''`,
+		`UPDATE pqr.connector SET disabled_at = coalesce(disabled_at, now()) WHERE tenant_id = $1 AND $2 <> ''`,
 		`UPDATE pqr.session SET revoked_at = coalesce(revoked_at, now()) WHERE user_id IN (SELECT id FROM pqr.app_user WHERE tenant_id = $1) AND $2 <> ''`,
 	} {
 		if _, err := tx.ExecContext(ctx, q, tenant, to); err != nil {
@@ -365,7 +371,7 @@ func Purge(ctx context.Context, db *sql.DB, tenant string, now time.Time) (int, 
 		return nil
 	}
 	// The tenant's own rows, children first.
-	for _, t := range []string{"webhook_delivery", "webhook", "api_key", "export", "sso_connection", "tenant_domain", "rating_preview", "rating",
+	for _, t := range []string{"connector_vendor", "connector", "webhook_delivery", "webhook", "api_key", "export", "sso_connection", "tenant_domain", "rating_preview", "rating",
 		"rating_snapshot", "campaign_item", "campaign", "release_grant", "challenge", "handshake_evidence", "endpoint_role", "endpoint_exclusion",
 		"data_flow", "idp", "endpoint", "tenant_supplier", "tenant_flag"} {
 		if err := exec(`DELETE FROM pqr.`+t+` WHERE tenant_id = $1`, tenant); err != nil {

@@ -143,7 +143,7 @@ func newWorld(t *testing.T) *world {
 	see(TB, gB, gSB, gSX)
 	see("Beta Insurer", gB, gSB, gSX)
 	for _, tn := range []string{TA, TB} {
-		for _, f := range []string{"import", "campaigns", "monitoring", "ratings", "evidence", "handshake", "exports", "api", "sso", "method10"} {
+		for _, f := range []string{"import", "campaigns", "monitoring", "ratings", "evidence", "handshake", "exports", "api", "sso", "method10", "connector"} {
 			x(`INSERT INTO pqr.tenant_flag (tenant_id, flag, enabled, changed_by) VALUES ($1, $2, true, 'test')`, tn, f)
 		}
 	}

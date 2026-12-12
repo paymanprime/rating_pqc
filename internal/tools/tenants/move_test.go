@@ -54,6 +54,11 @@ func seedMove(t *testing.T, db *sql.DB) {
 		'b', '1.0.0', 'cnsa-aligned@0.9.0', 'h', 'snap-T', 'T2', 0.6, now(), 20.1, 21.13456789)`, mT, mS1)
 	x(`INSERT INTO pqr.api_key (id, tenant_id, name, scopes, secret_sha256, created_by) VALUES ('us0123456789abcdef012345', $1, 'grc', '{read}', decode(repeat('ab', 32), 'hex'), 'a0000000-0000-4000-8000-0000000000a1')`, mT)
 	x(`INSERT INTO pqr.webhook (id, tenant_id, url, events, secret, created_by) VALUES (gen_random_uuid(), $1, 'https://hooks.bank-eu.example/pqr', '{rating.changed}', decode(repeat('cd', 32), 'hex'), 'a0000000-0000-4000-8000-0000000000a1')`, mT)
+	// Stage 5: the tenant's connector, with a vendor matched to its supplier.
+	x(`INSERT INTO pqr.connector (id, tenant_id, platform, base_url, client_id, secret, created_by)
+		VALUES ('c0000000-0000-4000-8000-0000000000cc', $1, 'servicenow', 'https://bank-eu.service-now.com', 'pqr', decode(repeat('ef', 40), 'hex'), 'a0000000-0000-4000-8000-0000000000a1')`, mT)
+	x(`INSERT INTO pqr.connector_vendor (connector_id, tenant_id, vendor_id, state, supplier_id, matched_by, applied_seq)
+		VALUES ('c0000000-0000-4000-8000-0000000000cc', $1, 'v0001', 'matched', $2, 'person', 7)`, mT, mS1)
 	for _, a := range []struct{ tenant, action string }{{mT, "settings.update"}, {mU, "settings.update"}, {mT, "campaign.create"}, {mU, "supplier.import"}} {
 		x(`INSERT INTO pqr.audit_log (tenant_id, actor, action, object, detail) VALUES ($1, 'user:x', $2, 'tenant', 'z 6')`, a.tenant, a.action)
 	}
@@ -101,6 +106,7 @@ func TestMove(t *testing.T) {
 		`SELECT count(*) FROM pqr.endpoint`: 3, `SELECT count(*) FROM pqr.campaign`: 1, `SELECT count(*) FROM pqr.webhook`: 1,
 		`SELECT count(*) FROM pqr.audit_log WHERE tenant_id IS NOT NULL`: 2, `SELECT count(*) FROM pqr.session`: 0,
 		`SELECT count(*) FROM pqr.supplier WHERE name = 'Mailer GmbH'`: 1,
+		`SELECT count(*) FROM pqr.connector`:                           1, `SELECT count(*) FROM pqr.connector_vendor WHERE matched_by = 'person' AND applied_seq = 7`: 1,
 	} {
 		if got := count(dst, q); got != want {
 			t.Errorf("destination: %s = %d, want %d", q, got, want)
@@ -132,8 +138,9 @@ func TestMove(t *testing.T) {
 		t.Errorf("directory says %q", r)
 	}
 	if count(src, `SELECT count(*) FROM pqr.webhook WHERE tenant_id = $1 AND disabled_at IS NULL`, mT) != 0 ||
+		count(src, `SELECT count(*) FROM pqr.connector WHERE tenant_id = $1 AND disabled_at IS NULL`, mT) != 0 ||
 		count(src, `SELECT count(*) FROM pqr.session WHERE revoked_at IS NULL`) != 0 {
-		t.Error("webhooks or sessions still live in the source")
+		t.Error("webhooks, the connector or sessions still live in the source")
 	}
 	if _, err := Purge(ctx, src, mT, now.Add(6*24*time.Hour)); err == nil || !strings.Contains(err.Error(), "seven days") {
 		t.Errorf("purged within seven days: %v", err)
@@ -165,5 +172,39 @@ func TestMove(t *testing.T) {
 	}
 	if v, _ := residency.Violations(ctx, src); len(v) != 0 {
 		t.Errorf("violations: %v", v)
+	}
+}
+
+// notMoved are the tables holding a tenant's rows that a move does not copy,
+// and why.
+var notMoved = map[string]string{
+	"webhook_delivery": "deliveries in flight end at the switch; the new region's are its own",
+	"tenant_move":      "the move's own record, kept in the source",
+}
+
+// TestMoveCoversEveryTable: every table with a tenant's rows is either copied
+// by a move or named in notMoved with the reason it is not, so a table added
+// later cannot be left behind silently.
+func TestMoveCoversEveryTable(t *testing.T) {
+	db := storetest.New(t)
+	rs, err := db.Query(`SELECT DISTINCT c.relname FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+		JOIN pg_namespace n ON n.oid = c.relnamespace
+		WHERE n.nspname = 'pqr' AND c.relkind IN ('r', 'p') AND a.attname = 'tenant_id' AND NOT a.attisdropped ORDER BY 1`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rs.Close()
+	copied := map[string]bool{}
+	for _, s := range moveSteps {
+		copied[s.table] = true
+	}
+	for rs.Next() {
+		var table string
+		if err := rs.Scan(&table); err != nil {
+			t.Fatal(err)
+		}
+		if !copied[table] && notMoved[table] == "" {
+			t.Errorf("pqr.%s holds tenants' rows: copy it in moveSteps, or say in notMoved why not", table)
+		}
 	}
 }

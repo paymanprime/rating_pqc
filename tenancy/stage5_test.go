@@ -1,7 +1,8 @@
 package tenancy_test
 
-// Stage 5's tables in the tenancy suite: identity providers (method 1.1)
-// and ratings previewed during a method's notice period.
+// Stage 5's tables in the tenancy suite: identity providers (method 1.1),
+// ratings previewed during a method's notice period, residency's inbox and
+// moves, and the risk-platform connector.
 
 import (
 	"testing"
@@ -27,6 +28,13 @@ func seedStage5(t *testing.T, e *env, x func(string, ...any), id func(string) st
 	}
 	x(`INSERT INTO pqr.obs_inbox (id) VALUES (gen_random_uuid())`)
 	x(`INSERT INTO pqr.tenant_move (tenant_id, to_region, by) VALUES ($1, 'eu', 'P')`, B)
+	// Connectors: A's with two vendors, B's with one.
+	x(`INSERT INTO pqr.connector (id, tenant_id, platform, base_url, client_id, secret, created_by) VALUES
+		($1, $3, 'servicenow', 'https://a.service-now.com', 'a', decode(repeat('ab', 40), 'hex'), $5),
+		($2, $4, 'servicenow', 'https://b.service-now.com', 'b', decode(repeat('cd', 40), 'hex'), $6)`, id("cn_A"), id("cn_B"), A, B, UA, UB)
+	x(`INSERT INTO pqr.connector_vendor (connector_id, tenant_id, vendor_id, state, supplier_id, matched_by) VALUES
+		($1, $3, 'v1', 'matched', $5, 'domain'), ($1, $3, 'v2', 'review', NULL, ''), ($2, $4, 'v1', 'review', NULL, '')`,
+		e.ids["cn_A"], e.ids["cn_B"], A, B, S1)
 	for _, r := range []struct{ ten, sup, snap string }{{A, S1, "snap-r_A_S1"}, {B, S3, "snap-r_B_S3"}} {
 		x(`INSERT INTO pqr.rating_preview (tenant_id, supplier_id, method, score, lo, hi, band, bits, profile, profile_hash, snapshot, in_force_from)
 			VALUES ($1, $2, '1.1.0', 38, 32, 41, 'E', 'b', 'cnsa-aligned@0.9.0', 'h', $3, now() + interval '20 days')`, r.ten, r.sup, r.snap)
@@ -47,6 +55,10 @@ func (e *env) allowedStage5(pr principal, table string, r row, onList func(strin
 	case "rating_preview":
 		contacted := map[string]bool{A + S1: true}
 		return (buyer && r["tenant_id"] == p.Tenant) || (contact && r["supplier_id"] == p.Supplier && contacted[r["tenant_id"]+p.Supplier])
+	case "connector":
+		return service || (r["tenant_id"] == p.Tenant && (p.Role == tenancy.Owner || p.Role == tenancy.System))
+	case "connector_vendor":
+		return r["tenant_id"] == p.Tenant && (p.Role == tenancy.Owner || p.Role == tenancy.System)
 	}
 	return false
 }
@@ -57,6 +69,10 @@ var wantStage5 = map[string]int{
 	"service/rating_preview": 0, "signer/rating_preview": -1,
 	"service/obs_inbox": 1, "A-owner/obs_inbox": 0, "worker-A/obs_inbox": 0, "signer/obs_inbox": -1,
 	"service/tenant_move": -1, "A-owner/tenant_move": -1, "worker-A/tenant_move": -1, // the owner's (admin) only
+	"A-owner/connector": 1, "A-analyst/connector": 0, "A-viewer/connector": 0, "B-owner/connector": 1, "worker-A/connector": 1,
+	"service/connector": 2, "S1-contact/connector": 0, "signer/connector": -1,
+	"A-owner/connector_vendor": 2, "A-analyst/connector_vendor": 0, "B-owner/connector_vendor": 1, "worker-A/connector_vendor": 2,
+	"service/connector_vendor": 0, "S1-contact/connector_vendor": 0, "signer/connector_vendor": -1,
 }
 
 func (e *env) checkWritesStage5(t *testing.T, c *checker) {
@@ -81,6 +97,40 @@ func (e *env) checkWritesStage5(t *testing.T, c *checker) {
 	c.ok(got == "0", "A removed B's provider: %s", got)
 	got = e.try(t, ownerA, `UPDATE pqr.idp SET url = 'https://evil.example' WHERE id = $1`, e.ids["idp_s1_A"])
 	c.ok(got == "denied", "A changed a provider's URL: %s", got)
+	// The connector: owners set it up for their own tenant only; the worker
+	// writes vendors for its own tenant's connector only; an owner decides
+	// a vendor only for a supplier on the list.
+	analystA := principals[1]
+	for _, w := range []struct {
+		pr   principal
+		ten  string
+		want bool
+	}{{ownerA, A, false /* one per tenant: A has one */}, {analystA, A, false}, {ownerA, B, false}, {worker, A, false}} {
+		got := e.try(t, w.pr, `INSERT INTO pqr.connector (tenant_id, platform, base_url, client_id, secret, created_by)
+			VALUES ($1, 'servicenow', 'https://x.service-now.com', 'x', decode(repeat('ef', 40), 'hex'), $2)`, w.ten, w.pr.p.User)
+		c.ok(is1(got) == w.want, "%s making a connector for %s gave %s", w.pr.label, w.ten, got)
+	}
+	got = e.try(t, ownerA, `UPDATE pqr.connector SET base_url = 'https://evil.example' WHERE id = $1`, e.ids["cn_B"])
+	c.ok(got == "0", "A changed B's connector: %s", got)
+	got = e.try(t, analystA, `UPDATE pqr.connector SET base_url = 'https://evil.example' WHERE id = $1`, e.ids["cn_A"])
+	c.ok(got == "0", "A's analyst changed A's connector: %s", got)
+	got = e.try(t, ownerA, `UPDATE pqr.connector SET tenant_id = $2 WHERE id = $1`, e.ids["cn_A"], B)
+	c.ok(got == "denied", "A moved its connector to B: %s", got)
+	got = e.try(t, ownerA, `UPDATE pqr.connector_vendor SET state = 'matched', supplier_id = $2, matched_by = 'person' WHERE connector_id = $1 AND vendor_id = 'v2'`,
+		e.ids["cn_A"], S1)
+	c.ok(is1(got), "A's owner could not match a vendor to a supplier on its list: %s", got)
+	got = e.try(t, ownerA, `UPDATE pqr.connector_vendor SET state = 'matched', supplier_id = $2, matched_by = 'person' WHERE connector_id = $1 AND vendor_id = 'v2'`,
+		e.ids["cn_A"], S3)
+	c.ok(got == "denied", "A's owner matched a vendor to a supplier not on its list: %s", got)
+	got = e.try(t, worker, `INSERT INTO pqr.connector_vendor (connector_id, tenant_id, vendor_id, state) VALUES ($1, $2, 'v9', 'review')`, e.ids["cn_B"], A)
+	c.ok(got == "denied", "worker-A wrote a vendor under B's connector: %s", got)
+	got = e.try(t, worker, `INSERT INTO pqr.connector_vendor (connector_id, tenant_id, vendor_id, state) VALUES ($1, $2, 'v9', 'review')`, e.ids["cn_A"], A)
+	c.ok(is1(got), "worker-A could not write a vendor for A's connector: %s", got)
+	got = e.try(t, svc, `UPDATE pqr.connector_vendor SET state = 'ignored'`)
+	c.ok(got == "0", "the service changed vendors: %s", got)
+	got = e.try(t, svc, `UPDATE pqr.connector SET last_error = 'x'`)
+	c.ok(got == "0", "the service changed connectors: %s", got)
+
 	// Previews are the worker's, for its own tenant.
 	for _, w := range []struct {
 		pr   principal

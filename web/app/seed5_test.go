@@ -26,4 +26,22 @@ func seedStage5(w *world, x func(string, ...any), id func(string) string, see fu
 		       now() + interval '20 days' FROM pqr.rating WHERE supplier_id = $2`, TA, SX)
 	see("61.2", gA) // shown to one decimal
 	see("64.6", gB)
+	// Alpha's risk-platform connector, with one vendor to match and one
+	// parked; Beta's, with one to match. The secret is opaque bytes (a
+	// sealed secret is never shown).
+	x(`INSERT INTO pqr.connector (id, tenant_id, platform, base_url, client_id, secret, created_by, last_error)
+		VALUES ($1, $3, 'servicenow', 'https://alpha-grc-instance.service-now.com', 'alpha-oauth-client', decode(repeat('ab', 40), 'hex'), $5, ''),
+		       ($2, $4, 'servicenow', 'https://beta-grc-instance.service-now.com', 'beta-oauth-client', decode(repeat('cd', 40), 'hex'), $6, '')`,
+		id("cnA"), id("cnB"), TA, TB, w.ids["uAo"], w.ids["uBo"])
+	x(`INSERT INTO pqr.connector_vendor (connector_id, tenant_id, vendor_id, name, website, state, supplier_id, matched_by, error) VALUES
+		($1, $3, 'v0001', 'Alpha-Vendor-Review', 'https://alpha-vendor.example', 'review', NULL, '', ''),
+		($1, $3, 'v0002', 'Alpha-Vendor-Parked', 'https://acmepay.example', 'parked', $5, 'domain', 'ALPHA-PARKED-ERROR'),
+		($2, $4, 'v0001', 'Beta-Vendor-Review', 'https://beta-vendor.example', 'review', NULL, '', '')`,
+		w.ids["cnA"], w.ids["cnB"], TA, TB, SA)
+	for _, m := range []string{w.ids["cnA"], "alpha-grc-instance", "alpha-oauth-client", "Alpha-Vendor-Review", "Alpha-Vendor-Parked", "ALPHA-PARKED-ERROR"} {
+		see(m, gA)
+	}
+	for _, m := range []string{w.ids["cnB"], "beta-grc-instance", "beta-oauth-client", "Beta-Vendor-Review"} {
+		see(m, gB)
+	}
 }

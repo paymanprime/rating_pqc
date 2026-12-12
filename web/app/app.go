@@ -95,9 +95,13 @@ type Server struct {
 	// Region is this stack's region and the others' addresses (Stage 5): a
 	// tenant that lives elsewhere is redirected there, never served.
 	Region region.Config
-	Bank   *evidence.Bank
-	Now    func() time.Time
-	Log    *slog.Logger
+	// ConnectorKey seals the risk-platform connector's client secrets; by
+	// default derived from the token key (the worker opens them with the
+	// same key).
+	ConnectorKey []byte
+	Bank         *evidence.Bank
+	Now          func() time.Time
+	Log          *slog.Logger
 
 	tmpl    *template.Template
 	limiter *limiter
@@ -207,7 +211,7 @@ func (s *Server) Routes() []Route {
 	var rs []Route
 	for _, g := range [][]Route{s.signinRoutes(), s.buyerRoutes(), s.triageRoutes(), s.portalRoutes(), s.staffRoutes(),
 		s.evidenceRoutes(), s.disputeRoutes(), s.exportRoutes(), s.apiRoutes(), s.passkeyRoutes(), s.ssoRoutes(), s.v3Routes(),
-		s.idpRoutes()} {
+		s.idpRoutes(), s.connectorRoutes()} {
 		rs = append(rs, g...)
 	}
 	return rs

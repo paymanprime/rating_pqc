@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/paymanprime/rating_pqc/connector"
 	"net"
 	"os"
 	"strconv"
@@ -64,6 +65,7 @@ func (a *App) AppServer(ctx context.Context, insecure bool) (*app.Server, error)
 	if s.Region, err = Region(); err != nil {
 		return nil, err
 	}
+	s.ConnectorKey = a.ConnectorKey()
 	if from := Get("PQR_CAMPAIGN_FROM"); from != "" {
 		s.Mail = Mail{C: a.AWS, From: from, ConfigSet: Get("PQR_CAMPAIGN_CONFIG_SET")}
 	} else if a.Deps.Mail != nil {
@@ -220,6 +222,10 @@ func derive(key []byte, use string) []byte {
 	m.Write([]byte("pqr/" + use))
 	return m.Sum(nil)
 }
+
+// ConnectorKey seals and opens the risk-platform connector's client secrets
+// (Stage 5): the web service seals, the worker opens.
+func (a *App) ConnectorKey() []byte { return connector.SealKey(a.Secrets.TokenKey) }
 
 // CampaignTokenKey is the key campaign links are signed with: the worker
 // mails them, the web service checks them.
